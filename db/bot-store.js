@@ -27,28 +27,21 @@ async function setOffset(id) {
   await q(`INSERT INTO bot_state (key, value) VALUES ('last_update_id', $1)
            ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [String(id)]);
 }
-async function upsertTgUser({ tgId, username = '', firstName = '' }) {
-  await q(`INSERT INTO tg_users (tg_id, username, first_name) VALUES ($1, $2, $3)
+async function upsertTgUser({ tgId, username = '', firstName = '', phone = null }) {
+  await q(`INSERT INTO tg_users (tg_id, username, first_name, phone) VALUES ($1, $2, $3, $4)
            ON CONFLICT (tg_id) DO UPDATE SET
              username = CASE WHEN EXCLUDED.username = '' THEN tg_users.username ELSE EXCLUDED.username END,
              first_name = CASE WHEN EXCLUDED.first_name = '' THEN tg_users.first_name ELSE EXCLUDED.first_name END,
-             updated_at = now()`, [String(tgId), username, firstName]);
+             phone = COALESCE(EXCLUDED.phone, tg_users.phone),
+             updated_at = now()`, [String(tgId), username, firstName, phone]);
+}
+/** Foydalanuvchining Telegram'dan tasdiqlangan raqami (bo'lmasa null) */
+async function getTgPhone(tgId) {
+  const rows = await q('SELECT phone FROM tg_users WHERE tg_id=$1', [String(tgId)]);
+  return (rows[0] && rows[0].phone) || null;
 }
 async function getSellerByTelegramId(tgId) {
   const rows = await q('SELECT id, shop_name, is_blocked FROM sellers WHERE telegram_id=$1', [String(tgId)]);
   return rows[0] || null;
 }
-/** Bitta Telegram akkaunt — bitta sotuvchi (telegram_id UNIQUE). Takror bo'lsa null qaytadi. */
-async function createTelegramSeller(s) {
-  const id = newId('SEL');
-  const login = `${String(s.shopName || 'seller').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'seller'}_${id.slice(-4).toLowerCase()}`;
-  const rows = await q(
-    `INSERT INTO sellers (id, telegram_id, telegram_username, login, shop_name, owner_name, phone, seller_type, regions, categories, delivery_agreed)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,'business',$8,$9,true)
-     ON CONFLICT (telegram_id) DO NOTHING RETURNING id, shop_name, owner_name, phone, regions`,
-    [id, String(s.telegramId), s.telegramUsername || '', login, s.shopName, s.ownerName, s.phone, s.regions, s.categories]
-  );
-  return rows[0] || null;
-}
-
-module.exports = { getSession, setSession, deleteSession, getOffset, setOffset, upsertTgUser, getSellerByTelegramId, createTelegramSeller };
+module.exports = { getSession, setSession, deleteSession, getOffset, setOffset, upsertTgUser, getTgPhone, getSellerByTelegramId };

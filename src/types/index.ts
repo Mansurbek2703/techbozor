@@ -74,7 +74,9 @@ export interface PurchaseRequest {
   region: Region;
   district?: string;
   specifications: Record<string, any>;
-  durationDays: number; // 1, 3, 7, 14, 30
+  durationDays: number; // eski talablar uchun (kun)
+  /** Yangi talablar soatlarda amal qiladi (standart 14 soat) */
+  durationHours?: number;
   createdAt: string; // ISO
   expiresAt: string; // ISO
   status: 'active' | 'closed' | 'expired' | 'fulfilled';
@@ -110,8 +112,10 @@ export interface Offer {
   condition: 'new' | 'ideal' | 'used';
   description: string;
   imageUrl?: string;
-  status: 'sent' | 'viewed' | 'interested' | 'accepted' | 'rejected' | 'expired';
+  /** pending — sotuvchi Telegram kodini hali kiritmagan (xaridorga ko'rinmaydi) */
+  status: 'pending' | 'sent' | 'viewed' | 'interested' | 'accepted' | 'rejected' | 'expired';
   createdAt: string;
+  acceptedAt?: string;
 }
 
 export interface Seller {
@@ -126,8 +130,13 @@ export interface Seller {
   ownerName: string;
   phone: string;
   sellerType: 'business' | 'individual';
-  regions: Region[]; // 1 to 3 regions
+  regions: Region[];
+  /** "Viloyat|Tuman" ko'rinishida; viloyat uchun tuman tanlanmagan bo'lsa — butun viloyat */
+  districts: string[];
   categories: CategoryKey[];
+  /** Qabul qilinadigan talab yo'nalishlari (src/lib/specialties.ts) */
+  specialties: string[];
+  termsAcceptedAt?: string;
   isVerified: boolean;
   isBlocked: boolean;
   rating: number;

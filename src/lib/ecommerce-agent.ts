@@ -1,6 +1,26 @@
 import { analyzeIntent, assessResults, enrichImages, writeAnalysis, factualSummary, alternativeIntent, AssessedItem } from './search-quality';
 import { recordPrices } from './storage';
 import { llmCompleteJson } from './llm';
+import { claudeText, hasAnthropic } from './anthropic';
+
+/** Claude (asosiy AI) — tarix bilan; javob bo'lmasa null */
+async function callClaudeWithHistory(systemPrompt: string, userPrompt: string, history: ChatMessage[], json: boolean): Promise<string | null> {
+  if (!hasAnthropic()) return null;
+  try {
+    const msgs: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+    for (const m of history || []) {
+      if (!m.content || !m.content.trim()) continue;
+      msgs.push({ role: m.role === 'model' || (m.role as any) === 'assistant' ? 'assistant' : 'user', content: m.content });
+    }
+    const last = msgs[msgs.length - 1];
+    if (!last || last.role !== 'user' || last.content !== userPrompt) msgs.push({ role: 'user', content: userPrompt });
+    while (msgs.length && msgs[0].role !== 'user') msgs.shift();
+    return await claudeText({ system: systemPrompt, messages: msgs, json, maxTokens: 3000, timeoutMs: 25_000 });
+  } catch (err) {
+    console.warn('[claude] xato:', (err as any)?.message || err);
+    return null;
+  }
+}
 import { 
   searchLocalProducts, 
   searchWebStores,
@@ -420,6 +440,10 @@ async function callOpenAI(
   history: ChatMessage[] = [],
   jsonMode: boolean = false
 ): Promise<string | null> {
+  // 1) Anthropic Claude — asosiy
+  const viaClaude = await callClaudeWithHistory(systemPrompt, userPrompt, history, jsonMode);
+  if (viaClaude) return viaClaude;
+  // 2) OpenAI — zaxira
   const key = getOpenAIApiKey();
   if (!key) return null;
 
@@ -471,14 +495,30 @@ export async function callOpenAIStructured(
   history: ChatMessage[] = [],
   context?: { turnCount?: number; region?: string }
 ): Promise<OpenWorldStructuredResponse | null> {
+  let systemInstruction = SYSTEM_PROMPT_OPEN_WORLD;
+  if (context) {
+    systemInstruction += `\n\n[Joriy Kontekst: Bosqich = ${context.turnCount || 1}, Hudud = ${context.region || 'Toshkent'}. Agar aniq tovar/brend so'ralgan bo'lsa yoki bosqich >= 2 bo'lsa, status: "READY_TO_SEARCH" qaytaring]`;
+  }
+
+  // 1) Anthropic Claude — asosiy (JSON sxemasi tizim ko'rsatmasida beriladi)
+  const claudeRaw = await callClaudeWithHistory(
+    `${systemInstruction}\n\nJavob quyidagi JSON sxemaga to'liq mos bo'lsin:\n${JSON.stringify((OPEN_WORLD_JSON_SCHEMA as any).schema || OPEN_WORLD_JSON_SCHEMA)}`,
+    userPrompt,
+    history,
+    true
+  );
+  if (claudeRaw) {
+    const parsed = parseJsonLooseLocal(claudeRaw);
+    if (parsed?.status && parsed?.message && Array.isArray(parsed.dynamic_chips) && parsed.extracted_data) {
+      return parsed as OpenWorldStructuredResponse;
+    }
+  }
+
+  // 2) OpenAI — zaxira
   const key = getOpenAIApiKey();
   if (!key) return null;
 
   try {
-    let systemInstruction = SYSTEM_PROMPT_OPEN_WORLD;
-    if (context) {
-      systemInstruction += `\n\n[Joriy Kontekst: Bosqich = ${context.turnCount || 1}, Hudud = ${context.region || 'Toshkent'}. Agar aniq tovar/brend so'ralgan bo'lsa yoki bosqich >= 2 bo'lsa, status: "READY_TO_SEARCH" qaytaring]`;
-    }
 
     const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
       { role: 'system', content: systemInstruction },
@@ -1917,4 +1957,12 @@ export async function runEcommerceAgentV5(
   params?: { region?: string; budget?: string; feature?: string }
 ) {
   return runEcommerceAgentPipeline(userMessage, history, params);
+}
+
+function parseJsonLooseLocal(text: string): any {
+  const cleaned = String(text || '').replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+  try { return JSON.parse(cleaned); } catch {}
+  const a = cleaned.indexOf('{'), b = cleaned.lastIndexOf('}');
+  if (a !== -1 && b > a) { try { return JSON.parse(cleaned.slice(a, b + 1)); } catch {} }
+  return null;
 }

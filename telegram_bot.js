@@ -29,7 +29,7 @@ loadEnvFiles();
 
 const BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
 if (!BOT_TOKEN) {
-  console.error('❌ [Iqtisodchi Bot] TELEGRAM_BOT_TOKEN .env faylida sozlanmagan. Bot ishga tushmaydi.');
+  console.error('❌ [Arzon oling Bot] TELEGRAM_BOT_TOKEN .env faylida sozlanmagan. Bot ishga tushmaydi.');
   process.exit(1);
 }
 const WEBAPP_URL = (process.env.NEXT_PUBLIC_APP_URL || 'https://savdo.mcode.uz').trim().replace(/\/+$/, '');
@@ -45,7 +45,7 @@ const ADMIN_TELEGRAM_IDS = (process.env.ADMIN_TELEGRAM_IDS || process.env.ADMIN_
   .map((s) => s.trim())
   .filter((s) => /^\d+$/.test(s));
 if (ADMIN_TELEGRAM_IDS.length === 0) {
-  console.warn('⚠️ [Iqtisodchi Bot] ADMIN_TELEGRAM_IDS sozlanmagan — admin tugmalari hech kimga ko‘rinmaydi.');
+  console.warn('⚠️ [Arzon oling Bot] ADMIN_TELEGRAM_IDS sozlanmagan — admin tugmalari hech kimga ko‘rinmaydi.');
 }
 
 function makeAdminWebAppUrl(chatId) {
@@ -88,22 +88,6 @@ function sendTelegramApi(method, payload) {
   });
 }
 
-const UZ_REGIONS = [
-  'Toshkent shahri',
-  'Toshkent viloyati',
-  'Samarqand',
-  'Farg‘ona',
-  'Andijon',
-  'Namangan',
-  'Buxoro',
-  'Xorazm',
-  'Qashqadaryo',
-  'Surxondaryo',
-  'Jizzax',
-  'Sirdaryo',
-  'Navoiy',
-  'Qoraqalpog‘iston'
-];
 
 /**
  * Har chat uchun menyu tugmasini alohida o'rnatish. Standart (hamma uchun) tugma BotFather'da
@@ -115,7 +99,7 @@ function ensureChatMenuButton(chatId) {
   menuButtonSet.add(chatId);
   sendTelegramApi('setChatMenuButton', {
     chat_id: chatId,
-    menu_button: { type: 'web_app', text: '🛍️ Iqtisodchi', web_app: { url: WEBAPP_URL } }
+    menu_button: { type: 'web_app', text: '🛍️ Arzon oling', web_app: { url: WEBAPP_URL } }
   }).then((res) => {
     if (!res || !res.ok) { menuButtonSet.delete(chatId); console.error('[Bot] chat menyu tugmasi o‘rnatilmadi:', chatId, res && res.description); }
   }).catch(() => menuButtonSet.delete(chatId));
@@ -136,7 +120,7 @@ async function setupBotMenu() {
     const res = await sendTelegramApi('setChatMenuButton', {
       menu_button: {
         type: 'web_app',
-        text: '🛍️ Iqtisodchi',
+        text: '🛍️ Arzon oling',
         web_app: { url: WEBAPP_URL }
       }
     });
@@ -153,6 +137,11 @@ async function handleMessage(msg) {
   ensureChatMenuButton(chatId);
   const text = msg.text || '';
   const contact = msg.contact;
+
+  if (contact) {
+    await handleContact(msg);
+    return;
+  }
 
   const session = await store.getSession(chatId);
 
@@ -192,12 +181,12 @@ async function handleMessage(msg) {
 
     const welcomeText = 
       `👋 <b>Assalomu alaykum, ${esc(msg.from.first_name || 'Hurmatli mijoz')}!</b>\n\n` +
-      `<b>«Iqtisodchi»</b> — O‘zbekiston onlayn do‘konlaridagi real narxlar, arzon muqobillar va intellektual xarid tizimining rasmiy botiga xush kelibsiz!\n\n` +
+      `<b>«Arzon oling»</b> — O‘zbekiston onlayn do‘konlaridagi narxlarni solishtiring va undan ham arzonroq taklif oling!\n\n` +
       `✨ <b>Imkoniyatlar:</b>\n` +
       `• Uzum, Texnomart, Olcha, Asaxiy va boshqa do‘konlardagi narxlarni taqqoslash\n` +
       `• Har bir tovar uchun eng arzon taklif so‘rash\n` +
       `• Texnik tasnif va modellarni yonma-yon solishtirish\n` +
-      `• <b>Sotuvchilar uchun:</b> Bot orqali ro‘yxatdan o‘tib, mahsulotlaringizni sotish!\n\n` +
+      `• <b>Sotuvchilar uchun:</b> ro‘yxatdan o‘ting — sizga mos xaridor talablari shu botga keladi!\n\n` +
       (isAdmin ? `👑 <b>Admin rejimi faol (ID: ${chatId})</b> — quyidagi doimiy tugma orqali Admin Panelga kirishingiz mumkin:\n\n` : '') +
       `Quyidagi tugmalardan birini tanlang:`;
 
@@ -224,7 +213,7 @@ async function handleMessage(msg) {
         reply_markup: {
           keyboard: [
             [
-              { text: '🛍️ Iqtisodchi Bozor', web_app: { url: WEBAPP_URL } },
+              { text: '🛍️ Arzon oling', web_app: { url: WEBAPP_URL } },
               { text: '👑 Admin Panel', web_app: { url: makeAdminWebAppUrl(chatId) } }
             ]
           ],
@@ -236,103 +225,59 @@ async function handleMessage(msg) {
     return;
   }
 
-  // 2. Registration Step 1: Owner Name
-  if (session.step === 'AWAITING_NAME') {
-    if (!text || text.length < 3) {
-      await sendTelegramApi('sendMessage', {
-        chat_id: chatId,
-        text: '⚠️ Iltimos, haqiqiy ism va familiyangizni to‘liq yozing (Masalan: Alisher Valiyev):'
-      });
-      return;
-    }
-    session.ownerName = text.trim();
-    session.step = 'AWAITING_SHOP';
-    await store.setSession(chatId, session);
-
+  // 2. Sotuvchi ro'yxati: faqat o'z Telegram raqami (request_contact) qabul qilinadi
+  if (session.step === 'AWAITING_PHONE' && !contact) {
     await sendTelegramApi('sendMessage', {
       chat_id: chatId,
-      text: `✅ Rahmat, <b>${esc(session.ownerName)}</b>!\n\n2️⃣ Endi <b>Do‘koningiz yoki brendingiz nomini</b> kiriting (Masalan: <i>SmartTex Tashkent</i>):`,
-      parse_mode: 'HTML'
-    });
-    return;
-  }
-
-  // 3. Registration Step 2: Shop Name
-  if (session.step === 'AWAITING_SHOP') {
-    if (!text || text.length < 2) {
-      await sendTelegramApi('sendMessage', {
-        chat_id: chatId,
-        text: '⚠️ Do‘kon nomini kiriting:'
-      });
-      return;
-    }
-    session.shopName = text.trim();
-    session.step = 'AWAITING_PHONE';
-    await store.setSession(chatId, session);
-
-    await sendTelegramApi('sendMessage', {
-      chat_id: chatId,
-      text: `3️⃣ Telefon raqamingizni tasdiqlash uchun pastdagi katta <b>«📱 TELEFON RAQAMNI YUBORISH»</b> tugmasini bosing!\n\n<i>(Agar tugma ko‘rinmasa, yozish maydoni yonidagi to‘rtburchak 🎛️ tugmachani bosing)</i>`,
+      text: '⚠️ Raqamni qo‘lda yozish mumkin emas. Pastdagi <b>«📱 Telegram raqamimni yuborish»</b> tugmasini bosing:',
       parse_mode: 'HTML',
-      reply_markup: {
-        keyboard: [
-          [{ text: '📱 TELEFON RAQAMNI YUBORISH', request_contact: true }]
-        ],
-        resize_keyboard: true,
-        one_time_keyboard: false,
-        is_persistent: true
-      }
+      reply_markup: { keyboard: [[{ text: '📱 Telegram raqamimni yuborish', request_contact: true }]], resize_keyboard: true, is_persistent: true },
     });
     return;
   }
+}
 
-  // 4. Registration Step 3: Phone Number (FAQAT joriy Telegram raqami qabul qilinadi!)
+/**
+ * Kontakt kelganda (bot tugmasi yoki Mini App dagi requestContact orqali): faqat foydalanuvchining
+ * O'Z raqami saqlanadi. Shu raqam talab va sotuvchi ro'yxatida avtomatik ishlatiladi.
+ */
+async function handleContact(msg) {
+  const chatId = msg.chat.id;
+  const contact = msg.contact;
+  if (!contact || !msg.from || String(contact.user_id) !== String(msg.from.id)) {
+    await sendTelegramApi('sendMessage', { chat_id: chatId, text: '⚠️ Faqat o‘zingizning Telegram raqamingiz qabul qilinadi.' });
+    return;
+  }
+  const digits = String(contact.phone_number || '').replace(/\D/g, '');
+  const phone = `+${digits}`;
+  try {
+    await store.upsertTgUser({ tgId: msg.from.id, username: msg.from.username || '', firstName: msg.from.first_name || '', phone });
+  } catch (e) {
+    console.error('[bot] telefon saqlanmadi:', e.message);
+  }
+  const session = await store.getSession(chatId);
   if (session.step === 'AWAITING_PHONE') {
-    if (!contact || !contact.phone_number || String(contact.user_id) !== String(msg.from.id)) {
-      await sendTelegramApi('sendMessage', {
-        chat_id: chatId,
-        text: '⚠️ <b>Xavfsizlik qoidasi:</b> Qo‘lda raqam yozish yoki boshqa raqam yuborish taqiqlanadi!\n\nFaqat o‘zingizning joriy Telegram raqamingizni pastdagi <b>«📱 Telegram raqamni ulash»</b> tugmasi orqali tasdiqlang:',
-        parse_mode: 'HTML',
-        reply_markup: {
-          keyboard: [
-            [{ text: '📱 Telegram raqamni ulash', request_contact: true }]
-          ],
-          resize_keyboard: true,
-          one_time_keyboard: true
-        }
-      });
-      return;
-    }
-
-    const phone = contact.phone_number.startsWith('+') ? contact.phone_number : `+${contact.phone_number}`;
-    session.phone = phone;
-    session.regions = [];
-    session.step = 'AWAITING_REGION';
-    await store.setSession(chatId, session);
-
-    const regionButtons = [];
-    for (let i = 0; i < UZ_REGIONS.length; i += 2) {
-      const row = [{ text: `📍 ${UZ_REGIONS[i]}`, callback_data: `reg_reg_${i}` }];
-      if (i + 1 < UZ_REGIONS.length) {
-        row.push({ text: `📍 ${UZ_REGIONS[i + 1]}`, callback_data: `reg_reg_${i + 1}` });
-      }
-      regionButtons.push(row);
-    }
-
+    await store.deleteSession(chatId);
     await sendTelegramApi('sendMessage', {
       chat_id: chatId,
-      text: `✅ Joriy Telegram raqamingiz tasdiqlandi: <b>${session.phone}</b>`,
+      text: `✅ Raqamingiz tasdiqlandi: <b>${esc(phone)}</b>`,
       parse_mode: 'HTML',
-      reply_markup: { remove_keyboard: true }
+      reply_markup: { remove_keyboard: true },
     });
-
-    await sendTelegramApi('sendMessage', {
-      chat_id: chatId,
-      text: '4️⃣ Xizmat ko‘rsata oladigan viloyatlaringizni tanlang (bir nechta tanlashingiz mumkin):',
-      reply_markup: { inline_keyboard: regionButtons }
-    });
-    return;
+    await sendSellerRegisterButton(chatId);
   }
+}
+
+async function sendSellerRegisterButton(chatId) {
+  await sendTelegramApi('sendMessage', {
+    chat_id: chatId,
+    text:
+      `📋 <b>Sotuvchi sifatida ro‘yxatdan o‘tish</b>\n\n` +
+      `Bir daqiqalik forma: korxona nomi yoki ismingiz, ishlaydigan viloyat/tumanlaringiz va qanday talablarni qabul qilishingiz.\n\n` +
+      `Tovar qo‘shish shart emas — sizga mos xaridor talablari shu botga keladi.`,
+    parse_mode: 'HTML',
+    reply_markup: { inline_keyboard: [[{ text: '📝 Ro‘yxatdan o‘tishni boshlash', web_app: { url: `${WEBAPP_URL}/seller/register` } }]] },
+  });
 }
 
 async function handleCallback(cb) {
@@ -352,133 +297,23 @@ async function handleCallback(cb) {
     if (existing) {
       await sendTelegramApi('sendMessage', {
         chat_id: chatId,
-        text: `ℹ️ Siz allaqachon <b>${esc(existing.shop_name)}</b> do‘koni bilan ro‘yxatdan o‘tgansiz.`,
+        text: `ℹ️ Siz allaqachon <b>${esc(existing.shop_name)}</b> nomi bilan ro‘yxatdan o‘tgansiz.`,
         parse_mode: 'HTML',
         reply_markup: { inline_keyboard: [[{ text: '📦 Sotuvchi kabineti', web_app: { url: `${WEBAPP_URL}/seller/dashboard` } }]] }
       });
       return;
     }
-    session = { step: 'AWAITING_NAME' };
-    await store.setSession(chatId, session);
-
-    await sendTelegramApi('sendMessage', {
-      chat_id: chatId,
-      text: `📋 <b>Iqtisodchi Platformasida Sotuvchi sifatida ro‘yxatdan o‘tish</b>\n\n` +
-            `1️⃣ Iltimos, to‘liq <b>ism va familiyangizni</b> kiriting:`,
-      parse_mode: 'HTML'
-    });
-    return;
-  }
-
-  if (data.startsWith('reg_reg_')) {
-    const idx = parseInt(data.replace('reg_reg_', ''), 10);
-    const chosenRegion = UZ_REGIONS[idx];
-    if (!chosenRegion) return;
-
-    if (!Array.isArray(session.regions)) session.regions = [];
-    if (session.regions.includes(chosenRegion)) {
-      session.regions = session.regions.filter(r => r !== chosenRegion);
-    } else {
-      session.regions.push(chosenRegion);
-    }
-    await store.setSession(chatId, session);
-
-    const regionButtons = [];
-    for (let i = 0; i < UZ_REGIONS.length; i += 2) {
-      const r1 = UZ_REGIONS[i];
-      const row = [{ text: `${session.regions.includes(r1) ? '✅' : '📍'} ${r1}`, callback_data: `reg_reg_${i}` }];
-      if (i + 1 < UZ_REGIONS.length) {
-        const r2 = UZ_REGIONS[i + 1];
-        row.push({ text: `${session.regions.includes(r2) ? '✅' : '📍'} ${r2}`, callback_data: `reg_reg_${i + 1}` });
-      }
-      regionButtons.push(row);
-    }
-    if (session.regions.length > 0) {
-      regionButtons.push([{ text: `➡️ Davom etish (${session.regions.length} ta viloyat)`, callback_data: 'reg_regions_done' }]);
-    }
-
-    await sendTelegramApi('editMessageReplyMarkup', {
-      chat_id: chatId,
-      message_id: messageId,
-      reply_markup: { inline_keyboard: regionButtons }
-    });
-    return;
-  }
-
-  if (data === 'reg_regions_done') {
-    if (!Array.isArray(session.regions) || session.regions.length === 0) {
-      session.regions = ['Toshkent shahri'];
-    }
-    session.step = 'AWAITING_DELIVERY';
-    await store.setSession(chatId, session);
-
-    const confirmText = 
-      `5️⃣ <b>Uygacha yetkazib berish sharti:</b>\n\n` +
-      `Tanlangan hududlar: <b>${session.regions.join(', ')}</b>\n\n` +
-      `Tizimdan ro‘yxatdan o‘tgan har bir sotuvchi mijoz buyurtmalarini ko‘rsatilgan viloyatlar bo‘ylab <b>UYGACHA YETKAZIB BERISH</b> hamda sifat/kafolatni ta’minlash majburiyatini oladi.\n\nUshbu shartlarni qabul qilasizmi?`;
-
-    await sendTelegramApi('sendMessage', {
-      chat_id: chatId,
-      text: confirmText,
-      parse_mode: 'HTML',
-      reply_markup: {
-        inline_keyboard: [
-          [{ text: '✅ Ha, shartlarni qabul qilaman (Uygacha yetkazish)', callback_data: 'reg_confirm_final' }],
-          [{ text: '❌ Bekor qilish', callback_data: 'reg_cancel' }]
-        ]
-      }
-    });
-    return;
-  }
-
-  if (data === 'reg_cancel') {
-    await store.deleteSession(chatId);
-    await sendTelegramApi('sendMessage', {
-      chat_id: chatId,
-      text: '❌ Ro‘yxatdan o‘tish bekor qilindi. Istalgan vaqtda qayta boshlashingiz mumkin.'
-    });
-    return;
-  }
-
-  if (data === 'reg_confirm_final') {
-    session.deliveryAgreed = true;
-    const created = await store.createTelegramSeller({
-      telegramId: cb.from.id,
-      telegramUsername: cb.from.username || '',
-      shopName: session.shopName || 'Do‘kon',
-      ownerName: session.ownerName || cb.from.first_name || 'Sotuvchi',
-      phone: session.phone || '',
-      regions: Array.isArray(session.regions) && session.regions.length > 0 ? session.regions : ['Toshkent shahri'],
-      categories: ['tv', 'fridge', 'washing', 'ac', 'phone', 'laptop'],
-    });
-    await store.deleteSession(chatId);
-    if (!created) {
-      await sendTelegramApi('sendMessage', { chat_id: chatId, text: 'ℹ️ Bu Telegram akkaunt allaqachon sotuvchi sifatida ro‘yxatdan o‘tgan.' });
+    const phone = await store.getTgPhone(cb.from.id);
+    if (phone) {
+      await sendSellerRegisterButton(chatId);
       return;
     }
-    const newSeller = { id: created.id, shopName: created.shop_name, ownerName: created.owner_name, phone: created.phone, regions: created.regions };
-
-    const successMsg = 
-      `🎉 <b>TABRIKLAYMIZ! RO‘YXATDAN O‘TDINGIZ!</b>\n\n` +
-      `Do‘koningiz nomi: <b>${esc(newSeller.shopName)}</b>\n` +
-      `Mas’ul shaxs: <b>${esc(newSeller.ownerName)}</b>\n` +
-      `Tasdiqlangan Telegram raqam: <b>${newSeller.phone}</b>\n` +
-      `Xizmat hududlari: <b>${newSeller.regions.join(', ')}</b>\n` +
-      `Yetkazib berish: <b>✅ Uygacha yetkazib berish (Tasdiqlangan)</b>\n` +
-      `Sotuvchi ID: <code>${newSeller.id}</code>\n\n` +
-      `Endi mahsulotlaringizni toifalar bo‘yicha xususiyatlari, rasmi va narxi bilan yuklab qo‘yishingiz mumkin:`;
-
+    await store.setSession(chatId, { step: 'AWAITING_PHONE' });
     await sendTelegramApi('sendMessage', {
       chat_id: chatId,
-      text: successMsg,
+      text: `1️⃣ Avval telefon raqamingizni tasdiqlang: pastdagi <b>«📱 Telegram raqamimni yuborish»</b> tugmasini bosing.\n\n<i>Raqam qo‘lda yozilmaydi — faqat shu Telegram akkaunt raqami olinadi.</i>`,
       parse_mode: 'HTML',
-      reply_markup: {
-        inline_keyboard: [
-          [{ text: '➕ Mahsulotlar qo‘shish / Boshqarish', web_app: { url: `${WEBAPP_URL}/seller/products` } }],
-          [{ text: '📦 Sotuvchi Kabinetiga Kirish', web_app: { url: `${WEBAPP_URL}/seller/dashboard` } }],
-          [{ text: '🛍️ Umumiy Bozorga Kirish', web_app: { url: WEBAPP_URL } }]
-        ]
-      }
+      reply_markup: { keyboard: [[{ text: '📱 Telegram raqamimni yuborish', request_contact: true }]], resize_keyboard: true, is_persistent: true }
     });
     return;
   }
@@ -514,14 +349,14 @@ async function pollUpdates() {
   }
 }
 
-console.log('🚀 [Iqtisodchi Bot] Initializing @arzonoling_bot...');
+console.log('🚀 [Arzon oling Bot] Initializing @arzonoling_bot...');
 runMigrations()
   .then(() => setupBotMenu())
   .then(() => {
-    console.log('⚡ [Iqtisodchi Bot] Long-polling loop started...');
+    console.log('⚡ [Arzon oling Bot] Long-polling loop started...');
     pollUpdates();
   })
   .catch((e) => {
-    console.error('❌ [Iqtisodchi Bot] Ishga tushmadi:', e.message);
+    console.error('❌ [Arzon oling Bot] Ishga tushmadi:', e.message);
     process.exit(1);
   });

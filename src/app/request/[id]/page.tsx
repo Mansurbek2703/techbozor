@@ -50,6 +50,24 @@ export default function RequestDetailPage({ params }: { params: { id: string } }
     fetchData();
   }, [requestId]);
 
+  const [acceptingId, setAcceptingId] = useState<string | null>(null);
+  /** Xaridor taklifni ko'rib chiqish uchun qabul qiladi — sotuvchiga xaridor raqami yuboriladi */
+  const handleAcceptOffer = async (offerId: string) => {
+    try {
+      setAcceptingId(offerId);
+      const res = await fetch('/api/offers', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...telegramHeaders() },
+        body: JSON.stringify({ offerId, status: 'accepted' }),
+      });
+      const data = await res.json();
+      if (data.success) await fetchData();
+      else alert(data.error || 'Xatolik');
+    } finally {
+      setAcceptingId(null);
+    }
+  };
+
   const handleCloseRequest = async () => {
     if (!confirm('Haqiqatan ham ushbu talabni muddatidan oldin yopmoqchimisiz? Yangi takliflar to‘xtatiladi.')) {
       return;
@@ -104,7 +122,11 @@ export default function RequestDetailPage({ params }: { params: { id: string } }
   const categoryData = getCategoryById(requestItem.category);
   const expiresDate = new Date(requestItem.expiresAt);
   const now = new Date();
-  const diffDays = Math.ceil((expiresDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+  const msLeft = expiresDate.getTime() - now.getTime();
+  const hoursLeftLabel =
+    msLeft <= 0
+      ? 'Tugagan'
+      : `${Math.floor(msLeft / 3_600_000)} soat ${Math.floor((msLeft % 3_600_000) / 60_000)} daqiqa`;
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6 animate-fade-in">
@@ -190,7 +212,7 @@ export default function RequestDetailPage({ params }: { params: { id: string } }
               <Clock className="w-3.5 h-3.5 text-stone-500" /> Qolgan muddat:
             </span>
             <span className="font-bold text-stone-900">
-              {requestItem.status === 'active' ? (diffDays > 0 ? `${diffDays} kun` : 'Bugun tugaydi') : 'Tugagan'}
+              {requestItem.status === 'active' ? hoursLeftLabel : 'Tugagan'}
             </span>
           </div>
 
@@ -325,7 +347,18 @@ export default function RequestDetailPage({ params }: { params: { id: string } }
                   </div>
 
                   {/* QO'NG'IROQ QILISH */}
-                  {offer.sellerPhone ? (
+                  {offer.status !== 'accepted' && viewer === 'owner' ? (
+                  <div className="p-4 bg-stone-50 border-t border-stone-100 space-y-2">
+                    <button
+                      onClick={() => handleAcceptOffer(offer.id)}
+                      disabled={acceptingId === offer.id}
+                      className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm rounded-2xl flex items-center justify-center gap-2 disabled:opacity-60"
+                    >
+                      {acceptingId === offer.id ? 'Yuborilmoqda…' : '✅ Ko‘rib chiqish uchun qabul qilish'}
+                    </button>
+                    <p className="text-[11px] text-stone-500 text-center">Qabul qilsangiz, sotuvchiga telefon raqamingiz ko‘rinadi va u siz bilan bog‘lanadi.</p>
+                  </div>
+                  ) : offer.sellerPhone ? (
                   <div className="p-4 bg-stone-50 border-t border-stone-100">
                     <a
                       href={`tel:${offer.sellerPhone}`}
@@ -337,7 +370,7 @@ export default function RequestDetailPage({ params }: { params: { id: string } }
                   </div>
                   ) : (
                     <div className="p-4 bg-stone-50 border-t border-stone-100 text-xs text-stone-500 text-center">
-                      Sotuvchi kontakti faqat talab egasiga ko‘rinadi — sahifani @arzonoling_bot orqali oching.
+                      Sotuvchi kontakti taklif qabul qilingach ko‘rinadi — sahifani @arzonoling_bot orqali oching.
                     </div>
                   )}
                 </div>

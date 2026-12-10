@@ -1,50 +1,52 @@
-# TECHBOZOR 🛍️⚡
-## Maishiy texnikalar savdosi uchun AI asosidagi talab va taklif platformasi (MVP)
+# Arzon oling 🛍️⚡
 
-TechBozor — xaridor o‘ziga kerakli maishiy texnikani oddiy tilda tavsiflaydigan, sun’iy intellekt (AI) orqali budjetiga mos xolis tavsiyalar oladigan va talabini joylashtiradigan zamonaviy marketplace.
+**@arzonoling_bot** (Telegram Mini App) va **savdo.mcode.uz** — O‘zbekiston onlayn do‘konlaridagi narxlarni solishtiradigan va xaridorga **undan ham arzonroq** taklif topib beradigan platforma.
 
-### 🌟 Asosiy Imkoniyatlar
+## Qanday ishlaydi
 
-1. **Xaridor uchun (Ro‘yxatdan o‘tmasdan):**
-   - Oddiy tilda matn yozish orqali qidiruv (NLP & AI).
-   - Budjet va sifat talablarini avtomatik ajratish.
-   - O‘zbekiston bozoridagi real narxlar va modellarga asoslangan AI tavsiyalari.
-   - 7 ta kategoriya va smart filtrlar (Televizor, Sovutkich, Kir yuvish mashinasi, Konditsioner, Changyutkich, Gaz/Elektr plita, Mikroto‘lqinli pech).
-   - Talabni amal qilish muddati (1, 3, 7, 14, 30 kun) va viloyat bilan joylashtirish.
-   - SMS orqali kelgan unikal havola orqali takliflarni ko‘rish.
-   - «Sotuvchiga qo‘ng‘iroq qilish» (`tel:...`) orqali to‘g‘ridan-to‘g‘ri aloqa.
+### Xaridor
+1. Mahsulotni qidiradi — natijalar faqat **O‘zbekiston** do‘konlaridan (Uzum, Texnomart, MediaPark, BeeMarket, Elmakon, Idea, Olcha, Asaxiy va boshqalar).
+2. Har bir mahsulot yonida:
+   - **«Yanada arzonroq olish»** — sotuvchilarga talab yuboradi;
+   - **do‘kon nomi** — bosilsa shu mahsulotning do‘kondagi sahifasi ochiladi;
+   - **«Parametrlar»** — to‘liq texnik parametrlar (AI orqali ishlab chiqaruvchining rasmiy saytidan);
+   - **«Solishtirish»** — tanlangan modellarni xususiyatlari bo‘yicha yonma-yon jadvalda solishtirish;
+   - **«N ta do‘konda»** — bir xil model turli do‘konlarda bo‘lsa, narxlarini yonma-yon ko‘rish.
+3. Talab yuborishda: **viloyat → tuman** tanlanadi, telefon raqami **faqat Telegram akkauntdan** olinadi (qo‘lda yozib bo‘lmaydi).
+4. Talab **14 soat** amal qiladi. Sotuvchi takliflari botga keladi; xaridor **«Qabul qilish»**ni bosgandagina sotuvchiga uning raqami ko‘rinadi.
 
-2. **Sotuvchi uchun:**
-   - Ro‘yxatdan o‘tish (1 tadan 3 tagacha xizmat viloyatini tanlash).
-   - Sotuvchi shaxsiy kabineti.
-   - Mos viloyat va kategoriyadagi yangi xaridor talablarini ko‘rish.
-   - Talabga darhol o‘z narx taklifini yuborish (xaridorga avtomatik SMS boradi).
-   - O‘z mahsulotlar katalogini boshqarish.
+### Sotuvchi
+1. Botda «Sotuvchi sifatida ro‘yxatdan o‘tish» → Telegram raqamini ulash → Mini App forma:
+   - korxona nomi **yoki** ism (bitta maydon);
+   - viloyatlar (**«Hammasini belgilash»** bor) va ixtiyoriy tumanlar;
+   - qabul qilinadigan talab yo‘nalishlari: **113 ta tayyor variant** (toifa, brend, brend+toifa) + o‘zi qo‘shadigan variant;
+   - platforma shartlariga rozilik (javobgarlik sotuvchida).
+2. Sotuvchi **tovar qo‘shmaydi**. Unga faqat hududi va yo‘nalishiga **mos** talablar keladi (masalan, faqat gaz plita tanlagan sotuvchiga televizor talabi bormaydi).
+3. Taklif yuborishda Telegram botga **6 xonali kod** keladi — kod kiritilmaguncha taklif xaridorga ko‘rinmaydi.
 
-3. **Administrator uchun:**
-   - Platformaning to‘liq tahliliy dashboardi.
-   - Sotuvchilarni tasdiqlash va bloklash.
-   - Xaridor talablari va takliflar nazorati.
-   - SMS yuborish tarixi va xarajatlari hisoboti (har bir SMS narxi, jami sarf).
-   - AI so‘rovlari statistikasi.
+### Admin
+`/admin` — talablar, sotuvchilar (bloklash), takliflar va statistika. Kirish faqat `ADMIN_TELEGRAM_IDS` dagi Telegram akkauntlar uchun.
 
-### 🚀 Texnologik Stek
-- **Frontend / Backend:** Next.js 14 (App Router, Server Actions, API Routes)
-- **Til:** TypeScript
-- **Dizayn:** Tailwind CSS (Violet & Emerald Tech ranglar uyg‘unligi, mobile-first, toza responsive)
-- **Ikonlar:** Lucide React
-- **Ma’lumotlar bazasi:** Persistent JSON Storage (`data/techbozor_db.json`)
+## Texnologiyalar
+- Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS
+- PostgreSQL (`db/migrations/*.sql`, `npm run db:migrate`)
+- Telegram bot: `telegram_bot.js` (long polling, holat bazada)
+- AI: **Anthropic Claude** asosiy (`ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, standart `claude-opus-5-5`), OpenAI va Gemini — zaxira
+- Qidiruv: to‘g‘ridan-to‘g‘ri do‘kon parserlari + SerpAPI (faqat `.uz` do‘konlar)
+- PM2 + `deploy_vm.py` (uzilishsiz deploy, avtomatik rollback)
 
-### 🛠️ Ishga tushirish
-
+## Ishga tushirish
 ```bash
-# Bog'liqliklarni o'rnatish
 npm install
+cp .env.example .env   # qiymatlarni to‘ldiring (.env.local ham xuddi shunday)
+npm run db:migrate
+npm run dev            # http://localhost:3000
+node telegram_bot.js   # bot
+```
 
-# Dasturchi rejimida ishga tushirish (Port 3000)
-npm run dev
-
-# Ishchi (Production) rejimda qurish va ishga tushirish
+## Tekshiruvlar
+```bash
+npm run typecheck
+npm run test:core
 npm run build
-npm run start
 ```

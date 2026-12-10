@@ -13,11 +13,13 @@ const path = require('path');
 const assert = require('assert');
 
 const root = path.join(__dirname, '..');
-const out = fs.mkdtempSync(path.join(os.tmpdir(), 'iqtisodchi-test-'));
+// Loyiha ichida: kompilyatsiya qilingan modullar node_modules dagi paketlarni (masalan @anthropic-ai/sdk) topa olsin
+fs.mkdirSync(path.join(root, '.test-build'), { recursive: true });
+const out = fs.mkdtempSync(path.join(root, '.test-build', 'core-'));
 const tsc = path.join(root, 'node_modules', 'typescript', 'bin', 'tsc');
 execFileSync(process.execPath, [
   tsc,
-  ...['config', 'circuit-breaker', 'llm', 'admin-auth'].map((f) => path.join(root, 'src', 'lib', `${f}.ts`)),
+  ...['config', 'circuit-breaker', 'llm', 'admin-auth', 'specialties', 'districts'].map((f) => path.join(root, 'src', 'lib', `${f}.ts`)),
   '--outDir', out, '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--esModuleInterop',
 ], { stdio: 'inherit' });
 
@@ -34,17 +36,16 @@ function mockFetch(handler) {
   global.fetch = async (url, init) => {
     calls.push(String(url));
     const r = await handler(String(url), init);
-    return {
-      ok: r.status >= 200 && r.status < 300,
-      status: r.status,
-      json: async () => r.body,
-      text: async () => JSON.stringify(r.body),
-    };
+    // Haqiqiy Response: Anthropic SDK sarlavha va oqimni o'qiydi
+    return new Response(JSON.stringify(r.body), { status: r.status, headers: { 'content-type': 'application/json' } });
   };
   return calls;
 }
 const openaiOk = (text) => ({ status: 200, body: { choices: [{ message: { content: text } }] } });
-const claudeOk = (text) => ({ status: 200, body: { content: [{ type: 'text', text }] } });
+const claudeOk = (text) => ({
+  status: 200,
+  body: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: { input_tokens: 1, output_tokens: 1 } },
+});
 const geminiOk = (text) => ({ status: 200, body: { candidates: [{ content: { parts: [{ text }] } }] } });
 const fail = { status: 500, body: { error: 'down' } };
 const msgs = [{ role: 'system', content: 's' }, { role: 'user', content: 'u' }];
@@ -83,21 +84,27 @@ test('breaker: null natija xato hisoblanadi', async () => {
 });
 
 // ---------- LLM zanjiri ----------
-test('llm: OpenAI ishlasa faqat OpenAI chaqiriladi', async () => {
+test('llm: Claude (asosiy) ishlasa faqat Claude chaqiriladi', async () => {
   breaker.resetBreakers(); setKeys();
-  const calls = mockFetch(() => openaiOk('salom'));
+  const calls = mockFetch(() => claudeOk('salom'));
   const r = await llm.llmComplete({ messages: msgs });
-  assert.deepStrictEqual(r, { text: 'salom', provider: 'openai' });
+  assert.deepStrictEqual(r, { text: 'salom', provider: 'anthropic' });
   assert.strictEqual(calls.length, 1);
-  assert.ok(calls[0].includes('api.openai.com'));
+  assert.ok(calls[0].includes('api.anthropic.com'));
 });
-test('llm: OpenAI yiqilsa Claude ga o‘tadi', async () => {
+test('llm: Claude yiqilsa OpenAI ga o‘tadi', async () => {
   breaker.resetBreakers(); setKeys();
-  mockFetch((url) => (url.includes('openai') ? fail : claudeOk('claude javobi')));
+  mockFetch((url) => (url.includes('anthropic') ? fail : openaiOk('openai javobi')));
   const r = await llm.llmComplete({ messages: msgs });
-  assert.deepStrictEqual(r, { text: 'claude javobi', provider: 'anthropic' });
+  assert.deepStrictEqual(r, { text: 'openai javobi', provider: 'openai' });
 });
-test('llm: OpenAI va Claude yiqilsa Gemini ga o‘tadi', async () => {
+test('llm: Claude rad etsa (refusal) keyingi provayderga o‘tadi', async () => {
+  breaker.resetBreakers(); setKeys();
+  mockFetch((url) => (url.includes('anthropic') ? { status: 200, body: { ...claudeOk('').body, stop_reason: 'refusal', content: [] } } : openaiOk('o')));
+  const r = await llm.llmComplete({ messages: msgs });
+  assert.strictEqual(r.provider, 'openai');
+});
+test('llm: Claude va OpenAI yiqilsa Gemini ga o‘tadi', async () => {
   breaker.resetBreakers(); setKeys();
   mockFetch((url) => (url.includes('googleapis') ? geminiOk('gemini javobi') : fail));
   const r = await llm.llmComplete({ messages: msgs });
@@ -115,14 +122,14 @@ test('llm: hammasi yiqilsa null (chaqiruvchi deterministik fallback qiladi)', as
   mockFetch(() => fail);
   assert.strictEqual(await llm.llmComplete({ messages: msgs }), null);
 });
-test('llm: OpenAI 3 marta yiqilgach breaker ochiladi va qayta chaqirilmaydi', async () => {
+test('llm: Claude 3 marta yiqilgach breaker ochiladi va qayta chaqirilmaydi', async () => {
   breaker.resetBreakers(); setKeys();
-  let calls = mockFetch((url) => (url.includes('openai') ? fail : claudeOk('c')));
+  let calls = mockFetch((url) => (url.includes('anthropic') ? fail : openaiOk('o')));
   for (let i = 0; i < 3; i++) await llm.llmComplete({ messages: msgs });
-  calls = mockFetch((url) => (url.includes('openai') ? fail : claudeOk('c')));
+  calls = mockFetch((url) => (url.includes('anthropic') ? fail : openaiOk('o')));
   const r = await llm.llmComplete({ messages: msgs });
-  assert.strictEqual(r.provider, 'anthropic');
-  assert.ok(!calls.some((c) => c.includes('openai')), 'ochiq breaker OpenAI ni chaqirmasligi kerak');
+  assert.strictEqual(r.provider, 'openai');
+  assert.ok(!calls.some((c) => c.includes('anthropic')), 'ochiq breaker Claude ni chaqirmasligi kerak');
 });
 test('llm: Gemini bir nechta kalit — birinchisi yiqilsa ikkinchisi ishlaydi', async () => {
   breaker.resetBreakers(); setKeys({ openai: '', anthropic: '', gemini: 'bad-key-1,good-key-2' });
@@ -131,22 +138,22 @@ test('llm: Gemini bir nechta kalit — birinchisi yiqilsa ikkinchisi ishlaydi', 
   assert.deepStrictEqual(r, { text: 'ok2', provider: 'gemini' });
 });
 test('llm: timeout bo‘lgan provayder keyingisiga o‘tadi', async () => {
-  breaker.resetBreakers(); setKeys();
+  breaker.resetBreakers(); setKeys({ anthropic: '' });
   global.fetch = (url, init) => {
     if (String(url).includes('openai')) {
       return new Promise((_, rej) => init.signal.addEventListener('abort', () => rej(new Error('aborted'))));
     }
-    return Promise.resolve({ ok: true, status: 200, json: async () => claudeOk('tez').body, text: async () => '' });
+    return Promise.resolve(new Response(JSON.stringify(geminiOk('tez').body), { status: 200 }));
   };
   const r = await llm.llmComplete({ messages: msgs, timeoutMs: 50 });
-  assert.strictEqual(r.provider, 'anthropic');
+  assert.strictEqual(r.provider, 'gemini');
 });
 test('llm: JSON — ```json to‘sig‘i va atrof matnga chidamli', async () => {
   assert.deepStrictEqual(llm.parseJsonLoose('```json\n{"a":1}\n```'), { a: 1 });
   assert.deepStrictEqual(llm.parseJsonLoose('Mana: {"q":["x"]} tamom'), { q: ['x'] });
   assert.strictEqual(llm.parseJsonLoose('json emas'), null);
   breaker.resetBreakers(); setKeys();
-  mockFetch(() => openaiOk('{"queries":["kepka"],"must_exclude":[]}'));
+  mockFetch(() => claudeOk('{"queries":["kepka"],"must_exclude":[]}'));
   const r = await llm.llmCompleteJson({ messages: msgs });
   assert.deepStrictEqual(r.data.queries, ['kepka']);
 });

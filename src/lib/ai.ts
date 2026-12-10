@@ -1,4 +1,6 @@
 import { CategoryKey, AIRecommendation } from '@/types';
+import { claudeText, hasAnthropic } from './anthropic';
+import { parseJsonLoose } from './llm';
 import { incrementAiCount } from './storage';
 
 export interface ExtractedRequestData {
@@ -128,7 +130,7 @@ const VERIFIED_MARKET_DATABASE = [
     price: 4350000,
     priceRange: '4,150,000 - 4,600,000 so‘m',
     specs: ['12000 BTU (35-40 m²)', 'Full DC Inverter', 'Qishda -15°C gacha isitish', 'Eco rejim'],
-    reason: 'Iqtisodchi hisob-kitobi: Oddiy on/off konditsionerlarga qaraganda qish va yoz mavsumida 40% kam tok sarflaydi.',
+    reason: 'Hisob-kitob: Oddiy on/off konditsionerlarga qaraganda qish va yoz mavsumida 40% kam tok sarflaydi.',
     energyClass: 'A++',
     warrantyYears: 3,
     economicBenefit: 'Inverter tizimi tok kuchlanishining keskin sakrashlaridan himoyalangan, 3 yillik to‘liq servis kafolati bor.',
@@ -246,6 +248,27 @@ async function analyzeWithGemini(prompt: string): Promise<ExtractedRequestData |
 }
 
 /**
+ * 1. Anthropic Claude — asosiy
+ */
+async function analyzeWithClaude(prompt: string): Promise<ExtractedRequestData | null> {
+  if (!hasAnthropic()) return null;
+  try {
+    const text = await claudeText({
+      system: SYSTEM_ECONOMIST_PROMPT,
+      messages: [{ role: 'user', content: `FOYDALANUVCHI SO‘ROVI: "${prompt}"` }],
+      json: true,
+      maxTokens: 4000,
+      timeoutMs: 30_000,
+    });
+    const parsed = text ? parseJsonLoose(text) : null;
+    return parsed ? sanitizeExtractedData(parsed, prompt) : null;
+  } catch (err) {
+    console.warn('Claude analysis error:', err);
+    return null;
+  }
+}
+
+/**
  * 2. OpenAI API zaxirasi
  */
 async function analyzeWithOpenAI(prompt: string): Promise<ExtractedRequestData | null> {
@@ -332,7 +355,11 @@ function sanitizeExtractedData(parsed: any, prompt: string): ExtractedRequestDat
 export async function parseUserPrompt(text: string): Promise<ExtractedRequestData> {
   incrementAiCount().catch((e) => console.warn('[stats] incrementAiCount:', e?.message));
 
-  // 1. Birinchi navbatda pullik ChatGPT (OpenAI) API dan foydalanish
+  // 2. Zaxira: OpenAI
+  // 1. Anthropic Claude — asosiy
+  const claudeResult = await analyzeWithClaude(text);
+  if (claudeResult && claudeResult.recommendations?.length > 0) return claudeResult;
+
   const openAiResult = await analyzeWithOpenAI(text);
   if (openAiResult && openAiResult.recommendations?.length > 0) {
     return openAiResult;

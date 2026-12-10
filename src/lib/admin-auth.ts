@@ -149,3 +149,42 @@ export function verifyAdminRequest(request: Request): AdminAuthResult {
   }
   return { ok: false, error: 'Telegram autentifikatsiyasi topilmadi. Faqat @arzonoling_bot orqali kiring.' };
 }
+
+/**
+ * Telegram.WebApp.requestContact() javobidagi imzolangan `response` satrini tekshiradi
+ * (initData bilan bir xil HMAC algoritmi). Raqam faqat shu foydalanuvchining O'Z Telegram raqami bo'lsa qabul qilinadi.
+ */
+export function verifyTelegramContactResponse(
+  response: string,
+  expectedUserId: string
+): { ok: boolean; phone?: string; error?: string } {
+  try {
+    const params = new URLSearchParams(String(response || ''));
+    const hash = params.get('hash');
+    if (!hash) return { ok: false, error: 'Kontakt imzosi yo‘q' };
+    const pairs: string[] = [];
+    params.forEach((value, key) => {
+      if (key !== 'hash') pairs.push(`${key}=${value}`);
+    });
+    pairs.sort();
+    const secretKey = crypto.createHmac('sha256', 'WebAppData').update(getBotToken()).digest();
+    const calc = crypto.createHmac('sha256', secretKey).update(pairs.join('\n')).digest();
+    const given = Buffer.from(hash, 'hex');
+    if (given.length !== calc.length || !crypto.timingSafeEqual(given, calc)) {
+      return { ok: false, error: 'Kontakt imzosi haqiqiy emas' };
+    }
+    const authDate = Number(params.get('auth_date') || 0);
+    if (!authDate || Math.floor(Date.now() / 1000) - authDate > 15 * 60) {
+      return { ok: false, error: 'Kontakt ma’lumoti eskirgan' };
+    }
+    const contact = JSON.parse(params.get('contact') || '{}');
+    if (String(contact?.user_id || '') !== String(expectedUserId)) {
+      return { ok: false, error: 'Faqat o‘zingizning Telegram raqamingiz qabul qilinadi' };
+    }
+    const digits = String(contact?.phone_number || '').replace(/\D/g, '');
+    if (digits.length < 9) return { ok: false, error: 'Telefon raqami topilmadi' };
+    return { ok: true, phone: `+${digits}` };
+  } catch {
+    return { ok: false, error: 'Kontakt ma’lumotini o‘qib bo‘lmadi' };
+  }
+}

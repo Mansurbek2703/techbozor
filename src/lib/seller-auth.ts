@@ -62,3 +62,8 @@ export function isAdmin(request: Request): boolean {
   const hasAdminCreds = request.headers.get('x-admin-token') || request.headers.get('x-telegram-init-data');
   return Boolean(hasAdminCreds) && verifyAdminRequest(request).ok;
 }
+
+/** Taklif tasdiqlash kodi bazada ochiq saqlanmaydi: sotuvchi + talab + kod bo'yicha HMAC */
+export function offerCodeHash(sellerId: string, requestId: string, code: string): string {
+  return crypto.createHmac('sha256', secret()).update(`offer:${sellerId}:${requestId}:${code}`).digest('hex');
+}

@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
-import { getRequestById, updateRequestStatus, getOffersByRequestId } from '@/lib/storage';
+import { getRequestById, updateRequestStatus, getOffersByRequestId, sellerHasAcceptedOffer } from '@/lib/storage';
 import { getTelegramUserFromRequest, isAdmin, verifySellerRequest } from '@/lib/seller-auth';
 import { PurchaseRequest, Offer } from '@/types';
 
 export const dynamic = 'force-dynamic';
 
-type Viewer = 'owner' | 'admin' | 'assigned_seller' | 'public';
+type Viewer = 'owner' | 'admin' | 'assigned_seller' | 'accepted_seller' | 'public';
 
 async function whoIsViewing(request: Request, req: PurchaseRequest): Promise<Viewer> {
   if (isAdmin(request)) return 'admin';
@@ -14,11 +14,16 @@ async function whoIsViewing(request: Request, req: PurchaseRequest): Promise<Vie
   if (request.headers.get('x-seller-token')) {
     const s = await verifySellerRequest(request);
     if (s.ok && req.assignedSellerId === s.seller!.id) return 'assigned_seller';
+    // Xaridor shu sotuvchining taklifini qabul qilgan bo'lsa — sotuvchi xaridor raqamini ko'radi
+    if (s.ok && (await sellerHasAcceptedOffer(req.id, s.seller!.id))) return 'accepted_seller';
   }
   return 'public';
 }
 
-/** Havolani bilgan har kim talabni ko'ra oladi, lekin telefon/Telegram faqat egasi, admin va biriktirilgan sotuvchiga */
+/**
+ * Havolani bilgan har kim talabni ko'ra oladi, lekin telefon/Telegram faqat egasi, admin, biriktirilgan
+ * va taklifi qabul qilingan sotuvchiga. Sotuvchi raqami esa xaridorga faqat o'sha taklifni qabul qilgach ko'rinadi.
+ */
 function redactRequest(r: PurchaseRequest): PurchaseRequest {
   const { telegramUserId: _t, telegramUsername: _u, ...rest } = r;
   return { ...rest, buyerPhone: '', buyerName: r.buyerName ? r.buyerName.split(' ')[0] : 'Xaridor' } as PurchaseRequest;
@@ -40,7 +45,12 @@ export async function GET(request: Request, { params }: { params: { id: string }
       success: true,
       data: {
         request: full ? reqItem : redactRequest(reqItem),
-        offers: viewer === 'owner' || viewer === 'admin' ? offers : offers.map(redactOffer),
+        offers:
+          viewer === 'admin'
+            ? offers
+            : viewer === 'owner'
+              ? offers.map((o) => (o.status === 'accepted' ? o : redactOffer(o)))
+              : offers.map(redactOffer),
         viewer,
       },
     });

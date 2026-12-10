@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server';
-import { getSellerByLogin, createSeller, getSellerByTelegramId, getSellerAuthByLogin, DuplicateError } from '@/lib/storage';
+import { createSeller, getSellerByTelegramId, getSellerAuthByLogin, getTgUser, DuplicateError } from '@/lib/storage';
+import { sanitizeSpecialties } from '@/lib/specialties';
+import { sanitizeDistricts } from '@/lib/districts';
 import { verifyPassword } from '@/lib/password';
 import { verifyTelegramUserInitData } from '@/lib/admin-auth';
 import { signSellerToken } from '@/lib/seller-auth';
 import { UZBEKISTAN_REGIONS } from '@/types';
 
 export const dynamic = 'force-dynamic';
-
-const LOGIN_RE = /^[a-zA-Z0-9_.-]{3,40}$/;
 
 export async function POST(request: Request) {
   try {
@@ -47,44 +47,66 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true, data: seller, token: signSellerToken(seller.id), message: 'Tizimga muvaffaqiyatli kirdingiz' });
     }
 
+    /**
+     * Soddalashtirilgan ro'yxatdan o'tish (faqat Telegram Mini App ichida):
+     *   - korxona nomi YOKI ism (bitta maydon)
+     *   - telefon: faqat shu Telegram akkauntning tasdiqlangan raqami (qo'lda yozilmaydi)
+     *   - viloyatlar (hammasi ham mumkin) va ixtiyoriy tumanlar
+     *   - qabul qilinadigan talab yo'nalishlari (ro'yxatdan yoki o'zi qo'shgan)
+     *   - platforma shartlariga rozilik (majburiy)
+     */
     if (action === 'register') {
-      const { login, password, shopName, ownerName, phone, sellerType, regions, categories } = body;
-
-      if (!login || !password || !shopName || !phone || !Array.isArray(regions) || regions.length === 0) {
-        return NextResponse.json({ success: false, error: 'Barcha majburiy maydonlarni to‘ldiring' }, { status: 400 });
+      const tg = verifyTelegramUserInitData(String(body.initData || ''));
+      if (!tg.ok || !tg.userId) {
+        return NextResponse.json({ success: false, error: 'Ro‘yxatdan o‘tish faqat @arzonoling_bot ichida mumkin' }, { status: 401 });
       }
-      if (!LOGIN_RE.test(String(login))) {
-        return NextResponse.json({ success: false, error: 'Login 3–40 ta lotin harfi, raqam, _ . - dan iborat bo‘lsin' }, { status: 400 });
+      if (await getSellerByTelegramId(tg.userId)) {
+        return NextResponse.json({ success: false, error: 'Bu Telegram akkaunt allaqachon sotuvchi sifatida ro‘yxatdan o‘tgan' }, { status: 409 });
       }
-      if (String(password).length < 8) {
-        return NextResponse.json({ success: false, error: 'Parol kamida 8 ta belgidan iborat bo‘lsin' }, { status: 400 });
+      const name = String(body.name || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+      if (name.length < 2) {
+        return NextResponse.json({ success: false, error: 'Korxona nomi yoki ismingizni kiriting' }, { status: 400 });
       }
-      if (regions.length > 3 || !regions.every((r: string) => (UZBEKISTAN_REGIONS as string[]).includes(r))) {
-        return NextResponse.json({ success: false, error: 'Ko‘pi bilan 3 ta to‘g‘ri viloyat tanlang' }, { status: 400 });
+      const tgProfile = await getTgUser(tg.userId);
+      if (!tgProfile?.phone) {
+        return NextResponse.json({ success: false, code: 'PHONE_REQUIRED', error: 'Avval Telegram raqamingizni ulashing' }, { status: 409 });
       }
-      if (await getSellerByLogin(String(login))) {
-        return NextResponse.json({ success: false, error: 'Ushbu login band, boshqa login tanlang' }, { status: 409 });
+      const regions: string[] = Array.isArray(body.regions)
+        ? Array.from(new Set<string>(body.regions.map(String))).filter((r) => (UZBEKISTAN_REGIONS as string[]).includes(r))
+        : [];
+      if (regions.length === 0) {
+        return NextResponse.json({ success: false, error: 'Kamida bitta viloyatni tanlang' }, { status: 400 });
       }
-      // Mini App ichidan bo'lsa — Telegram akkauntni ham bog'laymiz (faqat imzolangan initData dan)
-      const tg = body.initData ? verifyTelegramUserInitData(String(body.initData)) : null;
+      const districts = sanitizeDistricts(body.districts, regions);
+      const specialties = sanitizeSpecialties(body.specialties);
+      if (specialties.length === 0) {
+        return NextResponse.json({ success: false, error: 'Qaysi turdagi talablarni qabul qilishingizni tanlang' }, { status: 400 });
+      }
+      if (body.termsAccepted !== true) {
+        return NextResponse.json({ success: false, error: 'Platforma shartlariga rozilik bildirishingiz shart' }, { status: 400 });
+      }
 
       const newSeller = await createSeller({
-        login: String(login),
-        password: String(password),
-        shopName: String(shopName).slice(0, 120),
-        ownerName: String(ownerName || shopName).slice(0, 120),
-        phone: String(phone).slice(0, 30),
-        sellerType: sellerType === 'individual' ? 'individual' : 'business',
-        regions,
-        categories: Array.isArray(categories) && categories.length ? categories.map(String) : ['tv', 'fridge', 'washing', 'ac', 'vacuum', 'stove', 'microwave'],
-        ...(tg?.ok && tg.userId ? { telegramId: tg.userId, telegramUsername: tg.username || '' } : {}),
+        login: `tg_${tg.userId}`,
+        shopName: name,
+        ownerName: name,
+        phone: tgProfile.phone,
+        sellerType: 'business',
+        regions: regions as any,
+        districts,
+        categories: [],
+        specialties,
+        telegramId: tg.userId,
+        telegramUsername: tg.username || '',
+        deliveryAgreed: true,
+        termsAcceptedAt: new Date().toISOString(),
       });
 
       return NextResponse.json({
         success: true,
         data: newSeller,
         token: signSellerToken(newSeller.id),
-        message: 'Muvaffaqiyatli ro‘yxatdan o‘tdingiz! Tizimga xush kelibsiz.',
+        message: 'Muvaffaqiyatli ro‘yxatdan o‘tdingiz! Endi sizga mos talablar Telegram botga keladi.',
       });
     }
 

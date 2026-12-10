@@ -1,53 +1,38 @@
-import { PurchaseRequest, Offer, Seller } from '@/types';
-import { getSellers, addSMSLog } from './storage';
+import { PurchaseRequest, Offer } from '@/types';
+import { addSMSLog, getMatchingSellersForRequest } from './storage';
+import { sendTelegramMessage, escapeHtml, getAppUrl } from './config';
 
 export const APP_BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://savdo.mcode.uz';
 
 /**
- * Xaridor yangi talab joylashtirganda mos sotuvchilarni topadi va SMS yuboradi:
- * 1. Sotuvchi akkaunti faol va bloklanmagan
- * 2. Kategoriya mos keladi
- * 3. Viloyat sotuvchining xizmat hududiga kiradi
+ * Yangi talab faqat MOS sotuvchilarga Telegram bot orqali yuboriladi:
+ *   1. Sotuvchi bloklanmagan
+ *   2. Viloyat (va sotuvchi tuman tanlagan bo'lsa — tuman) mos
+ *   3. Sotuvchining yo'nalishlaridan biri talabga mos (masalan faqat gaz plita bilan ishlovchiga televizor talabi bormaydi)
+ * Xaridor telefoni bu xabarda KO'RSATILMAYDI — u faqat xaridor taklifni qabul qilgach ochiladi.
  */
 export async function notifySellersAboutNewRequest(request: PurchaseRequest): Promise<{ notifiedCount: number; sellers: string[] }> {
-  const allSellers = await getSellers();
-
-  const matchingSellers = allSellers.filter((seller) => {
-    if (seller.isBlocked) return false;
-    // Hudud tekshiruvi
-    const matchesRegion = seller.regions.includes(request.region);
-    // Kategoriya tekshiruvi
-    const matchesCategory = seller.categories.length === 0 || seller.categories.includes(request.category);
-    return matchesRegion && matchesCategory;
-  });
-
+  const matchingSellers = await getMatchingSellersForRequest(request);
   const notifiedNames: string[] = [];
+  const link = `${getAppUrl()}/seller/dashboard?req=${encodeURIComponent(request.id)}`;
+  const text =
+    `🆕 <b>Sizga mos yangi talab (${escapeHtml(request.id)})</b>\n\n` +
+    `📦 <b>${escapeHtml(request.productTitle || request.description)}</b>\n` +
+    (request.currentPrice ? `💰 Do‘kondagi narx: ${escapeHtml(request.currentPrice)}\n` : '') +
+    `📍 ${escapeHtml(request.region)}${request.district ? `, ${escapeHtml(request.district)}` : ''}\n` +
+    `⏳ Talab 14 soat amal qiladi.\n\nArzonroq taklifingiz bo‘lsa, kabinet orqali yuboring.`;
 
-  for (const seller of matchingSellers) {
-    const budgetFormatted = (request.budget / 1000000).toLocaleString('uz-UZ') + ' mln so‘mgacha';
-    const link = `${APP_BASE_URL}/seller/dashboard?req=${request.id}`;
-    
-    // SMS matni
-    const smsText = `Yangi talab: ${budgetFormatted} ${request.description.slice(0, 30)}... Hudud: ${request.region}. Talabni ko‘rish va taklif yuborish: ${link}`;
+  await Promise.allSettled(
+    matchingSellers.map(async (seller) => {
+      if (!seller.telegramId) return;
+      const ok = await sendTelegramMessage(seller.telegramId, text, {
+        reply_markup: { inline_keyboard: [[{ text: '💬 Taklif yuborish', web_app: { url: link } }]] },
+      });
+      if (ok) notifiedNames.push(seller.shopName || seller.ownerName);
+    })
+  );
 
-    // Log & Send
-    await addSMSLog({
-      recipientPhone: seller.phone,
-      recipientType: 'seller',
-      recipientName: seller.shopName || seller.ownerName,
-      message: smsText,
-      status: 'delivered',
-      costSoM: 65,
-      relatedRequestId: request.id,
-    });
-
-    notifiedNames.push(seller.shopName || seller.ownerName);
-  }
-
-  return {
-    notifiedCount: matchingSellers.length,
-    sellers: notifiedNames,
-  };
+  return { notifiedCount: notifiedNames.length, sellers: notifiedNames };
 }
 
 /**

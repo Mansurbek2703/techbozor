@@ -1,9 +1,10 @@
 /**
- * Yagona LLM qatlami: OpenAI (asosiy) -> Anthropic Claude -> Gemini zanjiri.
+ * Yagona LLM qatlami: Anthropic Claude (asosiy) -> OpenAI -> Gemini zanjiri.
  * Har bir provayder circuit breaker bilan o'ralgan; kaliti yo'q provayder o'tkazib yuboriladi.
  * Hammasi yiqilsa `null` qaytadi — chaqiruvchi deterministik fallbackni ishlatishi SHART.
  */
 import { withBreaker } from './circuit-breaker';
+import { claudeText, hasAnthropic } from './anthropic';
 
 export interface LlmMessage {
   role: 'system' | 'user' | 'assistant';
@@ -86,42 +87,13 @@ async function callOpenAI(opts: LlmOptions, timeoutMs: number): Promise<string |
 }
 
 async function callAnthropic(opts: LlmOptions, timeoutMs: number): Promise<string | null> {
-  const key = getAnthropicKey();
-  if (!key) return null;
-  const system = opts.messages
-    .filter((m) => m.role === 'system')
-    .map((m) => m.content)
-    .join('\n\n');
+  if (!hasAnthropic()) return null;
+  const system = opts.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
   const messages = opts.messages
     .filter((m) => m.role !== 'system')
-    .map((m) => ({ role: m.role, content: m.content }));
+    .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }));
   if (messages.length === 0) return null;
-  const data = await fetchJson(
-    'https://api.anthropic.com/v1/messages',
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': key,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: env('ANTHROPIC_MODEL') || 'claude-haiku-4-5',
-        max_tokens: opts.maxTokens ?? 800,
-        temperature: opts.temperature ?? 0.3,
-        system: opts.json ? `${system}\n\nReturn ONLY a valid JSON object, no prose, no markdown fences.` : system,
-        messages,
-      }),
-    },
-    timeoutMs
-  );
-  const text = Array.isArray(data?.content)
-    ? data.content
-        .filter((c: any) => c?.type === 'text' && c.text)
-        .map((c: any) => c.text)
-        .join('\n')
-    : '';
-  return text.trim() ? text.trim() : null;
+  return claudeText({ system, messages, json: opts.json, maxTokens: Math.max(1500, opts.maxTokens ?? 1500), timeoutMs: Math.max(timeoutMs, 25_000) });
 }
 
 async function callGemini(opts: LlmOptions, timeoutMs: number): Promise<string | null> {
@@ -176,8 +148,9 @@ const PROVIDERS: Array<{
   hasKey: () => boolean;
   call: (opts: LlmOptions, timeoutMs: number) => Promise<string | null>;
 }> = [
+  // Anthropic Claude — asosiy; qolganlari zaxira
+  { name: 'anthropic', hasKey: () => hasAnthropic(), call: callAnthropic },
   { name: 'openai', hasKey: () => !!getOpenAIKey(), call: callOpenAI },
-  { name: 'anthropic', hasKey: () => !!getAnthropicKey(), call: callAnthropic },
   { name: 'gemini', hasKey: () => getGeminiKeys().length > 0, call: callGemini },
 ];
 

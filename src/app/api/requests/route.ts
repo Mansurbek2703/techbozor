@@ -1,26 +1,17 @@
 import { NextResponse } from 'next/server';
-import { getRequests, createRequest, deleteRequestById, upsertTgUser, getExtraAdminChatIds } from '@/lib/storage';
+import { getRequests, createRequest, deleteRequestById, getTgUser, getExtraAdminChatIds, REQUEST_TTL_HOURS } from '@/lib/storage';
 import { notifySellersAboutNewRequest } from '@/lib/sms';
 import { verifyAdminRequest } from '@/lib/admin-auth';
 import { telegramApiUrl, getAdminTelegramIds, getAppUrl, escapeHtml } from '@/lib/config';
 import { getTelegramUserFromRequest } from '@/lib/seller-auth';
 import { UZBEKISTAN_REGIONS } from '@/types';
+import { isValidDistrict } from '@/lib/districts';
 
 async function notifyAdminsTelegram(req: any) {
   try {
     const adminIds: string[] = Array.from(
       new Set([...getAdminTelegramIds(), ...(await getExtraAdminChatIds())])
     );
-
-    // Agar Telegram user telefon raqami bo'lsa, bazaga saqlab qo'yamiz (avtomatik to'ldirish uchun)
-    if (req.telegramUserId && req.buyerPhone) {
-      await upsertTgUser({
-        tgId: String(req.telegramUserId),
-        phone: req.buyerPhone,
-        username: req.telegramUsername || '',
-        firstName: req.buyerName || '',
-      });
-    }
 
     if (adminIds.length === 0) return;
 
@@ -29,9 +20,10 @@ async function notifyAdminsTelegram(req: any) {
       `📦 <b>Tovar:</b> ${escapeHtml(req.productTitle || req.description)}\n` +
       (req.currentStore ? `🏪 <b>Joriy do‘kon:</b> ${escapeHtml(req.currentStore)}\n` : '') +
       (req.currentPrice ? `💰 <b>Joriy narx:</b> ${escapeHtml(req.currentPrice)}\n` : '') +
-      `📍 <b>Hudud:</b> ${escapeHtml(req.region)}\n` +
+      `📍 <b>Hudud:</b> ${escapeHtml(req.region)}${req.district ? `, ${escapeHtml(req.district)}` : ''}\n` +
       `👤 <b>Mijoz:</b> ${escapeHtml(req.buyerName)}${req.telegramUsername ? ` (@${escapeHtml(req.telegramUsername)})` : ''}\n` +
-      `📞 <b>Tel:</b> ${escapeHtml(req.buyerPhone)}\n\n` +
+      `📞 <b>Tel (Telegram akkaunt raqami):</b> ${escapeHtml(req.buyerPhone)}\n` +
+      `🏪 <b>Mos sotuvchilarga yuborildi:</b> ${req.__notifiedCount ?? 0} ta\n\n` +
       `👉 <a href="${getAppUrl()}/admin">Admin panelda taklif yuborish</a>`;
 
     await Promise.allSettled(
@@ -83,61 +75,78 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    // Telegram ID faqat imzolangan initData dan — aks holda begona odamga xabar yuborish/raqamini bog'lash mumkin bo'lardi
+    // Telegram ID faqat imzolangan initData dan — begona odam nomidan talab yuborib bo'lmaydi
     const tgUser = getTelegramUserFromRequest(request);
-
-    if (!body.buyerPhone || (!body.description && !body.productTitle)) {
-      return NextResponse.json({ 
-        success: false, 
-        error: 'Telefon raqami va mahsulot nomi kiritilishi shart' 
-      }, { status: 400 });
+    if (!tgUser) {
+      return NextResponse.json(
+        { success: false, error: 'Talab faqat Telegram bot (Mini App) orqali yuboriladi.' },
+        { status: 401 }
+      );
+    }
+    // Telefon raqami qo'lda kiritilmaydi: faqat shu Telegram akkauntning tasdiqlangan raqami
+    const tgProfile = await getTgUser(tgUser.userId);
+    if (!tgProfile?.phone) {
+      return NextResponse.json(
+        { success: false, code: 'PHONE_REQUIRED', error: 'Avval Telegram raqamingizni ulashing.' },
+        { status: 409 }
+      );
+    }
+    if (!body.description && !body.productTitle) {
+      return NextResponse.json({ success: false, error: 'Mahsulot nomi kiritilishi shart' }, { status: 400 });
+    }
+    const region = (UZBEKISTAN_REGIONS as string[]).includes(body.region) ? body.region : null;
+    if (!region) {
+      return NextResponse.json({ success: false, error: 'Viloyatni tanlang' }, { status: 400 });
+    }
+    const district = String(body.district || '');
+    if (!isValidDistrict(region, district)) {
+      return NextResponse.json({ success: false, error: 'Tumanni tanlang' }, { status: 400 });
     }
 
     const newReq = await createRequest({
-      buyerName: String(body.buyerName || tgUser?.firstName || 'Telegram Mijoz').slice(0, 80),
-      buyerPhone: String(body.buyerPhone).slice(0, 30),
-      category: body.category || 'other',
-      description: body.description || `${body.productTitle} — eng arzon taklif so‘rovi`,
+      buyerName: String(tgUser.firstName || tgProfile.firstName || 'Telegram mijoz').slice(0, 80),
+      buyerPhone: tgProfile.phone,
+      category: String(body.category || 'other').slice(0, 40),
+      description: String(body.description || `${body.productTitle} — arzonroq taklif so‘rovi`).slice(0, 2000),
       budget: Number(String(body.budget || body.currentPrice || '0').replace(/\D/g, '')) || 0,
-      region: (UZBEKISTAN_REGIONS as string[]).includes(body.region) ? body.region : 'Toshkent shahri',
-      district: body.district || '',
-      specifications: body.specifications || {},
-      durationDays: Number(body.durationDays) || 7,
-      smsConsent: body.smsConsent !== false,
-      telegramUserId: tgUser?.userId,
-      telegramUsername: tgUser?.username || undefined,
-      productTitle: body.productTitle || undefined,
-      currentPrice: body.currentPrice || undefined,
-      currentStore: body.currentStore || undefined,
-      productUrl: body.productUrl || undefined,
+      region: region as any,
+      district,
+      specifications: typeof body.specifications === 'object' && body.specifications ? body.specifications : {},
+      durationHours: REQUEST_TTL_HOURS,
+      smsConsent: true,
+      telegramUserId: tgUser.userId,
+      telegramUsername: tgUser.username || undefined,
+      productTitle: body.productTitle ? String(body.productTitle).slice(0, 300) : undefined,
+      currentPrice: body.currentPrice ? String(body.currentPrice).slice(0, 60) : undefined,
+      currentStore: body.currentStore ? String(body.currentStore).slice(0, 80) : undefined,
+      productUrl: /^https?:\/\//.test(String(body.productUrl || '')) ? String(body.productUrl).slice(0, 1000) : undefined,
       aiExtracted: body.aiExtracted,
     });
 
-    // Adminlarga Telegram orqali xabar berish, sotuvchilarga SMS va xaridorga 24 soatlik bildirishnoma
-    const buyerNotifyPromise = newReq.telegramUserId
-      ? fetch(telegramApiUrl('sendMessage'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            chat_id: newReq.telegramUserId,
-            text: `✅ <b>Talabingiz (${newReq.id}) qabul qilindi!</b>\n\n📦 <b>Mahsulot:</b> ${escapeHtml(newReq.productTitle || newReq.description)}\n⏳ <b>24 soat davomida sizga javob yoziladi!</b>`,
-            parse_mode: 'HTML',
-          }),
-        }).catch(() => null)
-      : Promise.resolve(null);
-
-    const [notificationResult] = await Promise.all([
-      notifySellersAboutNewRequest(newReq),
-      notifyAdminsTelegram(newReq),
-      buyerNotifyPromise,
+    // Avval mos sotuvchilarga (faqat yo'nalishi va hududi mos keladiganlarga), keyin adminga va xaridorga
+    const notificationResult = await notifySellersAboutNewRequest(newReq);
+    await Promise.all([
+      notifyAdminsTelegram({ ...newReq, __notifiedCount: notificationResult.notifiedCount }),
+      fetch(telegramApiUrl('sendMessage'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: tgUser.userId,
+          text:
+            `✅ <b>Talabingiz (${newReq.id}) qabul qilindi!</b>\n\n📦 <b>Mahsulot:</b> ${escapeHtml(newReq.productTitle || newReq.description)}\n` +
+            `📍 ${escapeHtml(newReq.region)}, ${escapeHtml(newReq.district || '')}\n` +
+            `⏳ <b>Talab ${REQUEST_TTL_HOURS} soat amal qiladi.</b> Sotuvchilar takliflarini shu botga yuboradi.`,
+          parse_mode: 'HTML',
+          reply_markup: { inline_keyboard: [[{ text: 'Talabni kuzatish', web_app: { url: `${getAppUrl()}/request/${newReq.id}` } }]] },
+        }),
+      }).catch(() => null),
     ]);
 
-    return NextResponse.json({ 
-      success: true, 
-      data: newReq,
-      notifiedSellers: notificationResult.sellers,
+    return NextResponse.json({
+      success: true,
+      data: { id: newReq.id, expiresAt: newReq.expiresAt, region: newReq.region, district: newReq.district },
       notifiedCount: notificationResult.notifiedCount,
-      message: 'Talabingiz qabul qilindi! 24 soat davomida sizga Telegram bot orqali yoki qo‘ng‘iroq qilib javob yoziladi.'
+      message: `Talabingiz qabul qilindi! ${REQUEST_TTL_HOURS} soat davomida mos sotuvchilar takliflarini Telegram bot orqali yuboradi.`,
     });
   } catch (error) {
     console.error('Error creating request:', error);

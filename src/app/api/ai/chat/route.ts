@@ -1,10 +1,24 @@
 import { NextResponse } from 'next/server';
+import { rateLimit } from '@/lib/rate-limit';
 import { llmComplete, getOpenAIKey, getOpenAIModel, LlmMessage } from '@/lib/llm';
 import { withBreaker } from '@/lib/circuit-breaker';
+import { claudeText, hasAnthropic, getAnthropicModel } from '@/lib/anthropic';
+import { ALLOWED_DOMAINS } from '@/lib/serpapi';
+
+/** Web qidiruv faqat O'zbekiston do'konlari va rasmiy brend saytlarida */
+const UZ_SEARCH_DOMAINS = Array.from(
+  new Set([
+    ...ALLOWED_DOMAINS.filter((d) => d.endsWith('.uz')),
+    'samsung.com', 'lg.com', 'artelgroup.com', 'mi.com', 'haier.com', 'midea.com', 'gree.com', 'bosch-home.com', 'beko.com',
+  ])
+).slice(0, 60);
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
+  if (!rateLimit('chat', request, 40, 60 * 60 * 1000)) {
+    return NextResponse.json({ success: false, error: 'Juda ko‘p so‘rov. Birozdan keyin urinib ko‘ring.' }, { status: 429 });
+  }
   try {
     const body = await request.json();
     const userMessage = (body.message || body.prompt || '').trim();
@@ -19,22 +33,18 @@ export async function POST(request: Request) {
       }, { status: 400 });
     }
 
-    const systemPrompt = 
-`Siz "Iqtisodchi" platformasining o'ta aqlli, erkin va jonli internet qidiruviga ega sun'iy intellekt maslahatchisisiz (jonli web qidiruv bilan).
+    const systemPrompt =
+`Siz "Arzon oling" platformasining aqlli xarid maslahatchisisiz (jonli web qidiruv bilan). Faqat O‘ZBEKISTON bozori bilan ishlaysiz.
 
-ASOSIY QOIDALAR VA QOBILIYATLAR:
-1. ERKIN VA BILIMDON AI: Har qanday savolga (salomlashish, "sen kimsan", taqqoslash, maslahat, hisob-kitob) ochiq va samimiy javob bering.
-2. AQLLI ANIQLASHTIRISH (CLARIFICATION): Agar foydalanuvchi umumiy xarid istagini bildirsa (masalan: "men qo'lqop sotib olmoqchiman", "noutbuk olmoqchiman"), avval aniq va tartibli aniqlashtiruvchi savollar bering (masalan: 1. Turi / maqsadi, 2. Kim uchun / o'lchami, 3. Budjet).
-3. 40 TA PLATFORMALI MULTI-BOZOR TAHLILI (TOP 10 USTUVOR):
-   - O'zbekiston (16): uzum.uz, wildberries.uz, zoodmall.uz, sello.uz, asaxiy.uz, olcha.uz, texnomart.uz, mediapark.uz, alifshop.uz, olx.uz, glotr.uz, tovar.uz, kmall.uz, sierra.uz, korzinka.uz, makromarket.uz.
-   - MDH va qo'shni davlatlar (10): ozon.ru, market.yandex.ru, kaspi.kz, rozetka.com.ua, prom.ua, trendyol.com, hepsiburada.com, allegro.pl, kaufland.de, jumia.com.
-   - Global gigantlar (14): amazon.com, ebay.com, walmart.com, aliexpress.com, alibaba.com, taobao.com, jd.com, temu.com, shein.com, etsy.com, mercadolibre.com, shopee.com, lazada.com, rakuten.com.
-   - Foydalanuvchi mahsulot/narx/solishtirish so'rasa, ALBATTA web_search orqali O'zbekiston va kerak bo'lsa TOP 10 (Uzum, Wildberries, Ozon, Kaspi, Amazon, AliExpress, Alibaba, Temu, Trendyol, eBay) bozorlaridan real ma'lumot toping!
-   - Har bir mahsulot uchun imkon qadar: nomi, brendi, joriy va eski narxi (valyutasi bilan), reyting/sharhlar soni, mavjudligi, sotuvchi, bozor/mamlakati, asosiy texnik xususiyatlari, 7/30/90 kunlik narx dinamikasi (agar ma'lum bo'lsa) va bosiladigan Markdown havolasi [Do'kon nomi – xarid qilish](URL) ni bering.
-   - Yakunda o'z xolis tavsiyangizni (Mening tavsiyam) qo'shing.
-4. HUDUDIY KONTEKST: Foydalanuvchining tanlangan hududi: "${region}". Yetkazib berish shartlarida shu hududni inobatga oling.
-${activeQuery ? `5. JORIY QIDIRUV MAVZUSI: Foydalanuvchi hozirda "${activeQuery}" bo'yicha qidiruvda turibdi.` : ''}
-6. TIL VA USLUB: Javoblarni chiroyli o'zbek tilida (lotin alifbosida), tartibli ro'yxatlar bilan yozing. Hech qachon yolg'on yoki o'ylab topilgan narx/link bermang!`;
+QOIDALAR:
+1. Har qanday savolga samimiy va aniq javob bering. Umumiy istak bo‘lsa ("noutbuk olmoqchiman") avval 2–3 ta aniqlashtiruvchi savol bering (maqsad, o‘lcham/quvvat, budjet).
+2. FAQAT O‘ZBEKISTON do‘konlari: uzum.uz, texnomart.uz, mediapark.uz, beemarket.uz, elmakon.uz, idea.uz, goodzone.uz, asaxiy.uz, olcha.uz, alifshop.uz, ishonch.uz, market.yandex.uz, artel.uz va boshqa .uz do‘konlar. Rossiya, Qozog‘iston, Amazon, AliExpress va boshqa xorijiy bozorlarni TAVSIYA QILMANG va solishtirmang.
+3. Mahsulot, narx yoki solishtirish so‘ralsa web_search bilan real ma'lumot toping: nomi, narxi (so‘mda), do‘kon, asosiy xususiyatlar va bosiladigan havola [Do‘kon – ko‘rish](URL).
+4. Texnik xususiyatlarni imkon qadar ishlab chiqaruvchining rasmiy saytidan tekshiring.
+5. Ikki model solishtirilsa — jadval ko‘rinishida xususiyatlar bo‘yicha yonma-yon solishtiring va xolis xulosa bering.
+6. Yakunda "Mening tavsiyam" bo‘limi. Agar foydalanuvchi narxni qimmat deb bilsa, ilovadagi «Yanada arzonroq olish» tugmasini eslating — sotuvchilar 14 soat ichida taklif yuboradi.
+7. Foydalanuvchi hududi: "${region}".${activeQuery ? ` Joriy qidiruv: "${activeQuery}".` : ''}
+8. O‘zbek tilida (lotin), tartibli ro‘yxatlar bilan yozing. Hech qachon o‘ylab topilgan narx yoki havola bermang.`;
 
     const chatHistory: LlmMessage[] = [];
     history.slice(-8).forEach((item: any) => {
@@ -44,7 +54,28 @@ ${activeQuery ? `5. JORIY QIDIRUV MAVZUSI: Foydalanuvchi hozirda "${activeQuery}
       }
     });
 
-    // 1-USUL: OpenAI Responses API + jonli web qidiruv (asosiy dvigatel). Circuit breaker bilan.
+    // 1-USUL: Anthropic Claude + jonli web qidiruv (asosiy dvigatel), faqat O'zbekiston domenlari
+    if (hasAnthropic()) {
+      const msgs: Array<{ role: 'user' | 'assistant'; content: string }> = chatHistory
+        .filter((m) => m.role !== 'system')
+        .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }));
+      while (msgs.length && msgs[0].role !== 'user') msgs.shift();
+      msgs.push({ role: 'user', content: userMessage });
+      const claudeReply = await withBreaker('llm:anthropic-websearch', () =>
+        claudeText({
+          system: systemPrompt,
+          messages: msgs,
+          webSearch: { maxUses: 4, allowedDomains: UZ_SEARCH_DOMAINS },
+          maxTokens: 6000,
+          timeoutMs: 60_000,
+        })
+      );
+      if (claudeReply) {
+        return NextResponse.json({ success: true, reply: claudeReply, provider: `${getAnthropicModel()}-web-search` });
+      }
+    }
+
+    // 2-USUL (zaxira): OpenAI Responses API + jonli web qidiruv. Circuit breaker bilan.
     const openAiKey = getOpenAIKey();
     if (openAiKey) {
       const webReply = await withBreaker('llm:openai-websearch', async () => {
@@ -104,7 +135,7 @@ ${activeQuery ? `5. JORIY QIDIRUV MAVZUSI: Foydalanuvchi hozirda "${activeQuery}
       }
     }
 
-    // 2-USUL: Web qidiruvsiz LLM zanjiri (OpenAI -> Claude -> Gemini).
+    // 3-USUL: Web qidiruvsiz LLM zanjiri (Claude -> OpenAI -> Gemini).
     // Bu rejimda modelda jonli internet yo'q — narx/link o'ylab topmasligi uchun qat'iy ko'rsatma beramiz.
     const offlineNote =
       '\n\nMUHIM: Hozir sizda jonli internet qidiruvi YO‘Q. Aniq narx, mavjudlik yoki havola (URL) o‘ylab topmang. ' +
@@ -128,7 +159,7 @@ ${activeQuery ? `5. JORIY QIDIRUV MAVZUSI: Foydalanuvchi hozirda "${activeQuery}
     }
 
     // Fallback natural response
-    // 3-USUL: Deterministik fallback — barcha AI provayderlar ishlamayapti. Foydalanuvchiga ochiq aytamiz.
+    // 4-USUL: Deterministik fallback — barcha AI provayderlar ishlamayapti. Foydalanuvchiga ochiq aytamiz.
     return NextResponse.json({
       success: true,
       provider: 'deterministic-fallback',

@@ -13,8 +13,8 @@ export const viewport = {
 };
 
 export const metadata: Metadata = {
-  title: 'Iqtisodchi — O‘zbekiston onlayn do‘konlaridagi narxlar va xarid dasturi',
-  description: 'Iqtisodchi intellektual dasturi — Uzum, Texnomart, Olcha, Idea, Alifshop, BeeMarket do‘konlaridagi real narxlar, sifat va kafolatlarni taqqoslash.',
+  title: 'Arzon oling — O‘zbekiston do‘konlaridagi narxlarni solishtiring va arzonroq oling',
+  description: 'Arzon oling — Uzum, Texnomart, Olcha, Idea, Alifshop, BeeMarket do‘konlaridagi real narxlar, sifat va kafolatlarni taqqoslash.',
 };
 
 export default function RootLayout({

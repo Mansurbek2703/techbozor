@@ -16,6 +16,10 @@ import { CATEGORIES as INITIAL_CATEGORIES } from './categories';
 import { query, tx } from './db';
 import { newId } from './ids';
 import { hashPassword } from './password';
+import { sellerMatchesRequestText } from './specialties';
+
+/** Xaridor talabi amal qilish muddati (soat) */
+export const REQUEST_TTL_HOURS = 14;
 
 const iso = (v: any): string => (v instanceof Date ? v.toISOString() : v ? new Date(v).toISOString() : '');
 
@@ -37,6 +41,7 @@ function toRequest(r: any): PurchaseRequest {
     district: r.district,
     specifications: r.specifications || {},
     durationDays: r.duration_days,
+    ...(r.duration_hours ? { durationHours: r.duration_hours } : {}),
     createdAt: iso(r.created_at),
     expiresAt: iso(r.expires_at),
     status: r.status,
@@ -76,6 +81,7 @@ function toOffer(r: any): Offer {
     ...(r.image_url ? { imageUrl: r.image_url } : {}),
     status: r.status,
     createdAt: iso(r.created_at),
+    ...(r.accepted_at ? { acceptedAt: iso(r.accepted_at) } : {}),
   };
 }
 
@@ -91,7 +97,10 @@ function toSeller(r: any): Seller {
     phone: r.phone,
     sellerType: r.seller_type,
     regions: r.regions || [],
+    districts: r.districts || [],
     categories: r.categories || [],
+    specialties: r.specialties || [],
+    ...(r.terms_accepted_at ? { termsAcceptedAt: iso(r.terms_accepted_at) } : {}),
     deliveryAgreed: r.delivery_agreed,
     isVerified: r.is_verified,
     isBlocked: r.is_blocked,
@@ -219,35 +228,62 @@ export async function getRequestsAssignedToSeller(sellerId: string): Promise<Pur
   return rows.map(toRequest);
 }
 
-/** Sotuvchi hududi va toifasiga mos faol talablar */
+/** Talab matni: yo'nalish bo'yicha moslash shu matnga qaraladi */
+export function requestMatchText(r: Pick<PurchaseRequest, 'productTitle' | 'description' | 'category'>): string {
+  return `${r.productTitle || ''} ${r.description || ''} ${r.category && r.category !== 'other' ? r.category : ''}`;
+}
+
+/** Hudud mosligi: viloyat tanlangan bo'lishi kerak; agar sotuvchi shu viloyatdan tuman tanlagan bo'lsa — talab tumani ham mos bo'lishi kerak */
+export function sellerCoversLocation(seller: Pick<Seller, 'regions' | 'districts'>, region: string, district?: string): boolean {
+  if (!seller.regions.includes(region as any)) return false;
+  const inRegion = (seller.districts || []).filter((d) => d.startsWith(`${region}|`));
+  if (inRegion.length === 0 || !district) return true;
+  return inRegion.includes(`${region}|${district}`);
+}
+
+export function sellerMatchesRequest(seller: Seller, r: PurchaseRequest): boolean {
+  if (seller.isBlocked) return false;
+  if (r.assignedSellerId === seller.id) return true;
+  return sellerCoversLocation(seller, r.region, r.district) && sellerMatchesRequestText(seller.specialties, requestMatchText(r));
+}
+
+/** Sotuvchi hududi, tumani va yo'nalishiga mos faol talablar */
 export async function getOpenRequestsForSeller(seller: Seller): Promise<PurchaseRequest[]> {
   await expireOldRequests();
   const rows = await query(
     `SELECT * FROM requests
       WHERE status='active' AND (assigned_seller_id IS NULL OR assigned_seller_id=$1)
-        AND (cardinality($2::text[]) = 0 OR region = ANY($2::text[]))
-      ORDER BY created_at DESC LIMIT 200`,
+        AND region = ANY($2::text[])
+      ORDER BY created_at DESC LIMIT 300`,
     [seller.id, seller.regions || []]
   );
-  return rows.map(toRequest);
+  return rows.map(toRequest).filter((r) => sellerMatchesRequest(seller, r));
+}
+
+/** Yangi talab uchun mos sotuvchilar (bloklanmagan, Telegram bog'langan) */
+export async function getMatchingSellersForRequest(r: PurchaseRequest): Promise<Seller[]> {
+  const rows = await query(`SELECT * FROM sellers WHERE NOT is_blocked AND $1 = ANY(regions)`, [r.region]);
+  return rows.map(toSeller).filter((s) => sellerMatchesRequest(s, r));
 }
 
 export async function createRequest(
-  reqData: Omit<PurchaseRequest, 'id' | 'createdAt' | 'expiresAt' | 'status'> & { durationDays: number }
+  reqData: Omit<PurchaseRequest, 'id' | 'createdAt' | 'expiresAt' | 'status' | 'durationDays'> & { durationHours: number }
 ): Promise<PurchaseRequest> {
-  const days = Number(reqData.durationDays) || 7;
+  const hours = Math.max(1, Math.min(24 * 30, Math.round(Number(reqData.durationHours) || REQUEST_TTL_HOURS)));
   const rows = await query(
     `INSERT INTO requests (id,buyer_name,buyer_phone,category,description,budget,region,district,specifications,duration_days,
-       sms_consent,telegram_user_id,telegram_username,product_title,current_price,current_store,product_url,ai_extracted,expires_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18, now() + make_interval(days => $10::int))
+       sms_consent,telegram_user_id,telegram_username,product_title,current_price,current_store,product_url,ai_extracted,
+       duration_hours,expires_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19, now() + make_interval(hours => $19::int))
      RETURNING *`,
     [
       newId('REQ'), reqData.buyerName || '', reqData.buyerPhone || '', reqData.category || 'other', reqData.description || '',
       Math.max(0, Math.round(Number(reqData.budget) || 0)), reqData.region || 'Toshkent shahri', reqData.district || '',
-      JSON.stringify(reqData.specifications || {}), days, reqData.smsConsent !== false,
+      JSON.stringify(reqData.specifications || {}), Math.max(1, Math.ceil(hours / 24)), reqData.smsConsent !== false,
       reqData.telegramUserId || null, reqData.telegramUsername || null, reqData.productTitle || null,
       reqData.currentPrice || null, reqData.currentStore || null, reqData.productUrl || null,
       reqData.aiExtracted ? JSON.stringify(reqData.aiExtracted) : null,
+      hours,
     ]
   );
   return toRequest(rows[0]);
@@ -273,9 +309,96 @@ export async function assignRequestToSeller(requestId: string, seller: Seller, n
 }
 
 // ---------- OFFERS ----------
+/** Xaridor va admin uchun: faqat Telegram kodi bilan tasdiqlangan takliflar */
 export async function getOffersByRequestId(requestId: string): Promise<Offer[]> {
-  const rows = await query('SELECT * FROM offers WHERE request_id=$1 ORDER BY created_at DESC', [requestId]);
+  const rows = await query(`SELECT * FROM offers WHERE request_id=$1 AND status <> 'pending' ORDER BY price ASC, created_at DESC`, [requestId]);
   return rows.map(toOffer);
+}
+
+export async function getOffersBySeller(sellerId: string): Promise<Offer[]> {
+  const rows = await query(`SELECT * FROM offers WHERE seller_id=$1 AND status <> 'pending' ORDER BY created_at DESC LIMIT 300`, [sellerId]);
+  return rows.map(toOffer);
+}
+
+export async function sellerHasConfirmedOffer(requestId: string, sellerId: string): Promise<boolean> {
+  const rows = await query(`SELECT 1 FROM offers WHERE request_id=$1 AND seller_id=$2 AND status <> 'pending' LIMIT 1`, [requestId, sellerId]);
+  return rows.length > 0;
+}
+
+/** Taklif qoralamasi: Telegram'ga yuborilgan kod (xeshi) bilan; tasdiqlanmaguncha xaridorga ko'rinmaydi */
+export async function createPendingOffer(
+  data: Omit<Offer, 'id' | 'createdAt' | 'status'>,
+  codeHash: string,
+  ttlMinutes = 10
+): Promise<Offer> {
+  // Shu talabga avvalgi tasdiqlanmagan qoralamalar o'chiriladi
+  await query(`DELETE FROM offers WHERE request_id=$1 AND seller_id=$2 AND status='pending'`, [data.requestId, data.sellerId]);
+  const rows = await query(
+    `INSERT INTO offers (id,request_id,seller_id,seller_name,seller_shop_name,seller_phone,seller_region,product_name,brand,model,price,condition,description,image_url,
+       status,confirm_code_hash,confirm_expires_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'pending',$15, now() + make_interval(mins => $16::int)) RETURNING *`,
+    [
+      newId('OFF'), data.requestId, data.sellerId, data.sellerName || '', data.sellerShopName || '', data.sellerPhone || '',
+      data.sellerRegion || '', data.productName, data.brand || '', data.model || '', Math.round(Number(data.price) || 0),
+      data.condition || 'new', data.description || '', data.imageUrl || null, codeHash, ttlMinutes,
+    ]
+  );
+  return toOffer(rows[0]);
+}
+
+export type ConfirmResult = { ok: boolean; offer?: Offer; error?: string };
+
+/** Kodni tekshiradi (5 ta urinish, muddat) va taklifni 'sent' holatiga o'tkazadi */
+export async function confirmPendingOffer(offerId: string, sellerId: string, codeHash: string): Promise<ConfirmResult> {
+  return tx(async (c) => {
+    const r = await c.query(`SELECT * FROM offers WHERE id=$1 AND seller_id=$2 FOR UPDATE`, [offerId, sellerId]);
+    const row = r.rows[0];
+    if (!row) return { ok: false, error: 'Taklif topilmadi' };
+    if (row.status !== 'pending') return { ok: false, error: 'Bu taklif allaqachon tasdiqlangan' };
+    if (row.confirm_attempts >= 5) return { ok: false, error: 'Urinishlar soni tugadi. Taklifni qaytadan yuboring.' };
+    if (!row.confirm_expires_at || new Date(row.confirm_expires_at).getTime() < Date.now()) {
+      return { ok: false, error: 'Kod muddati tugagan. Taklifni qaytadan yuboring.' };
+    }
+    if (row.confirm_code_hash !== codeHash) {
+      await c.query(`UPDATE offers SET confirm_attempts = confirm_attempts + 1 WHERE id=$1`, [offerId]);
+      return { ok: false, error: `Kod noto‘g‘ri. Qolgan urinishlar: ${Math.max(0, 4 - row.confirm_attempts)}` };
+    }
+    const dup = await c.query(
+      `SELECT 1 FROM offers WHERE request_id=$1 AND seller_id=$2 AND status <> 'pending' LIMIT 1`,
+      [row.request_id, sellerId]
+    );
+    if (dup.rows[0]) return { ok: false, error: 'Siz bu talabga allaqachon taklif yuborgansiz' };
+    const u = await c.query(
+      `UPDATE offers SET status='sent', confirmed_at=now(), created_at=now(), confirm_code_hash=NULL WHERE id=$1 RETURNING *`,
+      [offerId]
+    );
+    return { ok: true, offer: toOffer(u.rows[0]) };
+  });
+}
+
+/** Xaridor taklifni qabul qildi: sotuvchiga xaridor raqami shundan keyingina ko'rinadi */
+export async function acceptOffer(offerId: string): Promise<Offer | null> {
+  const rows = await query(
+    `UPDATE offers SET status='accepted', accepted_at=COALESCE(accepted_at, now()) WHERE id=$1 AND status <> 'pending' RETURNING *`,
+    [offerId]
+  );
+  return rows[0] ? toOffer(rows[0]) : null;
+}
+
+export async function sellerHasAcceptedOffer(requestId: string, sellerId: string): Promise<boolean> {
+  const rows = await query(`SELECT 1 FROM offers WHERE request_id=$1 AND seller_id=$2 AND status='accepted' LIMIT 1`, [requestId, sellerId]);
+  return rows.length > 0;
+}
+
+/** Sotuvchi uchun: xaridor qabul qilgan takliflari bo'yicha talablar (raqam ko'rinadi) */
+export async function getAcceptedRequestsForSeller(sellerId: string): Promise<Array<{ request: PurchaseRequest; offer: Offer }>> {
+  const rows = await query(
+    `SELECT row_to_json(r.*) AS req, row_to_json(o.*) AS off
+       FROM offers o JOIN requests r ON r.id = o.request_id
+      WHERE o.seller_id=$1 AND o.status='accepted' ORDER BY o.accepted_at DESC NULLS LAST LIMIT 200`,
+    [sellerId]
+  );
+  return rows.map((x: any) => ({ request: toRequest(x.req), offer: toOffer(x.off) }));
 }
 
 export async function getOfferById(id: string): Promise<Offer | null> {
@@ -360,12 +483,14 @@ export async function createSeller(
 ): Promise<Seller> {
   try {
     const rows = await query(
-      `INSERT INTO sellers (id,telegram_id,telegram_username,login,password_hash,shop_name,owner_name,phone,seller_type,regions,categories,delivery_agreed)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+      `INSERT INTO sellers (id,telegram_id,telegram_username,login,password_hash,shop_name,owner_name,phone,seller_type,regions,categories,
+         delivery_agreed,districts,specialties,terms_accepted_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
       [
         newId('SEL'), data.telegramId ? String(data.telegramId) : null, data.telegramUsername || '', data.login,
         data.password ? hashPassword(data.password) : null, data.shopName, data.ownerName || '', data.phone || '',
         data.sellerType || 'business', data.regions || [], data.categories || [], Boolean(data.deliveryAgreed),
+        data.districts || [], data.specialties || [], data.termsAcceptedAt || null,
       ]
     );
     return toSeller(rows[0]);
@@ -373,6 +498,24 @@ export async function createSeller(
     if (e?.code === '23505') throw new DuplicateError('Login yoki Telegram akkaunt allaqachon ro‘yxatdan o‘tgan');
     throw e;
   }
+}
+
+/** Sotuvchi o'z hududlari va yo'nalishlarini yangilaydi */
+export async function updateSellerProfile(
+  sellerId: string,
+  data: { shopName?: string; regions?: string[]; districts?: string[]; specialties?: string[] }
+): Promise<Seller | null> {
+  const rows = await query(
+    `UPDATE sellers SET
+       shop_name = COALESCE($2, shop_name),
+       owner_name = COALESCE($2, owner_name),
+       regions = COALESCE($3, regions),
+       districts = COALESCE($4, districts),
+       specialties = COALESCE($5, specialties)
+     WHERE id=$1 RETURNING *`,
+    [sellerId, data.shopName ?? null, data.regions ?? null, data.districts ?? null, data.specialties ?? null]
+  );
+  return rows[0] ? toSeller(rows[0]) : null;
 }
 
 export async function toggleSellerBlock(sellerId: string): Promise<boolean> {

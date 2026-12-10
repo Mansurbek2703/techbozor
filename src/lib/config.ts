@@ -47,7 +47,9 @@ export function getAppUrl(): string {
 }
 
 export function telegramApiUrl(method: string): string {
-  return `https://api.telegram.org/bot${getBotToken()}/${method}`;
+  // TELEGRAM_API_BASE — faqat test/lokal muhit uchun (soxta Telegram server)
+  const base = (read('TELEGRAM_API_BASE') || 'https://api.telegram.org').replace(/\/+$/, '');
+  return `${base}/bot${getBotToken()}/${method}`;
 }
 
 /** Telegram HTML parse_mode uchun foydalanuvchi matnini xavfsizlash */

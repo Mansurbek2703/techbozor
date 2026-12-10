@@ -66,8 +66,9 @@ export function getSerpApiKey(): string {
  * 🇺🇿 3.1. O'zbekiston Milliy Do'konlari Bazasi (The 30+ Whitelist - V16.0)
  * Butun respublika bo'ylab (jumladan Xorazm, Samarqand va barcha viloyatlarda) yetkazib beradigan yoki filiallari mavjud tarmoqlar
  */
+/** Faqat O'zbekiston bozori: MDH va global platformalar ataylab olib tashlangan */
 export const ALLOWED_DOMAINS = [
-  // 1. O'zbekiston - 16 ta asosiy platforma
+  // O'zbekiston platformalari
   "uzum.uz", "wildberries.uz", "zoodmall.uz", "sello.uz", "asaxiy.uz", "olcha.uz",
   "texnomart.uz", "mediapark.uz", "alifshop.uz", "olx.uz", "glotr.uz", "tovar.uz",
   "kmall.uz", "sierra.uz", "korzinka.uz", "makromarket.uz",
@@ -78,15 +79,7 @@ export const ALLOWED_DOMAINS = [
   "farq.uz", "watchz.tech", "alijahon.uz",
   "market.yandex.uz", "yandex.uz",
   "autotuning.uz", "shina.uz", "avtoelon.uz",
-
-  // 2. MDH va qo'shni davlatlar - 10 ta platforma
-  "ozon.ru", "market.yandex.ru", "kaspi.kz", "rozetka.com.ua", "prom.ua",
-  "trendyol.com", "hepsiburada.com", "allegro.pl", "kaufland.de", "jumia.com",
-
-  // 3. Xalqaro global gigantlar - 14 ta platforma
-  "amazon.com", "ebay.com", "walmart.com", "aliexpress.com", "alibaba.com",
-  "taobao.com", "jd.com", "temu.com", "shein.com", "etsy.com",
-  "mercadolibre.com", "shopee.com", "lazada.com", "rakuten.com"
+  "beemarket.uz", "artel.uz",
 ];
 
 export const ALLOWED_ECOMMERCE_STORES: Record<string, { name: string; badge: string; domain: string; location?: string }> = {
@@ -144,26 +137,9 @@ export const ALLOWED_ECOMMERCE_STORES: Record<string, { name: string; badge: str
   "shina.uz": { name: "Shina.uz", badge: "Original shinalar", domain: "shina.uz", location: "O‘zbekiston" },
   "avtoelon.uz": { name: "Avtoelon", badge: "Yangi ehtiyot qismlar", domain: "avtoelon.uz", location: "O‘zbekiston" },
 
-  // 6. MDH va Qo'shni davlat gigantlari
-  "ozon.ru": { name: "Ozon", badge: "Rossiya bozori", domain: "ozon.ru", location: "Rossiya" },
-  "market.yandex.ru": { name: "Yandex Market RU", badge: "Rossiya bozori", domain: "market.yandex.ru", location: "Rossiya" },
-  "kaspi.kz": { name: "Kaspi.kz", badge: "Qozog‘iston bozori", domain: "kaspi.kz", location: "Qozog‘iston" },
-  "trendyol.com": { name: "Trendyol", badge: "Turkiya", domain: "trendyol.com", location: "Turkiya" },
-  "hepsiburada.com": { name: "Hepsiburada", badge: "Turkiya", domain: "hepsiburada.com", location: "Turkiya" },
-  "rozetka.com.ua": { name: "Rozetka", badge: "Ukraina", domain: "rozetka.com.ua", location: "Ukraina" },
-  "prom.ua": { name: "Prom.ua", badge: "Ukraina", domain: "prom.ua", location: "Ukraina" },
-  "allegro.pl": { name: "Allegro", badge: "Yevropa", domain: "allegro.pl", location: "Polsha" },
-  "kaufland.de": { name: "Kaufland", badge: "Germaniya", domain: "kaufland.de", location: "Germaniya" },
-
-  // 7. Global marketpleyslar
-  "amazon.com": { name: "Amazon", badge: "Global gigant", domain: "amazon.com", location: "Global (AQSh)" },
-  "ebay.com": { name: "eBay", badge: "Global bozor", domain: "ebay.com", location: "Global" },
-  "walmart.com": { name: "Walmart", badge: "AQSh chakana", domain: "walmart.com", location: "AQSh" },
-  "aliexpress.com": { name: "AliExpress", badge: "Xitoy chakana", domain: "aliexpress.com", location: "Xitoy / Global" },
-  "alibaba.com": { name: "Alibaba", badge: "Ulgurji B2B", domain: "alibaba.com", location: "Xitoy B2B" },
-  "temu.com": { name: "Temu", badge: "Arzon trendlar", domain: "temu.com", location: "Global" },
-  "shein.com": { name: "SHEIN", badge: "Moda va kiyim", domain: "shein.com", location: "Global" },
-  "etsy.com": { name: "Etsy", badge: "Handmade", domain: "etsy.com", location: "Global" },
+  // 6. Qo'shimcha maishiy texnika do'konlari
+  "beemarket.uz": { name: "BeeMarket", badge: "Maishiy texnika", domain: "beemarket.uz", location: "O‘zbekiston" },
+  "artel.uz": { name: "Artel", badge: "Rasmiy ishlab chiqaruvchi", domain: "artel.uz", location: "O‘zbekiston" },
 };
 
 /**
@@ -1403,7 +1379,7 @@ export async function searchMaxProfit(
         return finalResults;
       }
     } catch (err) {
-      console.warn('[Iqtisodchi Search error]:', err);
+      console.warn('[Arzon oling search error]:', err);
     }
   }
 
@@ -1611,66 +1587,6 @@ async function searchAsaxiyDirect(query: string, catKey: string, targetRegion: s
 }
 
 /**
- * 🏪 Mahalliy Sotuvchilar Bazasi (Telegram Bot orqali ro'yxatdan o'tgan sotuvchilar)
- */
-async function searchLocalSellerDb(query: string, catKey: string, targetRegion: string): Promise<SerpProductItem[]> {
-  try {
-    const { searchSellerProducts } = await import('./storage');
-    const tokens = query.toLowerCase().split(/\s+/).filter(t => t.length >= 2);
-    if (tokens.length === 0) return [];
-    const products: any[] = await searchSellerProducts(tokens, 60);
-
-    const results: SerpProductItem[] = [];
-    for (const p of products) {
-      const seller: any = p.seller;
-      if (seller?.isBlocked) continue;
-      if (seller?.regions && Array.isArray(seller.regions) && seller.regions.length > 0) {
-        const regLow = targetRegion.toLowerCase();
-        const servesRegion = seller.regions.some((r: string) =>
-          r.toLowerCase().includes(regLow) || regLow.includes(r.toLowerCase()) || r.toLowerCase().includes('barchasi')
-        );
-        if (!servesRegion) continue;
-      }
-
-      const specValues = p.specifications ? Object.values(p.specifications).join(' ') : '';
-      const attrValues = p.customAttributes ? Object.values(p.customAttributes).join(' ') : '';
-      const text = `${p.name || p.title || ''} ${p.brand || ''} ${p.model || ''} ${p.category || ''} ${p.categoryName || ''} ${specValues} ${attrValues} ${p.description || ''}`.toLowerCase();
-      if (!tokens.some(t => text.includes(t))) continue;
-
-      const priceNum = Number(p.price || 0);
-      if (!priceNum || priceNum < 1000) continue;
-
-      const img = p.imageUrl || p.image || 'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?auto=format&fit=crop&w=400&q=80';
-      const specList = [
-        ...(p.specifications ? Object.entries(p.specifications).map(([k, v]) => `${k}: ${v}`) : []),
-        ...(p.customAttributes ? Object.entries(p.customAttributes).map(([k, v]) => `${k}: ${v}`) : []),
-      ].slice(0, 3);
-
-      results.push({
-        id: p.id || generateUniqueId(),
-        title: (p.name || p.title || '').slice(0, 95),
-        price: `${priceNum.toLocaleString('uz-UZ').replace(/,/g, ' ')} so‘m`,
-        priceNumber: priceNum,
-        source: seller?.shopName || seller?.ownerName || 'Hamkor Sotuvchi',
-        storeBadge: 'Hamkor (Uygacha yetkazish)',
-        link: seller?.phone ? `tel:${seller.phone}` : '#seller',
-        thumbnail: img,
-        images: [img],
-        snippet: p.description || `${targetRegion} bo‘ylab uygacha yetkazib berish.`,
-        region: targetRegion,
-        keySpecs: specList.length > 0 ? specList : extractKeySpecs(p.name || p.title || '', p.description, catKey),
-        warranty: p.warranty || undefined,
-        deliveryInfo: `${targetRegion} bo‘ylab uygacha yetkazib berish`,
-        badges: ['Hamkor sotuvchi', 'Uygacha yetkazish'],
-      });
-    }
-    return results;
-  } catch {
-    return [];
-  }
-}
-
-/**
  * 🔎 SearXNG (o'zimizning instans, SEARXNG_URL). Ochiq web natijalaridan faqat narxi aniq ajratilganlari olinadi.
  */
 async function searchSearxng(query: string, catKey: string, targetRegion: string): Promise<SerpProductItem[]> {
@@ -1728,7 +1644,6 @@ interface SearchProvider {
  * ularning bot-himoyasini chetlab o'tmaymiz, shuning uchun zanjirda yo'q.
  */
 export const SEARCH_PROVIDERS: SearchProvider[] = [
-  { name: 'local_sellers', timeoutMs: 2000, enabled: () => Boolean(process.env.DATABASE_URL), run: (q, c, _cat, r) => searchLocalSellerDb(q, c, r) },
   { name: 'maxprofit', timeoutMs: 6500, enabled: () => true, run: (q, _c, cat, r) => searchMaxProfit(q, cat, r) },
   { name: 'olcha', timeoutMs: 4000, enabled: () => true, run: (q, c, _cat, r) => searchOlchaDirect(q, c, r) },
   { name: 'asaxiy', timeoutMs: 4000, enabled: () => true, run: (q, c, _cat, r) => searchAsaxiyDirect(q, c, r) },
@@ -1795,7 +1710,6 @@ export async function searchLocalProducts(
   const byName = Object.fromEntries(runs.map((r) => [r.name, r.items]));
   console.log('[search]', cleanSearchTerm, runs.map((r) => `${r.name}:${r.status}:${r.items.length}`).join(' '));
   const mpItems = byName.maxprofit || [];
-  const sellerItems = byName.local_sellers || [];
 
   let combined: SerpProductItem[] = [];
   const seen = new Set<string>();
@@ -1815,12 +1729,11 @@ export async function searchLocalProducts(
     }
   };
 
-  addItems(sellerItems);
-  for (const r of runs) if (r.name !== 'local_sellers') addItems(r.items);
+  for (const r of runs) addItems(r.items);
 
-  // 2-QADAM: Har bir qidiruvda kamida 10 ta mahsulot va turli do'konlar bo'lishini ta'minlash
+  // 2-QADAM: Keng qidiruv — natija kam yoki do'konlar xilma-xil bo'lmasa O'zbekistonning boshqa do'konlari ham qidiriladi
   const uniqueStores = new Set(combined.map(i => i.source)).size;
-  if (webFallback && (combined.length < 10 || uniqueStores < 3)) {
+  if (webFallback && (combined.length < 20 || uniqueStores < 5)) {
     const isDish = isDishwareQuery(cleanSearchTerm, category) || catKey === 'chinni_idishlar' || catKey === 'oshxona_anjomlari';
     let expandedQuery = cleanSearchTerm;
     if (!expandedQuery.toLowerCase().includes('.uz') && !expandedQuery.toLowerCase().includes('site:')) {
@@ -1834,7 +1747,7 @@ export async function searchLocalProducts(
       } else if (catKey === 'auto') {
         domains = ['uzum.uz', 'autotuning.uz', 'shina.uz', 'avtoelon.uz'];
       } else {
-        domains = ['uzum.uz', 'market.yandex.uz', 'wildberries.uz', 'texnomart.uz', 'mediapark.uz', 'alifshop.uz', 'zoodmall.uz', 'ishonch.uz'];
+        domains = ['uzum.uz', 'texnomart.uz', 'mediapark.uz', 'beemarket.uz', 'elmakon.uz', 'idea.uz', 'goodzone.uz', 'alifshop.uz', 'market.yandex.uz', 'ishonch.uz'];
       }
       const sitesPart = domains.join(' OR ');
       expandedQuery = `${cleanSearchTerm} (${sitesPart})`;
@@ -1880,10 +1793,10 @@ export async function searchLocalProducts(
     });
     const mixed: SerpProductItem[] = [];
     let round = 0;
-    while (mixed.length < 24) {
+    while (mixed.length < 40) {
       let added = false;
       for (const q of queues) {
-        if (round < q.length && mixed.length < 24) {
+        if (round < q.length && mixed.length < 40) {
           mixed.push(q[round]);
           added = true;
         }

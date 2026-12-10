@@ -1,0 +1,420 @@
+'use client';
+
+import React, { useEffect, useMemo, useState } from 'react';
+import { X, SlidersHorizontal, Scale, ExternalLink, Zap, Loader2, ShieldCheck, Store, Phone, MapPin } from 'lucide-react';
+import type { SerpProductItem } from '@/lib/serpapi';
+import { useSpecs, SpecRow } from './useSpecs';
+import { productUrl } from './model-key';
+import { UZBEKISTAN_REGIONS } from '@/types';
+import { REGION_DISTRICTS } from '@/lib/districts';
+import { telegramHeaders } from '@/lib/seller-client';
+import { fetchMyTelegramPhone, requestTelegramPhone, isInsideTelegram } from '@/lib/tg-client';
+
+const overlay = 'fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4';
+const panel = 'bg-white w-full rounded-t-3xl sm:rounded-3xl shadow-2xl border border-[#E7E9F2] max-h-[92vh] overflow-y-auto';
+
+function Header({ icon, title, sub, onClose }: { icon: React.ReactNode; title: string; sub?: string; onClose: () => void }) {
+  return (
+    <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#E7E9F2]">
+      <div className="flex items-center gap-2 min-w-0">
+        <div className="w-9 h-9 rounded-xl bg-[#EEF0FF] text-[#4338CA] flex items-center justify-center shrink-0">{icon}</div>
+        <div className="min-w-0">
+          <h3 className="font-extrabold text-base text-[#0F172A]">{title}</h3>
+          {sub && <p className="text-xs text-[#64748B] line-clamp-2">{sub}</p>}
+        </div>
+      </div>
+      <button type="button" onClick={onClose} className="w-8 h-8 rounded-lg text-[#94A3B8] hover:text-[#0F172A] flex items-center justify-center hover:bg-[#F1F3FB] shrink-0" aria-label="Yopish">
+        <X className="w-4 h-4" />
+      </button>
+    </div>
+  );
+}
+
+/** Do'kon nomi — bosilganda shu mahsulot sahifasiga o'tadi */
+export function StoreLink({ item, className = '', children }: { item: SerpProductItem; className?: string; children?: React.ReactNode }) {
+  const href = productUrl(item);
+  if (!href || !/^https?:\/\//.test(href)) return <span className={className}>{children || item.source}</span>;
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={(e) => e.stopPropagation()}
+      className={`${className} hover:underline inline-flex items-center gap-1`}
+      title={`${item.source} saytida ochish`}
+    >
+      {children || item.source}
+      <ExternalLink className="w-3 h-3 opacity-60" />
+    </a>
+  );
+}
+
+/* ---------------------------------------------------------------- TO'LIQ PARAMETRLAR */
+export function SpecsModal({
+  item,
+  fallback,
+  onClose,
+  onCheaper,
+}: {
+  item: SerpProductItem;
+  fallback: SpecRow[];
+  onClose: () => void;
+  onCheaper: (p: SerpProductItem) => void;
+}) {
+  const { data, loading, error } = useSpecs(item.title, productUrl(item));
+  const rows = data?.specs?.length ? data.specs : fallback;
+  return (
+    <div className={overlay} onClick={onClose}>
+      <div className={`${panel} sm:max-w-lg p-5 space-y-4`} onClick={(e) => e.stopPropagation()}>
+        <Header icon={<SlidersHorizontal className="w-4 h-4" />} title="To‘liq parametrlar" sub={item.title} onClose={onClose} />
+        {loading && (
+          <p className="text-xs text-[#4338CA] font-bold flex items-center gap-2">
+            <Loader2 className="w-4 h-4 animate-spin" /> Rasmiy brend saytidan parametrlar olinmoqda…
+          </p>
+        )}
+        {data?.source && (
+          <a href={data.source} target="_blank" rel="noopener noreferrer" className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1 inline-flex items-center gap-1">
+            <ShieldCheck className="w-3.5 h-3.5" /> Manba: {data.sourceIsOfficial ? 'rasmiy brend sayti' : 'do‘kon sahifasi'} ({new URL(data.source).hostname})
+          </a>
+        )}
+        {!loading && !data && error && <p className="text-[11px] text-[#64748B]">Rasmiy parametrlar topilmadi — do‘kon ma’lumotlari ko‘rsatilmoqda.</p>}
+        <div className="divide-y divide-[#F1F3F9] text-xs">
+          {rows.map((s, i) => (
+            <div key={i} className="py-2.5 flex items-start justify-between gap-3">
+              <span className="text-[#64748B] font-medium">{s.label}</span>
+              <span className="font-bold text-[#0F172A] text-right">{s.value}</span>
+            </div>
+          ))}
+        </div>
+        <div className="flex gap-2">
+          <StoreLink item={item} className="flex-1 py-2.5 rounded-xl border border-[#DDE2FB] text-[#4338CA] text-xs font-extrabold justify-center" />
+          <button type="button" onClick={() => onCheaper(item)} className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-[#6366F1] to-[#4F46E5] text-white text-xs font-black">
+            ⚡ Yanada arzonroq olish
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- MODELLARNI SOLISHTIRISH */
+function CompareColumnSpecs({ item, onLoaded }: { item: SerpProductItem; onLoaded: (id: string, rows: SpecRow[]) => void }) {
+  const { data } = useSpecs(item.title, productUrl(item));
+  useEffect(() => {
+    if (data?.specs) onLoaded(item.id, data.specs);
+  }, [data, item.id, onLoaded]);
+  return null;
+}
+
+export function CompareModal({
+  items,
+  fallbackSpecs,
+  onRemove,
+  onClose,
+  onCheaper,
+}: {
+  items: SerpProductItem[];
+  fallbackSpecs: (p: SerpProductItem) => SpecRow[];
+  onRemove: (p: SerpProductItem) => void;
+  onClose: () => void;
+  onCheaper: (p: SerpProductItem) => void;
+}) {
+  const [specMap, setSpecMap] = useState<Record<string, SpecRow[]>>({});
+  const onLoaded = React.useCallback((id: string, rows: SpecRow[]) => setSpecMap((m) => (m[id] === rows ? m : { ...m, [id]: rows })), []);
+  const rowsFor = (p: SerpProductItem) => specMap[p.id] || fallbackSpecs(p);
+  const loadingCount = items.filter((p) => !specMap[p.id]).length;
+
+  // Barcha modellardagi parametr nomlari birlashmasi (tartib birinchi uchragani bo'yicha)
+  const labels = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const p of items) for (const r of rowsFor(p)) {
+      const k = r.label.trim().toLowerCase();
+      if (!seen.has(k)) seen.set(k, r.label.trim());
+    }
+    return Array.from(seen.entries()).slice(0, 30);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, specMap]);
+
+  const prices = items.map((p) => p.priceNumber || Infinity);
+  const minPrice = Math.min(...prices);
+
+  return (
+    <div className={overlay} onClick={onClose}>
+      {items.map((p) => (
+        <CompareColumnSpecs key={p.id} item={p} onLoaded={onLoaded} />
+      ))}
+      <div className={`${panel} sm:max-w-5xl p-4 sm:p-6 space-y-4`} onClick={(e) => e.stopPropagation()}>
+        <Header
+          icon={<Scale className="w-4 h-4" />}
+          title={`Modellarni yonma-yon solishtirish (${items.length} ta)`}
+          sub="Narx va rasmiy texnik xususiyatlar bo‘yicha"
+          onClose={onClose}
+        />
+        {loadingCount > 0 && (
+          <p className="text-xs text-[#4338CA] font-bold flex items-center gap-2">
+            <Loader2 className="w-4 h-4 animate-spin" /> {loadingCount} ta model parametrlari rasmiy saytlardan olinmoqda…
+          </p>
+        )}
+        <div className="overflow-x-auto -mx-4 sm:mx-0">
+          <table className="min-w-full text-xs border-separate border-spacing-0">
+            <thead>
+              <tr>
+                <th className="sticky left-0 bg-white z-10 text-left p-2 w-32 min-w-[8rem]" />
+                {items.map((p) => (
+                  <th key={p.id} className="p-2 align-top min-w-[11rem] text-left">
+                    <div className="h-24 rounded-xl bg-[#F8FAFC] border border-[#E7E9F2] flex items-center justify-center p-1.5 mb-2">
+                      <img src={p.thumbnail} alt={p.title} className="max-h-full max-w-full object-contain" referrerPolicy="no-referrer" />
+                    </div>
+                    <p className="font-bold text-[#0F172A] line-clamp-3 leading-snug">{p.title}</p>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              <tr className="bg-[#F8FAFC]">
+                <td className="sticky left-0 bg-[#F8FAFC] p-2 font-bold text-[#64748B]">Narx</td>
+                {items.map((p) => (
+                  <td key={p.id} className={`p-2 font-black ${p.priceNumber === minPrice ? 'text-emerald-700' : 'text-[#4338CA]'}`}>
+                    {p.price} {p.priceNumber === minPrice && items.length > 1 ? '👑' : ''}
+                  </td>
+                ))}
+              </tr>
+              <tr>
+                <td className="sticky left-0 bg-white p-2 font-bold text-[#64748B]">Do‘kon</td>
+                {items.map((p) => (
+                  <td key={p.id} className="p-2">
+                    <StoreLink item={p} className="font-bold text-[#0F172A]" />
+                  </td>
+                ))}
+              </tr>
+              {labels.map(([k, label], i) => {
+                const values = items.map((p) => rowsFor(p).find((r) => r.label.trim().toLowerCase() === k)?.value || '—');
+                const differs = new Set(values.filter((v) => v !== '—')).size > 1;
+                return (
+                  <tr key={k} className={i % 2 ? 'bg-[#F8FAFC]' : ''}>
+                    <td className={`sticky left-0 p-2 text-[#64748B] ${i % 2 ? 'bg-[#F8FAFC]' : 'bg-white'}`}>{label}</td>
+                    {values.map((v, j) => (
+                      <td key={j} className={`p-2 ${differs ? 'font-bold text-[#0F172A]' : 'text-[#475569]'}`}>{v}</td>
+                    ))}
+                  </tr>
+                );
+              })}
+              <tr>
+                <td className="sticky left-0 bg-white p-2" />
+                {items.map((p) => (
+                  <td key={p.id} className="p-2 space-y-1.5">
+                    <button type="button" onClick={() => onCheaper(p)} className="w-full py-2 bg-gradient-to-r from-[#6366F1] to-[#4F46E5] text-white text-[11px] font-black rounded-xl">
+                      ⚡ Yanada arzonroq olish
+                    </button>
+                    <button type="button" onClick={() => onRemove(p)} className="w-full py-1 text-[11px] text-red-600 font-bold hover:bg-red-50 rounded-lg">
+                      Olib tashlash
+                    </button>
+                  </td>
+                ))}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p className="text-[11px] text-[#94A3B8]">Farq qiladigan parametrlar qalin harf bilan ko‘rsatilgan.</p>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- BIR XIL MODEL — TURLI DO'KONLARDA */
+export function SameModelModal({
+  items,
+  onClose,
+  onCheaper,
+}: {
+  items: SerpProductItem[];
+  onClose: () => void;
+  onCheaper: (p: SerpProductItem) => void;
+}) {
+  const sorted = [...items].sort((a, b) => (a.priceNumber || Infinity) - (b.priceNumber || Infinity));
+  const min = sorted[0]?.priceNumber || 0;
+  return (
+    <div className={overlay} onClick={onClose}>
+      <div className={`${panel} sm:max-w-3xl p-4 sm:p-6 space-y-4`} onClick={(e) => e.stopPropagation()}>
+        <Header icon={<Store className="w-4 h-4" />} title={`Bu model ${new Set(items.map((i) => i.source)).size} ta do‘konda`} sub={sorted[0]?.title} onClose={onClose} />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {sorted.map((p, i) => (
+            <div key={p.id} className={`rounded-2xl border p-3 space-y-2 ${i === 0 ? 'border-emerald-300 bg-emerald-50/50' : 'border-[#E7E9F2] bg-white'}`}>
+              <div className="flex items-center justify-between gap-2">
+                <StoreLink item={p} className="text-xs font-extrabold text-[#0F172A]" />
+                {i === 0 && <span className="text-[10px] font-black text-emerald-800 bg-emerald-100 rounded px-1.5 py-0.5">👑 Eng arzon</span>}
+              </div>
+              <p className="text-[11px] text-[#475569] line-clamp-2 min-h-[30px]">{p.title}</p>
+              <p className="text-lg font-black text-[#4338CA]">{p.price}</p>
+              {i > 0 && min > 0 && p.priceNumber ? (
+                <p className="text-[11px] text-red-600 font-bold">+{(p.priceNumber - min).toLocaleString('uz-UZ').replace(/,/g, ' ')} so‘m qimmatroq</p>
+              ) : null}
+              {p.installment && <p className="text-[11px] text-[#64748B]">💳 {p.installment}</p>}
+              <button type="button" onClick={() => onCheaper(p)} className="w-full py-2 bg-gradient-to-r from-[#6366F1] to-[#4F46E5] text-white text-[11px] font-black rounded-xl">
+                ⚡ Yanada arzonroq olish
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- YANADA ARZONROQ OLISH (TALAB) */
+export function CheaperRequestModal({
+  item,
+  defaultRegion,
+  onClose,
+  onSuccess,
+}: {
+  item: SerpProductItem;
+  defaultRegion: string;
+  onClose: () => void;
+  onSuccess: (message: string) => void;
+}) {
+  const [region, setRegion] = useState((UZBEKISTAN_REGIONS as string[]).includes(defaultRegion) ? defaultRegion : '');
+  const [district, setDistrict] = useState('');
+  const [note, setNote] = useState('');
+  const [phone, setPhone] = useState<string | null>(null);
+  const [phoneBusy, setPhoneBusy] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const inTg = isInsideTelegram();
+
+  useEffect(() => {
+    try {
+      const d = localStorage.getItem(`arzon_district_${region}`);
+      if (d && (REGION_DISTRICTS[region] || []).includes(d)) setDistrict(d);
+      else setDistrict('');
+    } catch {}
+  }, [region]);
+
+  useEffect(() => {
+    if (inTg) fetchMyTelegramPhone().then(setPhone);
+  }, [inTg]);
+
+  const connectPhone = async () => {
+    setPhoneBusy(true);
+    setError(null);
+    const p = await requestTelegramPhone();
+    setPhoneBusy(false);
+    if (p) setPhone(p);
+    else setError('Raqam olinmadi. Telegram oynasida «Ulashish» tugmasini bosing.');
+  };
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!region) return setError('Viloyatni tanlang');
+    if (!district) return setError('Tumanni tanlang');
+    if (!phone) return setError('Telegram raqamingizni ulang');
+    setSending(true);
+    try {
+      try { localStorage.setItem(`arzon_district_${region}`, district); } catch {}
+      const res = await fetch('/api/requests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...telegramHeaders() },
+        body: JSON.stringify({
+          productTitle: item.title,
+          currentPrice: item.price,
+          currentStore: item.source,
+          productUrl: productUrl(item),
+          region,
+          district,
+          category: item.category || 'other',
+          description: note.trim() ? `${item.title} — ${note.trim()}` : `${item.title} (${item.price}) uchun arzonroq taklif so‘rovi`,
+          budget: item.priceNumber || 0,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        onSuccess(data.message || 'Talabingiz yuborildi!');
+      } else {
+        if (data.code === 'PHONE_REQUIRED') setPhone(null);
+        setError(data.error || 'Xatolik yuz berdi');
+      }
+    } catch {
+      setError('Server bilan bog‘lanishda xatolik');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className={overlay} onClick={onClose}>
+      <div className={`${panel} sm:max-w-md p-5 space-y-4`} onClick={(e) => e.stopPropagation()}>
+        <Header icon={<Zap className="w-4 h-4 text-amber-500 fill-amber-500" />} title="Yanada arzonroq olish" sub="Sotuvchilar sizga bundan arzon narx taklif qiladi" onClose={onClose} />
+
+        <div className="p-3 rounded-2xl bg-[#F7F8FC] border border-[#E7E9F2]">
+          <div className="text-xs font-extrabold text-[#0F172A] line-clamp-2">{item.title}</div>
+          <div className="text-[11px] text-[#64748B] mt-1 flex items-center gap-1 flex-wrap">
+            <StoreLink item={item} className="font-bold text-[#4338CA]" /> · <span className="font-bold text-[#0F172A]">{item.price}</span>
+          </div>
+        </div>
+
+        {!inTg ? (
+          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
+            <p className="font-bold">Talab faqat Telegram orqali yuboriladi</p>
+            <p>Telefon raqamingiz Telegram akkauntingizdan avtomatik olinadi. Ilovani @arzonoling_bot orqali oching.</p>
+            <a href="https://t.me/arzonoling_bot" className="inline-block px-3 py-2 rounded-xl bg-[#2AABEE] text-white font-bold">@arzonoling_bot ni ochish</a>
+          </div>
+        ) : (
+          <form onSubmit={submit} className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-1">
+                <span className="text-[11px] font-bold text-[#334155] flex items-center gap-1"><MapPin className="w-3 h-3" /> Viloyat</span>
+                <select value={region} onChange={(e) => setRegion(e.target.value)} className="w-full px-2.5 py-2.5 rounded-xl bg-white border border-[#DDE2FB] text-xs font-bold">
+                  <option value="">Tanlang</option>
+                  {(UZBEKISTAN_REGIONS as string[]).map((r) => (
+                    <option key={r} value={r}>{r}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[11px] font-bold text-[#334155]">Tuman</span>
+                <select value={district} onChange={(e) => setDistrict(e.target.value)} disabled={!region} className="w-full px-2.5 py-2.5 rounded-xl bg-white border border-[#DDE2FB] text-xs font-bold disabled:opacity-50">
+                  <option value="">Tanlang</option>
+                  {(REGION_DISTRICTS[region] || []).map((d) => (
+                    <option key={d} value={d}>{d}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="space-y-1">
+              <span className="text-[11px] font-bold text-[#334155] flex items-center gap-1"><Phone className="w-3 h-3" /> Telefon raqamingiz</span>
+              {phone ? (
+                <div className="px-3 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-sm font-black text-emerald-800">✅ {phone}</div>
+              ) : (
+                <button type="button" onClick={connectPhone} disabled={phoneBusy} className="w-full py-2.5 rounded-xl bg-[#2AABEE] text-white text-xs font-extrabold flex items-center justify-center gap-2">
+                  {phoneBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Phone className="w-4 h-4" />} Telegram raqamimni ulash
+                </button>
+              )}
+              <p className="text-[10px] text-[#94A3B8]">Raqam faqat siz ishlayotgan Telegram akkauntdan olinadi va dastlab sotuvchilarga ko‘rinmaydi.</p>
+            </div>
+
+            <input
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              maxLength={300}
+              placeholder="Qo‘shimcha istak (ixtiyoriy): rangi, yetkazish muddati…"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#DDE2FB] text-xs"
+            />
+
+            <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-900">
+              ⏳ Talab 14 soat amal qiladi. Mos sotuvchilar takliflarini Telegram botga yuboradi.
+            </div>
+
+            {error && <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-2">{error}</p>}
+
+            <button type="submit" disabled={sending} className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#6366F1] to-[#4F46E5] text-white font-extrabold text-sm disabled:opacity-60">
+              {sending ? 'Yuborilmoqda…' : '🚀 Talab yuborish'}
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}

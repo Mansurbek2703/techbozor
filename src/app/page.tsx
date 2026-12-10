@@ -42,7 +42,8 @@ import {
   detectCategoryKey
 } from '@/lib/serpapi';
 import { getStoreBrandConfig } from '@/lib/store-logos';
-import PriceHistoryChart from '@/components/PriceHistoryChart';
+import { SpecsModal, CompareModal, SameModelModal, CheaperRequestModal, StoreLink } from '@/components/product/ProductModals';
+import { groupSameModel, modelKey } from '@/components/product/model-key';
 import { telegramHeaders } from '@/lib/seller-client';
 
 interface ChatMessage {
@@ -326,7 +327,7 @@ const FEATURED_CATALOG_SECTIONS = [
   }
 ];
 
-export default function IqtisodchiSearchPage() {
+export default function ArzonOlingSearchPage() {
   // 1. Search Query State (Boshlang'ich holatda televizor qidirmaydi, foydalanuvchi yozganini qidiradi)
   const [searchQuery, setSearchQuery] = useState('');
   const [activeQuery, setActiveQuery] = useState('');
@@ -371,6 +372,7 @@ export default function IqtisodchiSearchPage() {
 
   // 8b. Yanada arzonroq olish (Admin / Tadbirkor talab yuborish + Telegram Auto Phone)
   const [cheaperModalProduct, setCheaperModalProduct] = useState<SerpProductItem | null>(null);
+  const [sameModelItems, setSameModelItems] = useState<SerpProductItem[] | null>(null);
   const [tgUser, setTgUser] = useState<{ id?: string; firstName?: string; username?: string }>({});
   const [userPhone, setUserPhone] = useState('');
   const [requestNote, setRequestNote] = useState('');
@@ -388,7 +390,7 @@ export default function IqtisodchiSearchPage() {
     {
       id: 'welcome_iqtisodchi',
       role: 'model',
-      content: 'Assalomu alaykum! Men "Iqtisodchi" erkin intellektual xarid maslahatchisiman (GPT-4o-mini). Sizga har qanday mahsulot narxlari, texnik taqqoslovlar, yetkazib berish yoki erkin savollaringiz bo‘yicha yordam berishga tayyorman. Qanday savolingiz bor?',
+      content: 'Assalomu alaykum! Men "Arzon oling" aqlli xarid maslahatchisiman (Claude AI). Sizga har qanday mahsulot narxlari, texnik taqqoslovlar, yetkazib berish yoki erkin savollaringiz bo‘yicha yordam berishga tayyorman. Qanday savolingiz bor?',
       timestamp: 'Hozir'
     }
   ]);
@@ -414,76 +416,25 @@ export default function IqtisodchiSearchPage() {
   };
 
   // Texnik tasnif parametrlarini hisoblash
-  const getProductSpecs = (item: SerpProductItem) => {
-    const title = item.title.toLowerCase();
-    const isPhone = title.includes('iphone') || title.includes('samsung') || title.includes('galaxy') || title.includes('redmi') || title.includes('xiaomi') || title.includes('smartfon');
-    const isLaptop = title.includes('noutbuk') || title.includes('macbook') || title.includes('asus') || title.includes('hp') || title.includes('lenovo');
-    const isTV = title.includes('tv') || title.includes('televizor');
-    const isAC = title.includes('konditsioner') || title.includes('inverter');
-
-    if (isPhone) {
-      return [
-        { label: 'Ekran', value: '6.7" Super AMOLED / OLED 120Hz' },
-        { label: 'Protsessor', value: '8 yadroli yuqori unumdor chipset' },
-        { label: 'Xotira', value: title.includes('256') ? '256 GB' : title.includes('512') ? '512 GB' : '128 GB' },
-        { label: 'Tezkor xotira (RAM)', value: '8 GB / 12 GB LPDDR5X' },
-        { label: 'Asosiy kamera', value: '50 MP + 12 MP + 10 MP OIS' },
-        { label: 'Akkumulyator', value: '5000 mA/soat, tezkor quvvatlash' },
-        { label: 'Kafolat', value: item.warranty || 'Do‘kondan aniqlang' },
-        { label: 'Yetkazib berish', value: `${selectedRegion} bo‘yicha 24 soatda` }
-      ];
+  /**
+   * Zaxira parametrlar: FAQAT do'kon bergan haqiqiy ma'lumotlar (o'ylab topilgan qiymatlar yo'q).
+   * To'liq parametrlar /api/specs orqali rasmiy brend saytidan olinadi.
+   */
+  const getProductSpecs = (item: SerpProductItem): Array<{ label: string; value: string }> => {
+    const rows: Array<{ label: string; value: string }> = [];
+    for (const spec of item.keySpecs || []) {
+      const [k, ...rest] = String(spec).split(':');
+      if (rest.length) rows.push({ label: k.trim(), value: rest.join(':').trim() });
+      else rows.push({ label: 'Xususiyat', value: String(spec).trim() });
     }
-
-    if (isLaptop) {
-      return [
-        { label: 'Ekran', value: '15.6" Full HD IPS / Retina Display' },
-        { label: 'Protsessor', value: title.includes('m2') ? 'Apple M2 8-core' : 'Intel Core i5 / AMD Ryzen 5' },
-        { label: 'Tezkor xotira (RAM)', value: '16 GB DDR4 / Unified' },
-        { label: 'Doimiy xotira (SSD)', value: '512 GB NVMe M.2' },
-        { label: 'Videokarta', value: title.includes('rtx') ? 'NVIDIA GeForce RTX 3050' : 'Integrated Graphics' },
-        { label: 'Og‘irligi', value: '1.6 kg – yengil korpus' },
-        { label: 'Kafolat', value: item.warranty || 'Do‘kondan aniqlang' },
-        { label: 'Yetkazib berish', value: `${selectedRegion} bo‘yicha 24 soatda` }
-      ];
-    }
-
-    if (isTV) {
-      return [
-        { label: 'Ekran diagonali', value: '55" dyuym (140 sm)' },
-        { label: 'Ruxsat (Resolution)', value: '4K Ultra HD (3840x2160)' },
-        { label: 'Smart TV tizimi', value: 'Google TV / Tizen / Android TV' },
-        { label: 'HDR qo‘llab-quvvatlashi', value: 'HDR10+, Dolby Vision' },
-        { label: 'Ovoz tizimi', value: '20 Vt stereo, Dolby Digital' },
-        { label: 'Ulanishlar', value: '3x HDMI, 2x USB, Wi-Fi 5GHz, Bluetooth' },
-        { label: 'Kafolat', value: item.warranty || 'Do‘kondan aniqlang' },
-        { label: 'Yetkazib berish', value: `${selectedRegion} bo‘yicha 24 soatda` }
-      ];
-    }
-
-    if (isAC) {
-      return [
-        { label: 'Maydon tavsiyasi', value: '35 - 45 kv. metr xonalar uchun' },
-        { label: 'Kompressor turi', value: 'Inverter (kam elektr sarflaydi)' },
-        { label: 'Quvvat sarfi', value: 'Sovutish: ~1.05 kVt, Isitish: ~1.1 kVt' },
-        { label: 'Shovqin darajasi', value: '22 - 38 dB (juda sokin)' },
-        { label: 'Sovutish quvvati', value: '12 000 BTU (12 lik model)' },
-        { label: 'Freon turi', value: 'R410A / R32 ekologik toza' },
-        { label: 'Kafolat', value: item.warranty || 'Do‘kondan aniqlang' },
-        { label: 'Yetkazib berish', value: `${selectedRegion} bo‘yicha 24 soatda` }
-      ];
-    }
-
-    return [
-      { label: 'Ishlab chiqaruvchi', value: item.source || 'Rasmiy do‘kon' },
-      { label: 'Kategoriya', value: 'Original tovar' },
-      { label: 'Holati', value: 'Yangi, zavod qadog‘ida' },
-      { label: 'Yetkazib berish', value: `${selectedRegion} bo‘yicha 24-48 soat ichida` },
-      { label: 'Kafolat', value: item.warranty || 'Do‘kondan aniqlang' },
-      { label: 'Muddatli to‘lov', value: item.installment || 'Alif Nasiya / Muddatli to‘lov' }
-    ];
+    if (item.brand) rows.push({ label: 'Brend', value: item.brand });
+    rows.push({ label: 'Do‘kon', value: item.source });
+    if (item.warranty) rows.push({ label: 'Kafolat', value: item.warranty });
+    if (item.installment) rows.push({ label: 'Muddatli to‘lov', value: item.installment });
+    if (item.deliveryInfo) rows.push({ label: 'Yetkazib berish', value: item.deliveryInfo });
+    return rows;
   };
 
-  // Har bir tovar uchun eng yaxshi alternativlarini (muqobillarini) topish
   const getProductAlternatives = (targetItem: SerpProductItem) => {
     // Faqat haqiqiy qidiruv natijalari — o'ylab topilgan mahsulot/narx ko'rsatilmaydi
     return products.filter(p => p.id !== targetItem.id).slice(0, 3);
@@ -596,7 +547,7 @@ export default function IqtisodchiSearchPage() {
         // AI Advice
         const advice = data.ai_reply || data.message || '';
         setAiAdvice(advice);
-        const chips = data.dynamic_chips || ['55 duym OLED', '65 duym 4K', 'Artel televizor', 'Toshkentda 24 soatda yetkazish'];
+        const chips = data.dynamic_chips || ['55 duym OLED', '65 duym 4K', 'Artel televizor', 'Artel konditsioner'];
         setDynamicChips(chips);
 
         // Save in client cache for sub-millisecond reuse
@@ -701,73 +652,6 @@ export default function IqtisodchiSearchPage() {
           firstName: tgUser.firstName,
         }),
       }).catch(() => {});
-    }
-  };
-
-  const handleRequestTelegramPhone = () => {
-    const tg = (window as any).Telegram?.WebApp;
-    if (tg && typeof tg.requestContact === 'function') {
-      tg.requestContact((ok: boolean, res: any) => {
-        const phone = res?.responseUnsafe?.contact?.phone_number || res?.contact?.phone_number;
-        if (ok && phone) {
-          const normalized = phone.startsWith('+') ? phone : `+${phone}`;
-          setUserPhone(normalized);
-          try { localStorage.setItem('iqtisodchi_user_phone', normalized); } catch {}
-          if (tgUser.id) {
-            fetch('/api/user/contact', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', ...telegramHeaders() },
-              body: JSON.stringify({
-                phone: normalized,
-                username: tgUser.username,
-                firstName: tgUser.firstName,
-              }),
-            }).catch(() => {});
-          }
-        }
-      });
-    } else {
-      alert("Iltimos, telefon raqamingizni quyidagi maydonga kiriting (masalan: +998901234567).");
-    }
-  };
-
-  const handleSubmitCheaperRequest = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!cheaperModalProduct || !userPhone.trim()) return;
-    setIsSendingRequest(true);
-    try {
-      localStorage.setItem('iqtisodchi_user_phone', userPhone.trim());
-      const res = await fetch('/api/requests', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...telegramHeaders() },
-        body: JSON.stringify({
-          buyerName: tgUser.firstName || 'Mijoz',
-          buyerPhone: userPhone.trim(),
-          productTitle: cheaperModalProduct.title,
-          currentPrice: cheaperModalProduct.price,
-          currentStore: cheaperModalProduct.source,
-          productUrl: cheaperModalProduct.directUrl || cheaperModalProduct.link,
-          region: selectedRegion,
-          category: 'other',
-          description: requestNote.trim()
-            ? `${cheaperModalProduct.title} — ${requestNote.trim()}`
-            : `${cheaperModalProduct.title} (${cheaperModalProduct.price}) uchun yanada arzonroq taklif so‘rovi`,
-          budget: cheaperModalProduct.priceNumber || 0,
-        }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        setCheaperModalProduct(null);
-        setRequestNote('');
-        setRequestSuccessToast(data.message || 'Talabingiz adminga yuborildi!');
-        setTimeout(() => setRequestSuccessToast(''), 5000);
-      } else {
-        alert(data.error || 'Xatolik yuz berdi');
-      }
-    } catch {
-      alert('Server bilan bog‘lanishda xatolik');
-    } finally {
-      setIsSendingRequest(false);
     }
   };
 
@@ -893,6 +777,9 @@ export default function IqtisodchiSearchPage() {
   }, [products, selectedStore, minPrice, maxPrice, sortBy]);
 
   // Subscribe to Telegram alert
+  // Bir xil model turli do'konlarda bo'lsa — yonma-yon ko'rish uchun guruhlar
+  const sameModelGroups = useMemo(() => groupSameModel(products), [products]);
+
   const handleAlertSubscribe = (e: React.FormEvent) => {
     e.preventDefault();
     if (!telegramContact.trim()) return;
@@ -906,7 +793,7 @@ export default function IqtisodchiSearchPage() {
     <div className="min-h-screen flex flex-col bg-[#F7F8FC] text-[#0F172A]">
       
       {/* =========================================================================
-          1. IQTISODCHI AUTHENTIC HEADER (RESPONSIVE & PROMINENT SEARCH)
+          1. ARZON OLING HEADER (RESPONSIVE & PROMINENT SEARCH)
           ========================================================================= */}
       <header className="mp-header">
         <div className="container">
@@ -920,7 +807,7 @@ export default function IqtisodchiSearchPage() {
                 setSearchQuery('');
               }}
               className="mp-logo bg-transparent border-0 p-0 text-left cursor-pointer shrink-0" 
-              aria-label="Iqtisodchi"
+              aria-label="Arzon oling"
             >
               <div className="mp-logo-mark">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -1063,7 +950,7 @@ export default function IqtisodchiSearchPage() {
                   setSearchQuery('');
                 }}
                 className="flex items-center gap-1.5 bg-transparent border-0 p-0 text-left cursor-pointer" 
-                aria-label="Iqtisodchi"
+                aria-label="Arzon oling"
               >
                 <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-[#6366F1] to-[#8B5CF6] text-white flex items-center justify-center shadow-xs">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -1196,7 +1083,7 @@ export default function IqtisodchiSearchPage() {
           <div className="max-w-[1180px] mx-auto px-4 py-8">
             {/* Breadcrumb */}
             <div className="text-xs font-semibold text-[#64748B] mb-2 flex items-center gap-1.5">
-              <span>Iqtisodchi</span>
+              <span>Arzon oling</span>
               <ChevronRight className="w-3 h-3 text-[#94A3B8]" />
               <span className="text-[#0F172A] font-bold">Katalog</span>
             </div>
@@ -1446,7 +1333,13 @@ export default function IqtisodchiSearchPage() {
                     <span className="w-3.5 h-3.5 flex items-center justify-center">
                       {getStoreBrandConfig(bestBanner.store).logoSvg}
                     </span>
-                    <span>{bestBanner.store}</span>
+                    {bestBanner.link ? (
+                      <a href={bestBanner.link} target="_blank" rel="noopener noreferrer" className="hover:underline inline-flex items-center gap-1" title="Do‘kon saytida ochish">
+                        {bestBanner.store} <ExternalLink className="w-3 h-3 opacity-60" />
+                      </a>
+                    ) : (
+                      <span>{bestBanner.store}</span>
+                    )}
                   </div>
                 </div>
                 <div className="best-right">
@@ -1455,80 +1348,17 @@ export default function IqtisodchiSearchPage() {
                     <button
                       type="button"
                       onClick={() => {
-                        setIsAiDrawerOpen(true);
-                        handleSendChatMessage(`${activeQuery} mahsulotini O'zbekiston (Uzum, Olcha, Asaxiy, Wildberries) hamda MDH/Global gigantlar (Ozon, Kaspi, Amazon, AliExpress, Temu, Trendyol) narxlari bilan solishtirib tahlil qilib ber.`);
+                        const p = products.find((x) => (x.directUrl || x.link) === bestBanner.link) || displayedProducts[0] || products[0];
+                        if (p) setCheaperModalProduct(p);
                       }}
-                      className="px-3 py-2 rounded-xl bg-white hover:bg-indigo-50 border border-indigo-200 text-[#4338CA] font-bold text-xs shadow-xs transition cursor-pointer"
-                    >
-                      🌍 Global & MDH tahlil
-                    </button>
-                    <a 
-                      className="btn-open !bg-gradient-to-r !from-[#6366F1] !to-[#4F46E5] hover:!from-[#4F46E5] hover:!to-[#4338CA] !px-4 !py-2.5 !text-xs !font-black !shadow-md !shadow-indigo-500/20 active:scale-95 flex items-center gap-1.5" 
-                      href={bestBanner.link} 
-                      target="_blank" 
-                      rel="noopener noreferrer"
+                      className="btn-open !bg-gradient-to-r !from-[#6366F1] !to-[#4F46E5] hover:!from-[#4F46E5] hover:!to-[#4338CA] !px-4 !py-2.5 !text-xs !font-black !shadow-md !shadow-indigo-500/20 active:scale-95 flex items-center gap-1.5 cursor-pointer"
                     >
                       <Zap className="w-3.5 h-3.5 text-amber-300 fill-amber-300 animate-pulse" />
-                      <span>Do‘kondan olish</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
+                      <span>Yanada arzonroq olish</span>
+                    </button>
                   </div>
                 </div>
               </div>
-            )}
-
-            {/* =================================================================
-                B. PRICE INSIGHT (Narxlar grafigi va tahlil)
-                ================================================================= */}
-            {priceInsight && !isLoading && (
-              <section className="pinsight" aria-label="Narxlar dinamikasi">
-                <div className="pi-head">
-                  <div className="pi-title">
-                    <TrendingUp className="w-4 h-4 text-[#6366F1]" />
-                    <span>Narxlar dinamikasi</span>
-                    <span className="pi-sub">{priceInsight.sub}</span>
-                  </div>
-                  <span className={`pi-level ${priceInsight.level.includes('выгодная') || priceInsight.level.includes('Низкая') || priceInsight.level.includes('solishtirildi') ? 'lvl-low' : ''}`}>
-                    {priceInsight.level}
-                  </span>
-                </div>
-
-                <div className="pi-body">
-                  {/* Grafik faqat real kuzatuvlardan (price_history) */}
-                  <PriceHistoryChart title={bestBanner?.title || products[0]?.title || ''} />
-
-                  {/* Facts Grid */}
-                  <div className="pi-facts">
-                    {priceInsight.facts && priceInsight.facts.map((fact, fIdx) => (
-                      <div key={fIdx} className="pf">
-                        <span>{fact.label}</span>
-                        <b>{fact.value}</b>
-                        {fact.sub && <small>{fact.sub}</small>}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Foot Note & Alert Button */}
-                <div className="pi-foot">
-                  <p className="pi-note">
-                    {priceInsight.note || 'Bugungi narx do‘konlar bo‘yicha tahlil qilindi. Telegram orqali arzonlashganda xabar olishingiz mumkin.'}
-                  </p>
-                  <button 
-                    type="button" 
-                    onClick={() => setIsAlertModalOpen(true)}
-                    className={`btn-alert ${isAlertSubscribed ? 'bg-emerald-50 text-emerald-700 border-emerald-300' : ''}`}
-                  >
-                    <Bell className="w-3.5 h-3.5" />
-                    <span>
-                      {isAlertSubscribed 
-                        ? '✅ Narx kuzatilmoqda — bekor qilish' 
-                        : '🔔 Narx tushganda Telegramda xabar berish'
-                      }
-                    </span>
-                  </button>
-                </div>
-              </section>
             )}
 
             {/* =================================================================
@@ -1655,12 +1485,31 @@ export default function IqtisodchiSearchPage() {
                       {/* 2. Info */}
                       <div className="rinfo">
                         <div className="rtop">
-                          <span className="badge-store">
+                          <StoreLink item={prod} className="badge-store">
                             <span className="w-3.5 h-3.5 flex items-center justify-center">
                               {brand.logoSvg}
                             </span>
                             <span>{prod.source}</span>
-                          </span>
+                          </StoreLink>
+                          {(() => {
+                            const k = modelKey(prod.title);
+                            const same = k ? sameModelGroups.get(k) : undefined;
+                            if (!same) return null;
+                            const stores = new Set(same.map((x) => x.source)).size;
+                            return (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSameModelItems(same);
+                                }}
+                                className="px-2 py-0.5 rounded-full bg-indigo-50 text-[#4338CA] border border-indigo-200 text-[10px] font-extrabold"
+                                title="Shu modelni turli do‘konlarda yonma-yon ko‘rish"
+                              >
+                                🏪 {stores} ta do‘konda — solishtirish
+                              </button>
+                            );
+                          })()}
                           {index === 0 && (
                             <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold flex items-center gap-1">
                               👑 Eng past narx
@@ -1758,7 +1607,7 @@ export default function IqtisodchiSearchPage() {
                             title="Mahsulotning texnik parametrlari"
                           >
                             <SlidersHorizontal className="w-3.5 h-3.5 text-stone-500" />
-                            <span>Tasnifi</span>
+                            <span>Parametrlar</span>
                           </button>
 
                           {/* Sevimlilar */}
@@ -1780,10 +1629,10 @@ export default function IqtisodchiSearchPage() {
                             setCheaperModalProduct(prod);
                           }}
                           className="btn-open !bg-gradient-to-r !from-[#6366F1] !to-[#4F46E5] hover:!from-[#4F46E5] hover:!to-[#4338CA] !px-4 !py-2.5 !text-xs !font-black !shadow-md !shadow-indigo-500/20 active:scale-95 flex items-center gap-1.5 cursor-pointer"
-                          title="Do‘kondan olish yoki Admindan yanada arzonroq taklif so‘rash"
+                          title="Sotuvchilardan bundan ham arzon narx so‘rash (talab yuborish)"
                         >
                           <Zap className="w-3.5 h-3.5 text-amber-300 fill-amber-300 animate-pulse" />
-                          <span>Yanada arzonroq olish ⚡</span>
+                          <span>Yanada arzonroq olish</span>
                         </button>
                       </div>
                     </article>
@@ -1848,7 +1697,7 @@ export default function IqtisodchiSearchPage() {
             <div className="p-3 bg-gradient-to-r from-[#EEF0FF] to-[#F3EEFF] border-b border-[#DDE2FB] text-xs space-y-2">
               <div className="font-black text-[#4338CA] flex items-center gap-1.5 text-[11px]">
                 <Zap className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
-                <span>Bosh Iqtisodchi Ekspertizasi (450 so‘m/kVt bazaviy tarif):</span>
+                <span>Arzon oling ekspertizasi (450 so‘m/kVt bazaviy tarif):</span>
               </div>
               <p className="text-[#334155] leading-relaxed font-medium">
                 {aiAdvice || (activeQuery ? `${activeQuery} uchun rasmiy do‘konlar (Texnomart, Olcha, Idea, BeeMarket) narxlari solishtirildi.` : `Assalomu alaykum! Men sizning intellektual xarid maslahatchisingizman. Narxlar tahlili, rasmiy do‘konlar yoki texnik parametrlar bo‘yicha savollaringizga erkin javob berishga tayyorman.`)}
@@ -2164,7 +2013,7 @@ export default function IqtisodchiSearchPage() {
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div className="p-2.5 rounded-xl bg-[#F7F8FC] border border-[#E7E9F2]">
                 <span className="text-[#64748B] block text-[10px] font-bold">Yetkazib berish</span>
-                <span className="font-extrabold text-[#0F172A] mt-0.5 block">{selectedProduct.deliveryInfo || '24 soat ichida'}</span>
+                <span className="font-extrabold text-[#0F172A] mt-0.5 block">{selectedProduct.deliveryInfo || 'Do‘kondan aniqlang'}</span>
               </div>
               <div className="p-2.5 rounded-xl bg-[#F7F8FC] border border-[#E7E9F2]">
                 <span className="text-[#64748B] block text-[10px] font-bold">Kafolat muddati</span>
@@ -2172,16 +2021,33 @@ export default function IqtisodchiSearchPage() {
               </div>
             </div>
 
-            {/* Direct Link Button */}
-            <a
-              href={selectedProduct.directUrl || selectedProduct.link}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn-open w-full justify-center text-center py-3"
-            >
-              <span>{selectedProduct.source} do‘konidan xarid qilish</span>
-              <ExternalLink className="w-4 h-4" />
-            </a>
+            {/* Asosiy amal: talab yuborish; do'kon nomi — mahsulot sahifasiga havola */}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSpecsProduct(selectedProduct);
+                  setIsSpecsModalOpen(true);
+                }}
+                className="px-3 py-3 rounded-xl border border-[#DDE2FB] text-[#4338CA] text-xs font-extrabold"
+              >
+                📋 Parametrlar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCheaperModalProduct(selectedProduct);
+                  setSelectedProduct(null);
+                }}
+                className="btn-open flex-1 justify-center text-center py-3 !bg-gradient-to-r !from-[#6366F1] !to-[#4F46E5]"
+              >
+                <Zap className="w-4 h-4 text-amber-300 fill-amber-300" />
+                <span>Yanada arzonroq olish</span>
+              </button>
+            </div>
+            <p className="text-center text-[11px] text-[#64748B]">
+              Do‘konning o‘zidan olish: <StoreLink item={selectedProduct} className="font-extrabold text-[#4338CA]" />
+            </p>
           </div>
         </div>
       )}
@@ -2216,86 +2082,18 @@ export default function IqtisodchiSearchPage() {
       {/* =========================================================================
           MODELLARNI YONMA-YON SOLISHTIRISH MODALI
           ========================================================================= */}
-      {isCompareModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 animate-fade-in">
-          <div className="bg-white rounded-3xl max-w-4xl w-full p-6 shadow-2xl border border-[#E7E9F2] space-y-5 max-h-[92vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-[#E7E9F2]">
-              <div className="flex items-center gap-2">
-                <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center">
-                  <Scale className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-extrabold text-base text-[#0F172A]">
-                    Modellarni yonma-yon solishtirish ({compareItems.length} ta)
-                  </h3>
-                  <p className="text-xs text-[#64748B]">
-                    Narxlar, kafolat, do‘konlar va texnik parametrlar taqqoslanmoqda
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsCompareModalOpen(false)}
-                className="w-8 h-8 rounded-lg text-[#94A3B8] hover:text-[#0F172A] flex items-center justify-center hover:bg-[#F1F3FB]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      {isCompareModalOpen && compareItems.length > 0 && (
+        <CompareModal
+          items={compareItems}
+          fallbackSpecs={getProductSpecs}
+          onRemove={(p) => toggleCompare(p)}
+          onClose={() => setIsCompareModalOpen(false)}
+          onCheaper={(p) => setCheaperModalProduct(p)}
+        />
+      )}
 
-            {/* Side by side columns */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-              {compareItems.map((item) => {
-                const specs = getProductSpecs(item);
-                return (
-                  <div key={item.id} className="p-4 rounded-2xl border border-[#E7E9F2] bg-[#F8FAFC] flex flex-col justify-between space-y-3">
-                    <div className="space-y-2">
-                      <div className="h-32 rounded-xl bg-white flex items-center justify-center p-2 border border-[#E7E9F2]">
-                        <img src={item.thumbnail} alt={item.title} className="max-h-full max-w-full object-contain" />
-                      </div>
-                      <h4 className="font-bold text-xs text-[#0F172A] line-clamp-2 min-h-[32px]">{item.title}</h4>
-                      <div className="text-sm font-black text-[#6366F1]">{item.price}</div>
-                      <div className="text-[11px] text-[#64748B] flex items-center gap-1">
-                        <span>Do‘kon:</span>
-                        <b className="text-[#0F172A]">{item.source}</b>
-                      </div>
-                      <div className="text-[11px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded font-bold">
-                        🚚 {selectedRegion} bo‘yicha 24 soatda
-                      </div>
-                    </div>
-
-                    {/* Specs Table */}
-                    <div className="space-y-1.5 pt-2 border-t border-[#E7E9F2] text-[11px]">
-                      {specs.slice(0, 4).map((s, sIdx) => (
-                        <div key={sIdx} className="flex justify-between gap-1 text-[#475569]">
-                          <span className="text-[#94A3B8]">{s.label}:</span>
-                          <span className="font-semibold text-right">{s.value}</span>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="pt-2 flex flex-col gap-1.5">
-                      <a
-                        href={item.directUrl || item.link}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="w-full py-2 bg-gradient-to-r from-[#6366F1] to-[#4F46E5] text-white text-xs font-black rounded-xl text-center shadow-md active:scale-95"
-                      >
-                        ⚡ Arzonroq olish
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => toggleCompare(item)}
-                        className="w-full py-1 text-[11px] text-red-600 font-bold hover:bg-red-50 rounded-lg transition"
-                      >
-                        Ro‘yxatdan chiqarish
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
+      {sameModelItems && (
+        <SameModelModal items={sameModelItems} onClose={() => setSameModelItems(null)} onCheaper={(p) => setCheaperModalProduct(p)} />
       )}
 
       {/* =========================================================================
@@ -2368,52 +2166,12 @@ export default function IqtisodchiSearchPage() {
           TEXNIK TASNIFI MODALI (DETAILED SPECS)
           ========================================================================= */}
       {isSpecsModalOpen && specsProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 animate-fade-in">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-[#E7E9F2] space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-[#E7E9F2]">
-              <div className="flex items-center gap-2">
-                <div className="w-9 h-9 rounded-xl bg-stone-100 text-stone-700 flex items-center justify-center">
-                  <SlidersHorizontal className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-extrabold text-base text-[#0F172A]">
-                    Mahsulotning texnik tasnifi
-                  </h3>
-                  <p className="text-xs text-[#64748B] truncate max-w-[280px]">
-                    {specsProduct.title}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsSpecsModalOpen(false)}
-                className="w-8 h-8 rounded-lg text-[#94A3B8] hover:text-[#0F172A] flex items-center justify-center hover:bg-[#F1F3FB]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="divide-y divide-[#F1F3F9] text-xs">
-              {getProductSpecs(specsProduct).map((spec, idx) => (
-                <div key={idx} className="py-2.5 flex items-center justify-between gap-3">
-                  <span className="text-[#64748B] font-medium">{spec.label}</span>
-                  <span className="font-bold text-[#0F172A] text-right">{spec.value}</span>
-                </div>
-              ))}
-            </div>
-
-            <div className="pt-3">
-              <a
-                href={specsProduct.directUrl || specsProduct.link}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full py-2.5 bg-gradient-to-r from-[#6366F1] to-[#4F46E5] text-white text-xs font-black rounded-xl text-center shadow-md block"
-              >
-                ⚡ Yanada arzonroq sotib olish
-              </a>
-            </div>
-          </div>
-        </div>
+        <SpecsModal
+          item={specsProduct}
+          fallback={getProductSpecs(specsProduct)}
+          onClose={() => setIsSpecsModalOpen(false)}
+          onCheaper={(p) => setCheaperModalProduct(p)}
+        />
       )}
 
       {/* =========================================================================
@@ -2483,111 +2241,25 @@ export default function IqtisodchiSearchPage() {
           8b. YANADA ARZONROQ OLISH (TALAB YUBORISH / DO'KONDAN OLISH MODALI)
           ========================================================================= */}
       {cheaperModalProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 animate-fade-in">
-          <div className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-[#E7E9F2] space-y-4">
-            <div className="flex items-start justify-between gap-2 border-b border-[#EEF0FF] pb-3">
-              <div>
-                <h3 className="font-extrabold text-base text-[#0F172A] flex items-center gap-1.5">
-                  <Zap className="w-4 h-4 text-amber-500 fill-amber-500" />
-                  <span>Yanada arzonroq olish</span>
-                </h3>
-                <p className="text-[11px] text-[#64748B] mt-0.5">
-                  Do‘kondan to‘g‘ridan-to‘g‘ri xarid qiling yoki Admindan eng arzon maxsus taklif so‘rang
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCheaperModalProduct(null)}
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-[#64748B] hover:bg-[#EEF0FF]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Tanlangan mahsulot */}
-            <div className="p-3 rounded-2xl bg-[#F7F8FC] border border-[#E7E9F2] flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-xs font-extrabold text-[#0F172A] truncate">{cheaperModalProduct.title}</div>
-                <div className="text-[11px] text-[#64748B] mt-0.5">
-                  {cheaperModalProduct.source} · <span className="font-bold text-[#4338CA]">{cheaperModalProduct.price}</span>
-                </div>
-              </div>
-              <a
-                href={cheaperModalProduct.directUrl || cheaperModalProduct.link}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-3 py-2 rounded-xl bg-white border border-[#DDE2FB] hover:border-[#6366F1] text-[#4338CA] text-[11px] font-extrabold shrink-0 flex items-center gap-1"
-              >
-                <span>Do‘kon</span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
-            </div>
-
-            {/* Talab yuborish formasi (Admin & Tadbirkorlar uchun) */}
-            <form onSubmit={handleSubmitCheaperRequest} className="space-y-3">
-              <div className="p-3.5 rounded-2xl bg-gradient-to-br from-[#EEF0FF] to-[#F5F3FF] border border-[#DDE2FB] space-y-2.5">
-                <div className="text-xs font-extrabold text-[#4338CA]">
-                  🔥 Bundan ham arzonroq narx topib berish uchun talab yuboring!
-                </div>
-                <p className="text-[11px] text-[#475569] leading-relaxed">
-                  Admin tadbirkorlarimiz barcha ulgurji va hamkor omborlardan tekshirib, sizga eng yaxshi narxni topib beradi.
-                </p>
-                <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-900">
-                  ⏳ Talab yuborilganidan so‘ng 24 soat davomida sizga Telegram bot orqali yoki qo‘ng‘iroq qilib javob yoziladi.
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] font-bold text-[#334155]">Telefon raqamingiz</label>
-                    <button
-                      type="button"
-                      onClick={handleRequestTelegramPhone}
-                      className="text-[10px] font-extrabold text-[#4F46E5] hover:underline cursor-pointer"
-                    >
-                      📱 Telegramdan avtomatik ulash
-                    </button>
-                  </div>
-                  <input
-                    type="tel"
-                    required
-                    value={userPhone}
-                    onChange={(e) => setUserPhone(e.target.value)}
-                    placeholder="+998 90 123 45 67"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#DDE2FB] focus:border-[#6366F1] text-sm font-bold text-[#0F172A] outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-[#334155] mb-1">Qo‘shimcha istak (ixtiyoriy)</label>
-                  <input
-                    type="text"
-                    value={requestNote}
-                    onChange={(e) => setRequestNote(e.target.value)}
-                    placeholder="Masalan: o‘lchami L, rangi qora, bugun yetkazish kerak"
-                    className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#DDE2FB] focus:border-[#6366F1] text-xs font-medium text-[#0F172A] outline-none"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={isSendingRequest}
-                className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#6366F1] to-[#4F46E5] text-white font-extrabold text-sm shadow-lg shadow-indigo-500/25 hover:shadow-indigo-500/40 active:scale-95 transition cursor-pointer"
-              >
-                {isSendingRequest ? 'Yuborilmoqda...' : '🚀 Talab yuborish (Eng arzon taklif olish)'}
-              </button>
-            </form>
-          </div>
-        </div>
+        <CheaperRequestModal
+          item={cheaperModalProduct}
+          defaultRegion={selectedRegion}
+          onClose={() => setCheaperModalProduct(null)}
+          onSuccess={(msg) => {
+            setCheaperModalProduct(null);
+            setRequestSuccessToast(msg);
+            setTimeout(() => setRequestSuccessToast(''), 6000);
+          }}
+        />
       )}
 
       {/* =========================================================================
-          9. FOOTER (Iqtisodchi clean footer)
+          9. FOOTER
           ========================================================================= */}
       <footer className="border-t border-[#E7E9F2] bg-white py-6 mt-auto">
         <div className="max-w-[1120px] mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#64748B]">
           <div className="flex items-center gap-2">
-            <span className="font-extrabold text-[#0F172A]">Iqtisodchi</span>
+            <span className="font-extrabold text-[#0F172A]">Arzon oling</span>
             <span>— O‘zbekiston onlayn do‘konlaridagi narxlar taqqoslagichi va intellektual xarid dasturi</span>
           </div>
           <div className="flex items-center gap-4">

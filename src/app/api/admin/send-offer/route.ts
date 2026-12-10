@@ -27,8 +27,8 @@ export async function POST(request: Request) {
     // Taklifni saqlash va talabni yopish — bitta tranzaksiyada
     const saved = await createAdminOffer(targetReq.id, {
       sellerId: 'ADMIN',
-      sellerName: 'Bosh Admin (Iqtisodchi)',
-      sellerShopName: 'Iqtisodchi Maxsus Taklif',
+      sellerName: 'Arzon oling admini',
+      sellerShopName: 'Arzon oling maxsus taklifi',
       sellerPhone: adminPhone || '+998901234567',
       sellerRegion: targetReq.region || 'Toshkent shahri',
       productName: targetReq.productTitle || targetReq.description,
