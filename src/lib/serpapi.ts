@@ -1,3 +1,4 @@
+import { withBreaker } from './circuit-breaker';
 export interface PriceInsightData {
   level: string;
   sub: string;
@@ -48,6 +49,10 @@ export interface SerpProductItem {
   collectedAt?: string;
   badges?: string[];
   isBestPrice?: boolean;
+  /** Qaysi provayderdan kelgani (olcha, asaxiy, maxprofit, serpapi, ...) */
+  provider?: string;
+  /** Ishonch darajasi 0..1 (search-quality) */
+  confidence?: number;
 }
 
 export function getSerpApiKey(): string {
@@ -88,7 +93,7 @@ export const ALLOWED_ECOMMERCE_STORES: Record<string, { name: string; badge: str
   // 1. O'zbekiston platformalari
   "uzum.uz": { name: "Uzum Market", badge: "Tezkor yetkazish", domain: "uzum.uz", location: "O‘zbekiston" },
   "wildberries.uz": { name: "Wildberries UZ", badge: "Keng tanlov", domain: "wildberries.uz", location: "O‘zbekiston" },
-  "olcha.uz": { name: "Olcha", badge: "Rasmiy kafolat", domain: "olcha.uz", location: "O‘zbekiston" },
+  "olcha.uz": { name: "Olcha", badge: "Ishonchli do‘kon", domain: "olcha.uz", location: "O‘zbekiston" },
   "zoodmall.uz": { name: "ZoodMall", badge: "Muddatli to‘lov", domain: "zoodmall.uz", location: "O‘zbekiston" },
   "zoodmall.com": { name: "ZoodMall", badge: "Muddatli to‘lov", domain: "zoodmall.com", location: "O‘zbekiston" },
   "sello.uz": { name: "Sello", badge: "Yetkazib berish", domain: "sello.uz", location: "O‘zbekiston" },
@@ -112,7 +117,7 @@ export const ALLOWED_ECOMMERCE_STORES: Record<string, { name: string; badge: str
   "radius.uz": { name: "Radius", badge: "Tezkor", domain: "radius.uz", location: "O‘zbekiston" },
   "macbro.uz": { name: "MacBro", badge: "Original", domain: "macbro.uz", location: "O‘zbekiston" },
   "arenamarkaz.uz": { name: "Arena Markaz", badge: "Rasmiy", domain: "arenamarkaz.uz", location: "O‘zbekiston" },
-  "goodzone.uz": { name: "Goodzone", badge: "Rasmiy kafolat", domain: "goodzone.uz", location: "O‘zbekiston" },
+  "goodzone.uz": { name: "Goodzone", badge: "Ishonchli do‘kon", domain: "goodzone.uz", location: "O‘zbekiston" },
   "joybox.uz": { name: "Joybox", badge: "Tezkor xarid", domain: "joybox.uz", location: "O‘zbekiston" },
 
   // 3. Qurilish, mebel va uy-ro'zg'or
@@ -497,7 +502,7 @@ export function getCategoryBadges(categoryKey: string, itemTitle: string): strin
   }
 
   if (cat === "televizor" || title.includes("tv") || title.includes("smart")) {
-    return ["Smart TV Android", "4K UltraHD", "Rasmiy kafolat"];
+    return ["Smart TV", "4K UltraHD"];
   }
 
   if (cat === "telefon" || /telefon|smartfon|iphone|samsung|galaxy|redmi|xiaomi|honor/i.test(title)) {
@@ -505,7 +510,7 @@ export function getCategoryBadges(categoryKey: string, itemTitle: string): strin
   }
 
   if (cat === "noutbuk" || /noutbuk|laptop|kompyuter|macbook|asus|lenovo|hp|acer/i.test(title)) {
-    return ["Kuchli protsessor", "Rasmiy kafolat", "Tezkor SSD xotira"];
+    return ["Kuchli protsessor", "SSD xotira"];
   }
 
   return ["Rasmiy do'kon kafolati"];
@@ -548,9 +553,8 @@ export function isStrictValidProduct(item: any, categoryKey: string): boolean {
       const meta = ALLOWED_ECOMMERCE_STORES[domain];
       return link.includes(domain) || store.includes(domain) || store.includes(meta.name.toLowerCase());
     });
-  if (!isAllowedStore) {
-    return false;
-  }
+  // Oq ro'yxatda yo'q do'kon endi rad etilmaydi — faqat reytingda pastga tushadi (isTrustedStore)
+  item.__trusted = isAllowedStore;
 
   // B. Narx tekshiruvi: "Bozor narxida", narxsiz, kelishilgan yoki 0 so'm bo'lsa darhol chetlatiladi
   let rawPrice = String(item.price || "").toLowerCase();
@@ -581,6 +585,14 @@ export function isStrictValidProduct(item: any, categoryKey: string): boolean {
   }
 
   return true;
+}
+
+/** Do'kon oq ro'yxatdami (reyting uchun) */
+export function isTrustedStore(item: { source?: string; link?: string; directUrl?: string }): boolean {
+  const store = (item.source || '').toLowerCase();
+  const link = `${item.link || ''} ${item.directUrl || ''}`.toLowerCase();
+  if (/^hamkor|maxprofit|olcha|asaxiy/.test(store) || link.startsWith('tel:')) return true;
+  return ALLOWED_DOMAINS.some((d) => link.includes(d) || store.includes(d) || store.includes(d.split('.')[0]));
 }
 
 /**
@@ -777,8 +789,6 @@ export function sanitizeAggregatedResults(
       snippet: snippet.slice(0, 120),
       region: targetRegion,
       keySpecs: extractKeySpecs(title, snippet, categoryKey),
-      warranty: rule.key === 'konditsioner' ? '3 yil kompressor kafolati' : '12 oy rasmiy kafolat',
-      deliveryInfo: `${targetRegion} bo‘ylab 24 soatda yetkazish (${matchedStore.badge})`,
       monthlyKwh: energy.monthlyKwh,
       monthlyCostUzs: energy.monthlyCostUzs,
       roiVerdict: regInsight,
@@ -1002,8 +1012,6 @@ export function validateAndFilterProducts(
       snippet: item.snippet,
       region: targetRegion || 'Toshkent',
       keySpecs,
-      warranty: isDishwareQuery(queryLower) ? 'Sifat sertifikati mavjud' : '12 oy rasmiy kafolat',
-      deliveryInfo: `${targetRegion || 'Toshkent'} bo‘ylab 24 soatda yetkazish`,
     });
 
     if (cleanProducts.length >= 8) break; // Eng mos 8 ta variant
@@ -1040,7 +1048,7 @@ export async function fetchAndEnrichStores(
     url.searchParams.set('api_key', apiKey);
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 7500);
+    const timeoutId = setTimeout(() => controller.abort(), 9000);
 
     const res = await fetch(url.toString(), {
       signal: controller.signal,
@@ -1100,8 +1108,6 @@ export async function fetchAndEnrichStores(
         snippet: (item.snippet || `${matchedStore.name} do‘konidagi taklif`).slice(0, 120),
         region: region || 'Toshkent',
         keySpecs: extractKeySpecs(title, item.snippet, categoryKey),
-        warranty: '12 oy rasmiy kafolat',
-        deliveryInfo: `${region || 'Toshkent'} bo‘ylab yetkazish`,
       });
     }
   }
@@ -1162,7 +1168,7 @@ export async function searchMaxProfit(
   for (const url of urlsToTry) {
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 3200);
+      const timeoutId = setTimeout(() => controller.abort(), 5500);
 
       const res = await fetch(url, {
         signal: controller.signal,
@@ -1293,11 +1299,11 @@ export async function searchMaxProfit(
 
         // Yetkazib berish (Delivery)
         const delivM = art.match(/<span>🚚\s*([^<]+)<\/span>/);
-        const delivery = delivM ? delivM[1].trim() : 'Yetkazib berish mavjud';
+        const delivery = delivM ? delivM[1].trim() : '';
 
         // Do'kon ma'lumotlarini aniqlash
         let storeDisplayName = store;
-        let storeBadge = discount > 0 ? `-${discount}% Chegirma` : 'Rasmiy kafolat';
+        let storeBadge = discount > 0 ? `-${discount}% Chegirma` : 'Narx taqqoslandi';
         for (const [dom, meta] of Object.entries(ALLOWED_ECOMMERCE_STORES)) {
           if (store.toLowerCase().includes(dom.replace(/\.uz|\.com/g, '')) || store.toLowerCase().includes(meta.name.toLowerCase())) {
             storeDisplayName = meta.name;
@@ -1323,16 +1329,15 @@ export async function searchMaxProfit(
           directUrl: directUrl || link,
           thumbnail: img,
           images: [img],
-          snippet: `${storeDisplayName} do‘konida rasmiy kafolat bilan mavjud. ${delivery}.`,
+          snippet: `${storeDisplayName} do‘konida mavjud.${delivery ? ` ${delivery}.` : ''}`,
           region: targetRegion,
           keySpecs: extractKeySpecs(title, '', catKey),
-          warranty: catKey === 'konditsioner' ? '3 yil kompressor kafolati' : '12 oy rasmiy kafolat',
-          deliveryInfo: `${targetRegion} bo‘ylab yetkazish (${storeDisplayName})`,
+          deliveryInfo: delivery || undefined,
           installment: installment || undefined,
           monthlyKwh: energy.monthlyKwh,
           monthlyCostUzs: energy.monthlyCostUzs,
           roiVerdict: regInsight,
-          badges: discount > 0 ? [`-${discount}% Chegirma`, 'Eng sara narx', 'Rasmiy kafolat'] : ['Eng sara narx', 'Rasmiy kafolat', 'Tezkor yetkazish'],
+          badges: discount > 0 ? [`-${discount}% Chegirma`, 'Eng sara narx'] : ['Eng sara narx'],
           isBestPrice: results.length === 0,
         });
       }
@@ -1350,9 +1355,8 @@ export async function searchMaxProfit(
           const title = titleM ? titleM[1].trim() : '';
           if (!title || seenTitles.has(title.toLowerCase())) continue;
 
-          const priceM = pc.match(/<div class="pc-price">([\s\S]*?)<\/div>/);
-          const priceStr = priceM ? priceM[1].replace(/<[^>]+>/g, '').trim() : '';
-          const priceDigits = priceStr.replace(/[^\d]/g, '');
+          const priceM = pc.match(/<span class="pc-n">([\d\s\u00a0]+)<\/span>/) || pc.match(/<div class="pc-price">\s*([\d\s\u00a0]+)/);
+          const priceDigits = priceM ? priceM[1].replace(/[^\d]/g, '') : '';
           const priceNum = priceDigits ? parseInt(priceDigits, 10) : 0;
           if (!priceNum) continue;
 
@@ -1366,21 +1370,19 @@ export async function searchMaxProfit(
             title: title.slice(0, 95),
             price: `${priceNum.toLocaleString('uz-UZ').replace(/,/g, ' ')} so‘m`,
             priceNumber: priceNum,
-            source: 'Iqtisodchi Hamkor Do‘konlari',
+            source: 'MaxProfit',
             storeBadge: 'Eng yaxshi narx',
             link: slug ? `https://maxprofit.uz${slug}` : `https://maxprofit.uz/search?q=${encodeURIComponent(title)}`,
             directUrl: slug ? `https://maxprofit.uz${slug}` : undefined,
             thumbnail: img,
             images: [img],
-            snippet: `Bir nechta yirik rasmiy do‘konlar narxlari taqqoslandi. Rasmiy kafolat bilan.`,
+            snippet: `Bir nechta do‘konlar narxlari taqqoslandi.`,
             region: targetRegion,
             keySpecs: extractKeySpecs(title, '', catKey),
-            warranty: catKey === 'konditsioner' ? '3 yil kompressor kafolati' : '12 oy rasmiy kafolat',
-            deliveryInfo: `${targetRegion} bo‘ylab 24 soatda yetkazish`,
             monthlyKwh: energy.monthlyKwh,
             monthlyCostUzs: energy.monthlyCostUzs,
             roiVerdict: regInsight,
-            badges: ['Eng sara narx', 'Do‘konlar taqqoslandi', 'Rasmiy kafolat'],
+            badges: ['Eng sara narx', 'Do‘konlar taqqoslandi'],
           });
         }
       }
@@ -1464,18 +1466,39 @@ function isRelevantDirectMatch(title: string, query: string, catKey: string): bo
  */
 async function searchOlchaDirect(query: string, catKey: string, targetRegion: string): Promise<SerpProductItem[]> {
   try {
-    const controller = new AbortController();
-    const tid = setTimeout(() => controller.abort(), 3000);
-    const url = `https://api.olcha.uz/api/v2/products?q=${encodeURIComponent(query)}`;
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json' },
-    });
-    clearTimeout(tid);
-    if (!res.ok) return [];
-
-    const data = await res.json();
-    const rawList: any[] = data?.data?.products || [];
+    // Olcha API ko'p so'zli so'rovda ko'pincha 0 qaytaradi (2026-12 tekshirilgan): avval to'liq so'rov,
+    // so'ng eng uzun 2 ta so'z alohida. Moslik baribir isRelevantDirectMatch bilan butun so'rov bo'yicha tekshiriladi.
+    const olchaFetch = async (q: string): Promise<any[]> => {
+      const controller = new AbortController();
+      const tid = setTimeout(() => controller.abort(), 3000);
+      try {
+        const res = await fetch(`https://api.olcha.uz/api/v2/products?q=${encodeURIComponent(q)}`, {
+          signal: controller.signal,
+          headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json' },
+        });
+        if (!res.ok) throw new Error(`olcha HTTP ${res.status}`);
+        const data = await res.json();
+        return data?.data?.products || [];
+      } finally {
+        clearTimeout(tid);
+      }
+    };
+    let rawList: any[] = await olchaFetch(query);
+    if (rawList.length === 0) {
+      const words = Array.from(new Set(normalizeUzText(query).split(/\s+/).filter((w) => w.length >= 3)))
+        .sort((a, b) => b.length - a.length)
+        .slice(0, 2);
+      if (words.length > 1) {
+        const lists = await Promise.all(words.map((w) => olchaFetch(w).catch(() => [] as any[])));
+        const seenIds = new Set<string>();
+        rawList = lists.flat().filter((p: any) => {
+          const k = String(p.id ?? p.slug ?? p.name_oz);
+          if (seenIds.has(k)) return false;
+          seenIds.add(k);
+          return true;
+        });
+      }
+    }
     const results: SerpProductItem[] = [];
 
     for (const p of rawList.slice(0, 15)) {
@@ -1488,9 +1511,10 @@ async function searchOlchaDirect(query: string, catKey: string, targetRegion: st
       const img = p.main_image || p.image || '';
       if (!img) continue;
 
-      const productUrl = p.slug
-        ? `https://olcha.uz/oz/product/${p.slug}`
+      const productUrl = p.alias
+        ? `https://olcha.uz/oz/product/view/${encodeURIComponent(p.alias)}`
         : `https://olcha.uz/oz/search?q=${encodeURIComponent(title)}`;
+      const warrantyMonths = Number(p.warranty_month) || 0;
 
       results.push({
         id: generateUniqueId(),
@@ -1501,22 +1525,21 @@ async function searchOlchaDirect(query: string, catKey: string, targetRegion: st
         oldPriceNumber: oldPriceNum > priceNum ? oldPriceNum : undefined,
         discount: oldPriceNum > priceNum ? Math.round(((oldPriceNum - priceNum) / oldPriceNum) * 100) : undefined,
         source: 'Olcha',
-        storeBadge: 'Rasmiy kafolat',
+        storeBadge: 'Olcha',
         link: productUrl,
         directUrl: productUrl,
         thumbnail: img,
         images: [img],
-        snippet: `Olcha do‘konida rasmiy kafolat bilan mavjud. ${targetRegion} bo‘ylab yetkazib beriladi.`,
+        snippet: `Olcha do‘konida mavjud.`,
         region: targetRegion,
         keySpecs: extractKeySpecs(title, '', catKey),
-        warranty: '12 oy rasmiy kafolat',
-        deliveryInfo: `${targetRegion} bo‘ylab yetkazish (Olcha)`,
-        badges: ['Rasmiy kafolat', 'Tezkor yetkazish'],
+        ...(warrantyMonths > 0 ? { warranty: `${warrantyMonths} oy kafolat (Olcha ma’lumoti)` } : {}),
+        badges: [],
       });
     }
     return results;
-  } catch {
-    return [];
+  } catch (e) {
+    throw e; // circuit breaker hisoblashi uchun
   }
 }
 
@@ -1533,7 +1556,7 @@ async function searchAsaxiyDirect(query: string, catKey: string, targetRegion: s
       headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0 Safari/537.36' },
     });
     clearTimeout(tid);
-    if (!res.ok) return [];
+    if (!res.ok) throw new Error(`asaxiy HTTP ${res.status}`);
 
     const html = await res.text();
     const cards = html.split('product__item d-flex flex-column justify-content-between').slice(1, 13);
@@ -1575,17 +1598,15 @@ async function searchAsaxiyDirect(query: string, catKey: string, targetRegion: s
         directUrl: productUrl,
         thumbnail: img,
         images: [img],
-        snippet: `Asaxiy internet do‘konida mavjud. ${targetRegion} bo‘ylab yetkazib beriladi.`,
+        snippet: `Asaxiy internet do‘konida mavjud.`,
         region: targetRegion,
         keySpecs: extractKeySpecs(title, '', catKey),
-        warranty: '12 oy rasmiy kafolat',
-        deliveryInfo: `${targetRegion} bo‘ylab yetkazish (Asaxiy)`,
-        badges: ['Yetkazib berish', 'Rasmiy kafolat'],
+        badges: [],
       });
     }
     return results;
-  } catch {
-    return [];
+  } catch (e) {
+    throw e; // circuit breaker hisoblashi uchun
   }
 }
 
@@ -1594,20 +1615,14 @@ async function searchAsaxiyDirect(query: string, catKey: string, targetRegion: s
  */
 async function searchLocalSellerDb(query: string, catKey: string, targetRegion: string): Promise<SerpProductItem[]> {
   try {
-    const fs = await import('fs');
-    const path = await import('path');
-    const dbPath = path.join(process.cwd(), 'data', 'techbozor_db.json');
-    if (!fs.existsSync(dbPath)) return [];
-
-    const raw = JSON.parse(fs.readFileSync(dbPath, 'utf-8'));
-    const products: any[] = Array.isArray(raw.products) ? raw.products : [];
-    const sellers: any[] = Array.isArray(raw.sellers) ? raw.sellers : [];
+    const { searchSellerProducts } = await import('./storage');
     const tokens = query.toLowerCase().split(/\s+/).filter(t => t.length >= 2);
     if (tokens.length === 0) return [];
+    const products: any[] = await searchSellerProducts(tokens, 60);
 
     const results: SerpProductItem[] = [];
     for (const p of products) {
-      const seller = sellers.find(s => s.id === p.sellerId);
+      const seller: any = p.seller;
       if (seller?.isBlocked) continue;
       if (seller?.regions && Array.isArray(seller.regions) && seller.regions.length > 0) {
         const regLow = targetRegion.toLowerCase();
@@ -1644,7 +1659,7 @@ async function searchLocalSellerDb(query: string, catKey: string, targetRegion: 
         snippet: p.description || `${targetRegion} bo‘ylab uygacha yetkazib berish.`,
         region: targetRegion,
         keySpecs: specList.length > 0 ? specList : extractKeySpecs(p.name || p.title || '', p.description, catKey),
-        warranty: p.warranty || 'Rasmiy sotuvchi kafolati',
+        warranty: p.warranty || undefined,
         deliveryInfo: `${targetRegion} bo‘ylab uygacha yetkazib berish`,
         badges: ['Hamkor sotuvchi', 'Uygacha yetkazish'],
       });
@@ -1656,14 +1671,108 @@ async function searchLocalSellerDb(query: string, catKey: string, targetRegion: 
 }
 
 /**
+ * 🔎 SearXNG (o'zimizning instans, SEARXNG_URL). Ochiq web natijalaridan faqat narxi aniq ajratilganlari olinadi.
+ */
+async function searchSearxng(query: string, catKey: string, targetRegion: string): Promise<SerpProductItem[]> {
+  const base = (process.env.SEARXNG_URL || '').trim().replace(/\/+$/, '');
+  if (!base) return [];
+  const controller = new AbortController();
+  const tid = setTimeout(() => controller.abort(), 4000);
+  try {
+    const res = await fetch(`${base}/search?format=json&language=uz-UZ&q=${encodeURIComponent(`${query} narxi so'm`)}`, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) throw new Error(`searxng HTTP ${res.status}`);
+    const data = await res.json();
+    const out: SerpProductItem[] = [];
+    for (const r of (data?.results || []).slice(0, 30)) {
+      const priceNum = extractPriceFromText(`${r.title || ''} ${r.content || ''}`);
+      if (!priceNum || priceNum < 10000) continue;
+      const title = String(r.title || '').trim();
+      if (!title || !isRelevantDirectMatch(title, query, catKey)) continue;
+      if (BLOG_AND_ARTICLE_KEYWORDS.some((k) => title.toLowerCase().includes(k))) continue;
+      const link = String(r.url || '');
+      if (!/^https:\/\//.test(link)) continue;
+      out.push({
+        id: generateUniqueId(),
+        title: title.slice(0, 95),
+        price: `${priceNum.toLocaleString('uz-UZ').replace(/,/g, ' ')} so‘m`,
+        priceNumber: priceNum,
+        source: extractDomainName(link),
+        link,
+        directUrl: link,
+        thumbnail: r.thumbnail || r.img_src || getProductFallbackImage(catKey, title),
+        snippet: String(r.content || '').slice(0, 140),
+        region: targetRegion,
+        badges: [],
+      });
+    }
+    return out;
+  } finally {
+    clearTimeout(tid);
+  }
+}
+
+interface SearchProvider {
+  name: string;
+  timeoutMs: number;
+  enabled: () => boolean;
+  run: (q: string, catKey: string, category: string | undefined, region: string) => Promise<SerpProductItem[]>;
+}
+
+/**
+ * Provayderlar zanjiri (tartib = ishonch darajasi). Har biri circuit breaker + timeout ichida,
+ * biri yiqilsa yoki osilsa qolganlari natija beradi.
+ * Eslatma: Wildberries (403) va DuckDuckGo (anomaly/challenge sahifasi) avtomatik so'rovlarni bloklaydi —
+ * ularning bot-himoyasini chetlab o'tmaymiz, shuning uchun zanjirda yo'q.
+ */
+export const SEARCH_PROVIDERS: SearchProvider[] = [
+  { name: 'local_sellers', timeoutMs: 2000, enabled: () => Boolean(process.env.DATABASE_URL), run: (q, c, _cat, r) => searchLocalSellerDb(q, c, r) },
+  { name: 'maxprofit', timeoutMs: 6500, enabled: () => true, run: (q, _c, cat, r) => searchMaxProfit(q, cat, r) },
+  { name: 'olcha', timeoutMs: 4000, enabled: () => true, run: (q, c, _cat, r) => searchOlchaDirect(q, c, r) },
+  { name: 'asaxiy', timeoutMs: 4000, enabled: () => true, run: (q, c, _cat, r) => searchAsaxiyDirect(q, c, r) },
+  { name: 'searxng', timeoutMs: 5000, enabled: () => Boolean(process.env.SEARXNG_URL), run: (q, c, _cat, r) => searchSearxng(q, c, r) },
+];
+
+async function runProvider(p: SearchProvider, q: string, catKey: string, category: string | undefined, region: string) {
+  if (!p.enabled()) return { name: p.name, items: [] as SerpProductItem[], status: 'disabled' as const };
+  const started = Date.now();
+  const items = await withBreaker(`search:${p.name}`, () =>
+    Promise.race([
+      p.run(q, catKey, category, region),
+      new Promise<never>((_, rej) => setTimeout(() => rej(new Error(`${p.name} timeout ${p.timeoutMs}ms`)), p.timeoutMs)),
+    ])
+  );
+  for (const it of items || []) (it as any).provider = p.name;
+  return { name: p.name, items: items || [], status: items ? ('ok' as const) : ('failed' as const), ms: Date.now() - started };
+}
+
+/** Faqat ochiq web (SerpAPI) — do'kon domenlari bilan cheklangan so'rov; kiyim va boshqa API'siz toifalar uchun */
+export async function searchWebStores(query: string, category?: string, region?: string): Promise<SerpProductItem[]> {
+  const clean = stripRegionFromQuery(query.replace(/\(.*?\)/g, '').trim());
+  if (!clean) return [];
+  const key = `web_v1__${clean.toLowerCase()}__${(region || '').toLowerCase()}`;
+  const cached = searchMemoryCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.data;
+  const domains = ['uzum.uz', 'texnomart.uz', 'mediapark.uz', 'asaxiy.uz', 'olcha.uz', 'alifshop.uz', 'idea.uz', 'market.yandex.uz'];
+  const items = await fetchAndEnrichStores(`${clean} (${domains.map((d) => `site:${d}`).join(' OR ')})`, category, region || 'Toshkent', clean);
+  for (const it of items) (it as any).provider = 'serpapi';
+  searchMemoryCache.set(key, { data: items, expiresAt: Date.now() + 30 * 60 * 1000 });
+  return items;
+}
+
+/**
  * Qidiruv yordamchisi (Parallel Multi-Store Engine + 15m Memory Cache + SerpAPI Fallback)
  */
 export async function searchLocalProducts(
   query: string,
   category?: string,
   region?: string,
-  mustExclude: string[] = []
+  mustExclude: string[] = [],
+  opts: { webFallback?: boolean } = {}
 ): Promise<SerpProductItem[]> {
+  const webFallback = opts.webFallback !== false;
   const cleanSearchTerm = stripRegionFromQuery(
     query.replace(/\(.*?\)/g, '').replace(/site:[\w.]+/gi, '').trim()
   );
@@ -1671,7 +1780,7 @@ export async function searchLocalProducts(
 
   const targetRegion = region || 'Toshkent';
   const catKey = detectCategoryKey(cleanSearchTerm, category);
-  const fullCacheKey = `local_v2__${cleanSearchTerm.toLowerCase()}__${targetRegion.toLowerCase()}`;
+  const fullCacheKey = `local_v3__${webFallback ? 'w' : 'd'}__${cleanSearchTerm.toLowerCase()}__${targetRegion.toLowerCase()}`;
 
   // ⚡ 0ms Memory Cache
   const cached = searchMemoryCache.get(fullCacheKey);
@@ -1679,18 +1788,14 @@ export async function searchLocalProducts(
     return cached.data;
   }
 
-  // 1-QADAM: MaxProfit + Olcha + Asaxiy + LocalSellerDB PARALLEL ravishda (~0.7 - 1.5s)
-  const [mpRes, olchaRes, asaxiyRes, sellerRes] = await Promise.allSettled([
-    searchMaxProfit(cleanSearchTerm, category, targetRegion),
-    searchOlchaDirect(cleanSearchTerm, catKey, targetRegion),
-    searchAsaxiyDirect(cleanSearchTerm, catKey, targetRegion),
-    searchLocalSellerDb(cleanSearchTerm, catKey, targetRegion),
-  ]);
-
-  const mpItems = mpRes.status === 'fulfilled' ? mpRes.value : [];
-  const olchaItems = olchaRes.status === 'fulfilled' ? olchaRes.value : [];
-  const asaxiyItems = asaxiyRes.status === 'fulfilled' ? asaxiyRes.value : [];
-  const sellerItems = sellerRes.status === 'fulfilled' ? sellerRes.value : [];
+  // 1-QADAM: provayderlar zanjiri PARALLEL (har biri breaker + timeout ichida)
+  const runs = await Promise.all(
+    SEARCH_PROVIDERS.map((p) => runProvider(p, cleanSearchTerm, catKey, category, targetRegion))
+  );
+  const byName = Object.fromEntries(runs.map((r) => [r.name, r.items]));
+  console.log('[search]', cleanSearchTerm, runs.map((r) => `${r.name}:${r.status}:${r.items.length}`).join(' '));
+  const mpItems = byName.maxprofit || [];
+  const sellerItems = byName.local_sellers || [];
 
   let combined: SerpProductItem[] = [];
   const seen = new Set<string>();
@@ -1711,13 +1816,11 @@ export async function searchLocalProducts(
   };
 
   addItems(sellerItems);
-  addItems(mpItems);
-  addItems(olchaItems);
-  addItems(asaxiyItems);
+  for (const r of runs) if (r.name !== 'local_sellers') addItems(r.items);
 
   // 2-QADAM: Har bir qidiruvda kamida 10 ta mahsulot va turli do'konlar bo'lishini ta'minlash
   const uniqueStores = new Set(combined.map(i => i.source)).size;
-  if (combined.length < 10 || uniqueStores < 3) {
+  if (webFallback && (combined.length < 10 || uniqueStores < 3)) {
     const isDish = isDishwareQuery(cleanSearchTerm, category) || catKey === 'chinni_idishlar' || catKey === 'oshxona_anjomlari';
     let expandedQuery = cleanSearchTerm;
     if (!expandedQuery.toLowerCase().includes('.uz') && !expandedQuery.toLowerCase().includes('site:')) {
@@ -1752,6 +1855,8 @@ export async function searchLocalProducts(
       fetchAndEnrichStores(expandedQuery, category, targetRegion, cleanSearchTerm),
       ruAlt ? searchOlchaDirect(ruAlt, catKey, targetRegion) : Promise.resolve([]),
     ]);
+    for (const it of olchaAlt) (it as any).provider = 'olcha';
+    for (const it of serpProducts) (it as any).provider = 'serpapi';
     addItems(olchaAlt);
     addItems(serpProducts);
   }
@@ -1767,9 +1872,12 @@ export async function searchLocalProducts(
     for (const list of Array.from(byStore.values())) {
       list.sort((a, b) => (a.priceNumber || 999999999) - (b.priceNumber || 999999999));
     }
-    const queues = Array.from(byStore.values()).sort(
-      (a, b) => (a[0]?.priceNumber || 999999999) - (b[0]?.priceNumber || 999999999)
-    );
+    const queues = Array.from(byStore.values()).sort((a, b) => {
+      const ta = isTrustedStore(a[0]) ? 0 : 1;
+      const tb = isTrustedStore(b[0]) ? 0 : 1;
+      if (ta !== tb) return ta - tb;
+      return (a[0]?.priceNumber || 999999999) - (b[0]?.priceNumber || 999999999);
+    });
     const mixed: SerpProductItem[] = [];
     let round = 0;
     while (mixed.length < 24) {

@@ -42,6 +42,8 @@ import {
   detectCategoryKey
 } from '@/lib/serpapi';
 import { getStoreBrandConfig } from '@/lib/store-logos';
+import PriceHistoryChart from '@/components/PriceHistoryChart';
+import { telegramHeaders } from '@/lib/seller-client';
 
 interface ChatMessage {
   id: string;
@@ -427,7 +429,7 @@ export default function IqtisodchiSearchPage() {
         { label: 'Tezkor xotira (RAM)', value: '8 GB / 12 GB LPDDR5X' },
         { label: 'Asosiy kamera', value: '50 MP + 12 MP + 10 MP OIS' },
         { label: 'Akkumulyator', value: '5000 mA/soat, tezkor quvvatlash' },
-        { label: 'Rasmiy Kafolat', value: item.warranty || '12 oy O‘zbekiston bo‘ylab' },
+        { label: 'Kafolat', value: item.warranty || 'Do‘kondan aniqlang' },
         { label: 'Yetkazib berish', value: `${selectedRegion} bo‘yicha 24 soatda` }
       ];
     }
@@ -440,7 +442,7 @@ export default function IqtisodchiSearchPage() {
         { label: 'Doimiy xotira (SSD)', value: '512 GB NVMe M.2' },
         { label: 'Videokarta', value: title.includes('rtx') ? 'NVIDIA GeForce RTX 3050' : 'Integrated Graphics' },
         { label: 'Og‘irligi', value: '1.6 kg – yengil korpus' },
-        { label: 'Rasmiy Kafolat', value: item.warranty || '12 oy servis markazi' },
+        { label: 'Kafolat', value: item.warranty || 'Do‘kondan aniqlang' },
         { label: 'Yetkazib berish', value: `${selectedRegion} bo‘yicha 24 soatda` }
       ];
     }
@@ -453,7 +455,7 @@ export default function IqtisodchiSearchPage() {
         { label: 'HDR qo‘llab-quvvatlashi', value: 'HDR10+, Dolby Vision' },
         { label: 'Ovoz tizimi', value: '20 Vt stereo, Dolby Digital' },
         { label: 'Ulanishlar', value: '3x HDMI, 2x USB, Wi-Fi 5GHz, Bluetooth' },
-        { label: 'Rasmiy Kafolat', value: item.warranty || '3 yil servis kafolati' },
+        { label: 'Kafolat', value: item.warranty || 'Do‘kondan aniqlang' },
         { label: 'Yetkazib berish', value: `${selectedRegion} bo‘yicha 24 soatda` }
       ];
     }
@@ -466,7 +468,7 @@ export default function IqtisodchiSearchPage() {
         { label: 'Shovqin darajasi', value: '22 - 38 dB (juda sokin)' },
         { label: 'Sovutish quvvati', value: '12 000 BTU (12 lik model)' },
         { label: 'Freon turi', value: 'R410A / R32 ekologik toza' },
-        { label: 'Rasmiy Kafolat', value: item.warranty || '3 yil bepul servis xizmati' },
+        { label: 'Kafolat', value: item.warranty || 'Do‘kondan aniqlang' },
         { label: 'Yetkazib berish', value: `${selectedRegion} bo‘yicha 24 soatda` }
       ];
     }
@@ -476,55 +478,15 @@ export default function IqtisodchiSearchPage() {
       { label: 'Kategoriya', value: 'Original tovar' },
       { label: 'Holati', value: 'Yangi, zavod qadog‘ida' },
       { label: 'Yetkazib berish', value: `${selectedRegion} bo‘yicha 24-48 soat ichida` },
-      { label: 'Rasmiy Kafolat', value: item.warranty || '12 oy rasmiy kafolat' },
+      { label: 'Kafolat', value: item.warranty || 'Do‘kondan aniqlang' },
       { label: 'Muddatli to‘lov', value: item.installment || 'Alif Nasiya / Muddatli to‘lov' }
     ];
   };
 
   // Har bir tovar uchun eng yaxshi alternativlarini (muqobillarini) topish
   const getProductAlternatives = (targetItem: SerpProductItem) => {
-    const others = products.filter(p => p.id !== targetItem.id);
-    if (others.length >= 3) {
-      return others.slice(0, 3);
-    }
-    return [
-      {
-        id: 'alt_1',
-        title: targetItem.title.includes('iPhone') ? 'Samsung Galaxy S24 Ultra' : 'Xiaomi Redmi Note 13 Pro 8/256GB',
-        price: '3 850 000 so‘m',
-        priceNumber: 3850000,
-        source: 'Olcha.uz',
-        thumbnail: 'https://images.unsplash.com/photo-1598327105666-5b89351aff97?auto=format&fit=crop&w=300&q=80',
-        link: 'https://olcha.uz',
-        warranty: '12 oy rasmiy',
-        storeBadge: 'Eng yaxshi muqobil',
-        installment: '360 000 so‘m/oy'
-      },
-      {
-        id: 'alt_2',
-        title: targetItem.title.includes('Samsung') ? 'Apple iPhone 15 128GB' : 'Samsung Galaxy A55 5G 8/128GB',
-        price: '4 150 000 so‘m',
-        priceNumber: 4150000,
-        source: 'Texnomart',
-        thumbnail: 'https://images.unsplash.com/photo-1610945265064-0e34e5519bbf?auto=format&fit=crop&w=300&q=80',
-        link: 'https://texnomart.uz',
-        warranty: '12 oy rasmiy',
-        storeBadge: 'Tavsiya etiladi',
-        installment: '390 000 so‘m/oy'
-      },
-      {
-        id: 'alt_3',
-        title: targetItem.title.includes('Artel') ? 'Shivaki 12 Inverter Smart WI-FI' : 'Artel Grand Inverter 12',
-        price: '4 300 000 so‘m',
-        priceNumber: 4300000,
-        source: 'Idea.uz',
-        thumbnail: 'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?auto=format&fit=crop&w=300&q=80',
-        link: 'https://ideastore.uz',
-        warranty: '3 yil servis',
-        storeBadge: 'Tejamkor tanlov',
-        installment: '410 000 so‘m/oy'
-      }
-    ] as SerpProductItem[];
+    // Faqat haqiqiy qidiruv natijalari — o'ylab topilgan mahsulot/narx ko'rsatilmaydi
+    return products.filter(p => p.id !== targetItem.id).slice(0, 3);
   };
 
   // Load favorites from localStorage
@@ -563,7 +525,7 @@ export default function IqtisodchiSearchPage() {
     setActiveQuery(q);
 
     // Ultra-fast client-side cache hit (0ms instant response)
-    const cacheKey = q.toLowerCase();
+    const cacheKey = `${q.toLowerCase()}__${selectedRegion || ''}`;
     if (clientCache.current[cacheKey]) {
       const cached = clientCache.current[cacheKey];
       setProducts(cached.products);
@@ -582,7 +544,7 @@ export default function IqtisodchiSearchPage() {
       const res = await fetch('/api/ai/agent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: q, turn_count: 2 })
+        body: JSON.stringify({ message: q, turn_count: 2, region: selectedRegion || undefined })
       });
 
       if (res.ok) {
@@ -593,25 +555,23 @@ export default function IqtisodchiSearchPage() {
         // Price Insight
         let computedPi = data.price_insight || data.data?.price_insight;
         if (!computedPi && prods.length > 0) {
-          const minP = Math.min(...prods.map(p => p.priceNumber || 5000000));
-          const maxP = Math.max(...prods.map(p => p.priceNumber || 8000000));
-          computedPi = {
-            level: '📈 Narxlar solishtirildi',
-            sub: '· 30 kunlik',
-            chart_points: [
-              ['12 okt', `${(minP).toLocaleString('uz-UZ')} so'm`, 0, 80],
-              ['25 okt', `${(minP * 0.95).toLocaleString('uz-UZ')} so'm`, 40, 60],
-              ['10 noy', `${(minP * 1.05).toLocaleString('uz-UZ')} so'm`, 75, 70],
-              ['Bugun', `${minP.toLocaleString('uz-UZ')} so'm`, 100, 30]
-            ],
-            facts: [
-              { label: 'Bugungi eng arzon narx', value: `${minP.toLocaleString('uz-UZ')} so'm` },
-              { label: '30 kunlik eng past narx', value: `${(minP * 0.95).toLocaleString('uz-UZ')} so'm` },
-              { label: 'O‘rtacha bozor narxi', value: `${(minP / 1e6).toFixed(1)} mln – ${(maxP / 1e6).toFixed(1)} mln` },
-              { label: 'Do‘konlardagi takliflar', value: `${prods.length} ta rasmiy do‘kon` }
-            ],
-            note: 'Do‘konlar narxlari rasmiy manbalardan taqqoslandi. Muddatli to‘lov va kafolat shartlariga e‘tibor bering.'
-          };
+          const priced = prods.map(p => p.priceNumber || 0).filter(n => n > 0);
+          if (priced.length > 0) {
+            const minP = Math.min(...priced);
+            const maxP = Math.max(...priced);
+            const storeCount = new Set(prods.map(p => p.source)).size;
+            computedPi = {
+              level: '📈 Narxlar solishtirildi',
+              sub: '· bugungi takliflar',
+              chart_points: [],
+              facts: [
+                { label: 'Bugungi eng arzon narx', value: `${minP.toLocaleString('uz-UZ')} so'm` },
+                { label: 'Narx oralig‘i', value: `${(minP / 1e6).toFixed(1)} mln – ${(maxP / 1e6).toFixed(1)} mln` },
+                { label: 'Takliflar', value: `${prods.length} ta (${storeCount} ta do‘kon)` }
+              ],
+              note: 'Narxlar do‘konlar saytlaridan olindi. Kafolat va yetkazib berish shartlarini do‘kondan aniqlang.'
+            };
+          }
         }
         if (computedPi) setPriceInsight(computedPi);
 
@@ -698,7 +658,7 @@ export default function IqtisodchiSearchPage() {
               firstName: [u.first_name, u.last_name].filter(Boolean).join(' ') || 'Mijoz',
               username: u.username || '',
             });
-            fetch(`/api/user/contact?tgId=${encodeURIComponent(tgIdStr)}`)
+            fetch('/api/user/contact', { headers: telegramHeaders() })
               .then(r => r.json())
               .then(d => {
                 if (d?.phone) {
@@ -734,9 +694,8 @@ export default function IqtisodchiSearchPage() {
     if (tgUser.id) {
       fetch('/api/user/contact', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...telegramHeaders() },
         body: JSON.stringify({
-          tgId: tgUser.id,
           region: reg,
           username: tgUser.username,
           firstName: tgUser.firstName,
@@ -757,9 +716,8 @@ export default function IqtisodchiSearchPage() {
           if (tgUser.id) {
             fetch('/api/user/contact', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: { 'Content-Type': 'application/json', ...telegramHeaders() },
               body: JSON.stringify({
-                tgId: tgUser.id,
                 phone: normalized,
                 username: tgUser.username,
                 firstName: tgUser.firstName,
@@ -781,12 +739,10 @@ export default function IqtisodchiSearchPage() {
       localStorage.setItem('iqtisodchi_user_phone', userPhone.trim());
       const res = await fetch('/api/requests', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...telegramHeaders() },
         body: JSON.stringify({
           buyerName: tgUser.firstName || 'Mijoz',
           buyerPhone: userPhone.trim(),
-          telegramUserId: tgUser.id,
-          telegramUsername: tgUser.username,
           productTitle: cheaperModalProduct.title,
           currentPrice: cheaperModalProduct.price,
           currentStore: cheaperModalProduct.source,
@@ -1437,7 +1393,7 @@ export default function IqtisodchiSearchPage() {
             {/* Results Head */}
             <div className="results-head flex flex-wrap items-center justify-between gap-2">
               <h2>
-                Natijalar: <span>{totalResultsCount || products.length} ta rasmiy taklif</span> — &ldquo;{activeQuery}&rdquo;
+                Natijalar: <span>{totalResultsCount || products.length} ta tekshirilgan taklif</span> — &ldquo;{activeQuery}&rdquo;
               </h2>
 
               {/* Quick Category / Dynamic Chips */}
@@ -1538,50 +1494,8 @@ export default function IqtisodchiSearchPage() {
                 </div>
 
                 <div className="pi-body">
-                  {/* Interactive SVG Chart */}
-                  <div className="pi-plot">
-                    <svg viewBox="0 0 600 140" preserveAspectRatio="none" className="w-full h-full">
-                      <defs>
-                        <linearGradient id="piFillGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#6366F1" stopOpacity="0.32" />
-                          <stop offset="100%" stopColor="#6366F1" stopOpacity="0.0" />
-                        </linearGradient>
-                      </defs>
-
-                      {/* Background Fill Area */}
-                      <path
-                        d="M0,35 Q150,110 300,105 T600,30 L600,140 L0,140 Z"
-                        fill="url(#piFillGrad)"
-                      />
-
-                      {/* Trend Line Curve */}
-                      <path
-                        d="M0,35 Q150,110 300,105 T600,30"
-                        fill="none"
-                        stroke="#6366F1"
-                        strokeWidth="2.5"
-                        strokeLinecap="round"
-                      />
-
-                      {/* Current Price Dot */}
-                      <circle cx="590" cy="30" r="5" fill="#6366F1" stroke="#fff" strokeWidth="2" />
-                    </svg>
-
-                    {/* Y-axis Price Labels */}
-                    <div className="absolute top-1 left-2 text-[10px] font-bold text-[#64748B]">
-                      Maksimal
-                    </div>
-                    <div className="absolute bottom-2 left-2 text-[10px] font-bold text-[#64748B]">
-                      Minimal
-                    </div>
-
-                    {/* X-axis Dates */}
-                    <div className="pi-x">
-                      <span>12 okt</span>
-                      <span>1 noy</span>
-                      <span>Bugun</span>
-                    </div>
-                  </div>
+                  {/* Grafik faqat real kuzatuvlardan (price_history) */}
+                  <PriceHistoryChart title={bestBanner?.title || products[0]?.title || ''} />
 
                   {/* Facts Grid */}
                   <div className="pi-facts">
@@ -1764,8 +1678,8 @@ export default function IqtisodchiSearchPage() {
                         </h3>
 
                         <div className="rmeta">
-                          <span>🚚 Yetkazib berish mavjud</span>
-                          <span>🛡️ 12 oy kafolat</span>
+                          {prod.deliveryInfo && <span>🚚 {prod.deliveryInfo}</span>}
+                          {prod.warranty && <span>🛡️ {prod.warranty}</span>}
                         </div>
 
                         <div className="rnasiya">
@@ -1937,7 +1851,7 @@ export default function IqtisodchiSearchPage() {
                 <span>Bosh Iqtisodchi Ekspertizasi (450 so‘m/kVt bazaviy tarif):</span>
               </div>
               <p className="text-[#334155] leading-relaxed font-medium">
-                {aiAdvice || (activeQuery ? `${activeQuery} uchun rasmiy do‘konlar (Texnomart, Olcha, Idea, BeeMarket) narxlari solishtirildi. Eng arzon variantda rasmiy servis kafolati mavjud.` : `Assalomu alaykum! Men sizning intellektual xarid maslahatchisingizman. Narxlar tahlili, rasmiy do‘konlar yoki texnik parametrlar bo‘yicha savollaringizga erkin javob berishga tayyorman.`)}
+                {aiAdvice || (activeQuery ? `${activeQuery} uchun rasmiy do‘konlar (Texnomart, Olcha, Idea, BeeMarket) narxlari solishtirildi.` : `Assalomu alaykum! Men sizning intellektual xarid maslahatchisingizman. Narxlar tahlili, rasmiy do‘konlar yoki texnik parametrlar bo‘yicha savollaringizga erkin javob berishga tayyorman.`)}
               </p>
             </div>
 
@@ -2254,7 +2168,7 @@ export default function IqtisodchiSearchPage() {
               </div>
               <div className="p-2.5 rounded-xl bg-[#F7F8FC] border border-[#E7E9F2]">
                 <span className="text-[#64748B] block text-[10px] font-bold">Kafolat muddati</span>
-                <span className="font-extrabold text-[#0F172A] mt-0.5 block">{selectedProduct.warranty || '12 oy rasmiy'}</span>
+                <span className="font-extrabold text-[#0F172A] mt-0.5 block">{selectedProduct.warranty || 'Do‘kondan aniqlang'}</span>
               </div>
             </div>
 
@@ -2423,7 +2337,7 @@ export default function IqtisodchiSearchPage() {
                         {alt.storeBadge || 'Arzonroq muqobil'}
                       </span>
                       <h4 className="font-bold text-xs text-[#0F172A] mt-1">{alt.title}</h4>
-                      <p className="text-[11px] text-[#64748B]">{alt.source} · {alt.warranty || '12 oy kafolat'}</p>
+                      <p className="text-[11px] text-[#64748B]">{alt.source}{alt.warranty ? ` · ${alt.warranty}` : ''}</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-3 self-end sm:self-center">

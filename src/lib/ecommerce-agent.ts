@@ -1,5 +1,9 @@
+import { analyzeIntent, assessResults, enrichImages, writeAnalysis, factualSummary, alternativeIntent, AssessedItem } from './search-quality';
+import { recordPrices } from './storage';
+import { llmCompleteJson } from './llm';
 import { 
   searchLocalProducts, 
+  searchWebStores,
   detectCategoryKey,
   calculateEnergyMetrics,
   CATEGORY_RULES,
@@ -128,6 +132,7 @@ export interface AgentPipelineResponse {
   extracted_filters: ExtractedFilters;
   expanded_serpapi_query: string | null;
   dynamic_facets: DynamicFilterFacet[];
+  search_quality?: any;
 }
 
 /**
@@ -1356,49 +1361,35 @@ async function understandSearchQueryWithAI(rawQuery: string): Promise<{
     return { queries: [rawQuery], mustExclude: [] };
   }
 
-  // 2. Noma'lum yoki murakkab iboralar uchun tezkor GPT-4o-mini tushunishi (~450ms)
-  const key = getOpenAIApiKey();
-  if (!key) return { queries: [rawQuery], mustExclude: [] };
-
-  try {
-    const controller = new AbortController();
-    const tid = setTimeout(() => controller.abort(), 2200);
-    const res = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      signal: controller.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${key}`,
+  // 2. Noma'lum yoki murakkab iboralar: LLM zanjiri (OpenAI -> Claude -> Gemini). Hammasi yiqilsa — asl so'rov.
+  const understood = await llmCompleteJson<{ queries?: unknown; must_exclude?: unknown }>({
+    temperature: 0,
+    maxTokens: 120,
+    timeoutMs: 2500,
+    messages: [
+      {
+        role: 'system',
+        content:
+          'You understand Uzbek/Russian e-commerce search intent. Convert a user phrase into 2 concrete product search keywords used in Uzbekistan online stores (e.g. "bosh kiyimi" -> ["kepka","shapka"], "uy tozalash texnikasi" -> ["changyutgich","robot changyutgich"]) and list unrelated trap words to exclude. Return JSON: {"queries":["q1","q2"],"must_exclude":["bad1"]}',
       },
-      body: JSON.stringify({
-        model: 'gpt-4o-mini',
-        temperature: 0,
-        max_tokens: 120,
-        response_format: { type: 'json_object' },
-        messages: [
-          {
-            role: 'system',
-            content:
-              'You understand Uzbek/Russian e-commerce search intent. Convert a user phrase into 2 concrete product search keywords used in Uzbekistan online stores (e.g. "bosh kiyimi" -> ["kepka","shapka"], "uy tozalash texnikasi" -> ["changyutgich","robot changyutgich"]) and list unrelated trap words to exclude. Return JSON: {"queries":["q1","q2"],"must_exclude":["bad1"]}',
-          },
-          { role: 'user', content: rawQuery },
-        ],
-      }),
-    });
-    clearTimeout(tid);
-    if (res.ok) {
-      const d = await res.json();
-      const parsed = JSON.parse(d.choices?.[0]?.message?.content || '{}');
-      const queries = Array.isArray(parsed.queries) && parsed.queries.length > 0
-        ? parsed.queries.slice(0, 2).map((s: any) => String(s).trim()).filter(Boolean)
-        : [rawQuery];
-      const mustExclude = Array.isArray(parsed.must_exclude)
-        ? parsed.must_exclude.map((s: any) => String(s).toLowerCase().trim()).filter(Boolean)
-        : [];
+      { role: 'user', content: rawQuery },
+    ],
+  });
+
+  if (understood) {
+    const parsed = understood.data;
+    const queries = Array.isArray(parsed.queries)
+      ? parsed.queries.slice(0, 2).map((s: any) => String(s).trim()).filter(Boolean)
+      : [];
+    const mustExclude = Array.isArray(parsed.must_exclude)
+      ? parsed.must_exclude.map((s: any) => String(s).toLowerCase().trim()).filter(Boolean)
+      : [];
+    if (queries.length > 0) {
       return { queries, mustExclude };
     }
-  } catch {}
+  }
 
+  // 3. Deterministik fallback
   return { queries: [rawQuery], mustExclude: [] };
 }
 
@@ -1419,78 +1410,80 @@ export async function runEcommerceAgentPipeline(
   // ⚡ AI MAZMUNIY QIDIRUV (currentTurn >= 2): Avval AI so'rov ma'nosini tushunadi, keyin parallel qidiradi
   if (currentTurn >= 2) {
     const searchQuery = stripRegionFromQuery(userMessage);
-    const categoryKey = detectCategoryKey(searchQuery);
+    const t0 = Date.now();
+
+    // 1) AI so'rovni tuzilgan niyatga aylantiradi (OpenAI asosiy); yiqilsa qoidaga asoslangan niyat
+    const intent = await analyzeIntent(searchQuery);
+    const categoryKey = detectCategoryKey(`${intent.product} ${searchQuery}`, intent.categoryKey);
     const isElectronic = ['konditsioner', 'televizor', 'muzlatgich', 'kir_yuvish', 'elektr_choynak', 'telefon', 'noutbuk'].includes(categoryKey);
 
-    const { queries: semanticQueries, mustExclude } = await understandSearchQueryWithAI(searchQuery);
-    const batchResults = await Promise.all(
-      semanticQueries.map(q => searchLocalProducts(q, categoryKey, targetRegion, mustExclude))
-    );
+    // 2) Niyatdagi qidiruv iboralari bo'yicha parallel qidiruv
+    const tIntent = Date.now() - t0;
+    const queries = Array.from(new Set(intent.queries)).slice(0, 3);
+    // Do'kon API'lari (Olcha, Asaxiy, MaxProfit, hamkorlar) — barcha iboralar bo'yicha, tez va bepul.
+    // Ochiq web (SerpAPI, oyiga cheklangan) — faqat asosiy ibora bo'yicha: API'siz toifalarda (kiyim, aksessuar) darhol,
+    // maishiy texnikada esa faqat do'kon natijalari kam bo'lsa.
+    const webFirst = intent.wantsAccessory || ['kiyim', 'poyabzal', 'aksessuar', 'boshqa'].includes(intent.categoryKey || 'boshqa');
+    const excl = intent.wantsAccessory ? [] : intent.excludeTerms;
+    const [batchResults, webFirstItems] = await Promise.all([
+      Promise.all(queries.map(q => searchLocalProducts(q, categoryKey, targetRegion, excl, { webFallback: false }))),
+      webFirst ? searchWebStores(queries[0], categoryKey, targetRegion) : Promise.resolve([] as SerpProductItem[]),
+    ]);
+    let raw: SerpProductItem[] = [...batchResults.flat(), ...webFirstItems];
 
-    // Natijalarni do'konlar bo'yicha aralashtirib birlashtirish
-    let cleanProducts: SerpProductItem[] = [];
-    const seen = new Set<string>();
-    const maxLen = Math.max(0, ...batchResults.map(b => b.length));
-    for (let i = 0; i < maxLen && cleanProducts.length < 24; i++) {
-      for (const b of batchResults) {
-        if (i < b.length) {
-          const item = b[i];
-          const k = `${item.title.toLowerCase()}__${item.source.toLowerCase()}`;
-          if (!seen.has(k)) {
-            seen.add(k);
-            cleanProducts.push(item);
-          }
-        }
+    // 3) Har natijani baholash: moslik, narx, sahifa turi, aksessuar → ishonchsizlari tashlanadi
+    let assessed = assessResults(raw, intent, searchQuery);
+    let webUsed = webFirst;
+    if (!webFirst && assessed.items.length < 6) {
+      raw = raw.concat(await searchWebStores(queries[0], categoryKey, targetRegion));
+      assessed = assessResults(raw, intent, searchQuery);
+      webUsed = true;
+    }
+    // Aniq model hech qayerda topilmasa — o'sha brendning o'xshash modellari (ochiq belgilanadi)
+    let alternatives = false;
+    const alt = assessed.items.length < 2 ? alternativeIntent(intent) : null;
+    if (alt) {
+      const altRaw = (await Promise.all([
+        searchLocalProducts(alt.queries[0], categoryKey, targetRegion, excl, { webFallback: false }),
+        webFirst ? searchWebStores(alt.queries[0], categoryKey, targetRegion) : Promise.resolve([] as SerpProductItem[]),
+      ])).flat();
+      const altAssessed = assessResults(altRaw, alt, searchQuery);
+      if (altAssessed.items.length > assessed.items.length) {
+        assessed = { items: altAssessed.items.map(i => ({ ...i, confidence: Math.min(i.confidence, 0.6), badges: ['O‘xshash model', ...(i.badges || [])] })), stats: { ...altAssessed.stats, relaxed: true } };
+        alternatives = true;
       }
     }
-    if (batchResults[0] && (batchResults[0] as any).priceInsight) {
-      (cleanProducts as any).priceInsight = (batchResults[0] as any).priceInsight;
-    }
-    if (batchResults[0] && (batchResults[0] as any).bestBanner) {
-      (cleanProducts as any).bestBanner = (batchResults[0] as any).bestBanner;
+    const tSearch = Date.now() - t0 - tIntent;
+    let cleanProducts: SerpProductItem[] = assessed.items.slice(0, 24);
+
+    // 4) Rasm + AI xulosa parallel
+    const [imagesFound, analysis] = await Promise.all([
+      enrichImages(cleanProducts as AssessedItem[]),
+      writeAnalysis(searchQuery, intent, cleanProducts as AssessedItem[], { alternatives }),
+    ]);
+    console.log('[agent]', JSON.stringify({
+      q: searchQuery, intent: intent.source, cat: intent.categoryKey, queries, web: webUsed, alternatives, raw: raw.length, kept: assessed.stats.kept,
+      dropped: assessed.stats.dropped, relaxed: assessed.stats.relaxed, imagesFound, ai: analysis.provider,
+      ms: { intent: tIntent, search: tSearch, post: Date.now() - t0 - tIntent - tSearch, total: Date.now() - t0 },
+    }));
+
+    // Narx tarixiga faqat tekshiruvdan o'tgan narxlar yoziladi
+    if (process.env.DATABASE_URL && cleanProducts.length) {
+      recordPrices(cleanProducts.map(i => ({ title: i.title, source: i.source, price: i.priceNumber as number, url: i.directUrl || i.link, region: targetRegion })))
+        .catch(e => console.warn('[price_history]', e?.message));
     }
 
-    // Agar o'zbekcha so'z bilan topilmasa, ruscha/soddalashtirilgan sinonim bilan tezkor 1 ta urinish
-    if (cleanProducts.length === 0) {
-      const uzToAltSynonyms: Record<string, string> = {
-        "qo'l soati": 'soat',
-        "qo‘l soati": 'soat',
-        soati: 'soat',
-        paypoq: 'носки',
-        "qo'lqop": 'перчатки',
-        "qo‘lqop": 'перчатки',
-        kurtka: 'куртка',
-        krossovka: 'кроссовки',
-        "ko'ylak": 'рубашка',
-        shim: 'брюки',
-        sumka: 'сумка',
-        soat: 'часы',
-        quloqchin: 'наушники',
-        changyutgich: 'пылесос',
-        muzlatgich: 'холодильник',
-        televizor: 'телевизор',
-        konditsioner: 'кондиционер',
-      };
-      const lowerQ = searchQuery.toLowerCase().replace(/['‘’ʻ`]/g, "'");
-      for (const [uz, alt] of Object.entries(uzToAltSynonyms)) {
-        if (lowerQ.includes(uz)) {
-          const altQuery = lowerQ.replace(uz, alt);
-          cleanProducts = await searchLocalProducts(altQuery, categoryKey, targetRegion);
-          if (cleanProducts.length > 0) break;
-        }
-      }
-    }
-
-    const priceInsight = (cleanProducts as any)?.priceInsight || null;
-    const bestBanner = (cleanProducts as any)?.bestBanner || null;
-    const totalResultsCount = (cleanProducts as any)?.totalResultsCount || cleanProducts.length;
+    const mpInsight = batchResults.map(b => (b as any).priceInsight).find(Boolean) || null;
+    const priceInsight = mpInsight && cleanProducts.length ? mpInsight : null;
+    const top = cleanProducts[0];
+    const bestBanner = top ? { title: top.title, image: top.thumbnail, store: top.source, price: top.price, link: top.directUrl || top.link } : null;
+    const totalResultsCount = cleanProducts.length;
 
     if (cleanProducts.length > 0) {
       const energy = calculateEnergyMetrics(categoryKey);
-      const cheapest = cleanProducts[0];
       const rule = CATEGORY_RULES[categoryKey] || CATEGORY_RULES['boshqa'];
       const regNote = rule.regional_insight[targetRegion] || rule.regional_insight['default'];
-      const headline = `${searchQuery} bo‘yicha ${cleanProducts.length} ta rasmiy taklif topildi. Eng arzon narx ${cheapest.source} do‘konida — ${cheapest.price}.`;
+      const headline = analysis.text;
 
       const economistInsight: EconomistInsight = {
         headline,
@@ -1511,7 +1504,7 @@ export async function runEcommerceAgentPipeline(
         turn_count: currentTurn,
         category: rule.name || 'Mahsulotlar',
         category_key: categoryKey,
-        dynamic_chips: [],
+        dynamic_chips: intent.refinements,
         extracted_data: {
           category: categoryKey,
           product_name: searchQuery,
@@ -1544,11 +1537,12 @@ export async function runEcommerceAgentPipeline(
         extracted_filters: { budget_max: null, region: targetRegion, specific_feature: null },
         expanded_serpapi_query: searchQuery,
         dynamic_facets: generateAdaptiveFacets(cleanProducts),
+        search_quality: { intent, alternatives, stats: assessed.stats, images_found: imagesFound, analysis_provider: analysis.provider },
       };
     }
 
     // Agar fast-track ham topa olmasa, chiroyli xabar
-    const notFoundMsg = `${targetRegion} bo‘yicha rasmiy do‘konlarda "${searchQuery}" hozircha topilmadi. Kalit so‘zni soddalashtirib yoki boshqa nom bilan izlab ko‘ring.`;
+    const notFoundMsg = factualSummary(searchQuery, []);
     return {
       type: 'CHAT',
       ui_mode: 'CONVERSATION_ONLY',
@@ -1559,7 +1553,7 @@ export async function runEcommerceAgentPipeline(
       turn_count: currentTurn,
       category: categoryKey,
       category_key: categoryKey,
-      dynamic_chips: ['🔍 Boshqa nom bilan izlash', '🏷️ Ommabop tovarlar'],
+      dynamic_chips: intent.refinements.length ? intent.refinements : ['🔍 Boshqa nom bilan izlash'],
       extracted_data: { category: categoryKey, product_name: searchQuery, location: targetRegion, is_electronic: isElectronic, attributes: {} },
       is_electronic: isElectronic,
       normalized_params: { region: targetRegion },

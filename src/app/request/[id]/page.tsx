@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { PurchaseRequest, Offer } from '@/types';
 import { getCategoryById } from '@/lib/categories';
+import { telegramHeaders } from '@/lib/seller-client';
 
 export default function RequestDetailPage({ params }: { params: { id: string } }) {
   const requestId = params.id;
@@ -24,15 +25,17 @@ export default function RequestDetailPage({ params }: { params: { id: string } }
   const [error, setError] = useState<string | null>(null);
   const [isClosing, setIsClosing] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [viewer, setViewer] = useState<string>('public');
 
   const fetchData = async () => {
     try {
       setLoading(true);
-      const res = await fetch(`/api/requests/${requestId}`);
+      const res = await fetch(`/api/requests/${requestId}`, { headers: telegramHeaders() });
       const data = await res.json();
       if (data.success && data.data) {
         setRequestItem(data.data.request);
         setOffers(data.data.offers);
+        setViewer(data.data.viewer || 'public');
       } else {
         setError(data.error || 'Talab topilmadi');
       }
@@ -55,12 +58,14 @@ export default function RequestDetailPage({ params }: { params: { id: string } }
       setIsClosing(true);
       const res = await fetch(`/api/requests/${requestId}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...telegramHeaders() },
         body: JSON.stringify({ status: 'closed' }),
       });
       const data = await res.json();
       if (data.success) {
         setRequestItem(prev => prev ? { ...prev, status: 'closed' } : null);
+      } else {
+        alert(data.error || 'Ruxsat yo‘q');
       }
     } catch (err) {
       alert('Xatolik yuz berdi');
@@ -195,7 +200,7 @@ export default function RequestDetailPage({ params }: { params: { id: string } }
           </div>
         </div>
 
-        {requestItem.status === 'active' && (
+        {requestItem.status === 'active' && (viewer === 'owner' || viewer === 'admin') && (
           <div className="pt-2 border-t border-stone-100 flex items-center justify-between">
             <span className="text-xs text-stone-500">
               Xarid amalga oshdimi?
@@ -320,6 +325,7 @@ export default function RequestDetailPage({ params }: { params: { id: string } }
                   </div>
 
                   {/* QO'NG'IROQ QILISH */}
+                  {offer.sellerPhone ? (
                   <div className="p-4 bg-stone-50 border-t border-stone-100">
                     <a
                       href={`tel:${offer.sellerPhone}`}
@@ -329,6 +335,11 @@ export default function RequestDetailPage({ params }: { params: { id: string } }
                       <span>Sotuvchiga qo‘ng‘iroq qilish ({offer.sellerPhone})</span>
                     </a>
                   </div>
+                  ) : (
+                    <div className="p-4 bg-stone-50 border-t border-stone-100 text-xs text-stone-500 text-center">
+                      Sotuvchi kontakti faqat talab egasiga ko‘rinadi — sahifani @arzonoling_bot orqali oching.
+                    </div>
+                  )}
                 </div>
               );
             })}

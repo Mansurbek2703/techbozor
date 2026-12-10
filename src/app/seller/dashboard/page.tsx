@@ -25,8 +25,9 @@ import {
 } from 'lucide-react';
 import { Seller, PurchaseRequest, Offer, ProductItem, Region, UZBEKISTAN_REGIONS } from '@/types';
 import { getCategoryById } from '@/lib/categories';
+import { loadSellerSession, telegramSellerLogin, sellerFetch, clearSellerSession, useCategoryOptions } from '@/lib/seller-client';
 
-const AVAILABLE_CATEGORIES = [
+const FALLBACK_CATEGORIES = [
   { id: 'tv', name: 'Televizor va audio texnika' },
   { id: 'fridge', name: 'Sovutkich va muzlatkich' },
   { id: 'washing', name: 'Kir yuvish va tozalash' },
@@ -46,6 +47,7 @@ const AVAILABLE_CATEGORIES = [
 
 export default function SellerDashboardPage() {
   const router = useRouter();
+  const categoryOptions = useCategoryOptions(FALLBACK_CATEGORIES);
   const [currentSeller, setCurrentSeller] = useState<Seller | null>(null);
   const [matchingRequests, setMatchingRequests] = useState<PurchaseRequest[]>([]);
   const [sellerProducts, setSellerProducts] = useState<ProductItem[]>([]);
@@ -85,38 +87,15 @@ export default function SellerDashboardPage() {
   useEffect(() => {
     const initSeller = async () => {
       if (typeof window === 'undefined') return;
-      const stored = localStorage.getItem('techbozor_seller');
-      if (stored) {
-        try {
-          const parsed = JSON.parse(stored);
-          setCurrentSeller(parsed);
-          if (parsed.regions && parsed.regions[0]) setNewProdRegion(parsed.regions[0]);
-          return;
-        } catch {}
-      }
-
-      // Telegram Mini App orqali avtomatik kirish (login/parolsiz!)
       const tg = (window as any).Telegram?.WebApp;
       tg?.ready?.();
       tg?.expand?.();
-      const urlTgId = new URLSearchParams(window.location.search).get('tgId') || '';
-      const tgId = tg?.initDataUnsafe?.user?.id ? String(tg.initDataUnsafe.user.id) : urlTgId;
-
-      if (tgId) {
-        try {
-          const res = await fetch('/api/seller/auth', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'telegram_login', telegramId: tgId }),
-          });
-          const data = await res.json();
-          if (data.success && data.data) {
-            localStorage.setItem('techbozor_seller', JSON.stringify(data.data));
-            setCurrentSeller(data.data);
-            if (data.data.regions && data.data.regions[0]) setNewProdRegion(data.data.regions[0]);
-            return;
-          }
-        } catch {}
+      // Avval saqlangan imzolangan sessiya, bo'lmasa Telegram initData orqali kirish (raw tgId qabul qilinmaydi)
+      const session = loadSellerSession() || (await telegramSellerLogin());
+      if (session) {
+        setCurrentSeller(session.seller);
+        if (session.seller.regions && session.seller.regions[0]) setNewProdRegion(session.seller.regions[0] as Region);
+        return;
       }
 
       router.push('/seller/login');
@@ -127,19 +106,18 @@ export default function SellerDashboardPage() {
   const loadData = async (seller: Seller) => {
     try {
       setLoading(true);
-      const reqRes = await fetch('/api/requests');
+      // Server sotuvchi hududi/toifasiga mos talablarni qaytaradi; admin biriktirganlari birinchi (xaridor kontakti bilan)
+      const reqRes = await sellerFetch('/api/seller/requests');
+      if (reqRes.status === 401) {
+        router.push('/seller/login');
+        return;
+      }
       const reqData = await reqRes.json();
-
       if (reqData.success && reqData.data) {
-        const matched = (reqData.data as PurchaseRequest[]).filter(r => {
-          const regionMatch = seller.regions.includes(r.region);
-          const categoryMatch = seller.categories.length === 0 || seller.categories.includes(r.category);
-          return regionMatch && categoryMatch;
-        });
-        setMatchingRequests(matched);
+        setMatchingRequests([...(reqData.data.assigned as PurchaseRequest[]), ...(reqData.data.matching as PurchaseRequest[])]);
       }
 
-      const prodRes = await fetch(`/api/seller/products?sellerId=${seller.id}`);
+      const prodRes = await sellerFetch('/api/seller/products');
       const prodData = await prodRes.json();
       if (prodData.success) {
         setSellerProducts(prodData.data);
@@ -158,9 +136,7 @@ export default function SellerDashboardPage() {
   }, [currentSeller]);
 
   const handleLogout = () => {
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('techbozor_seller');
-    }
+    clearSellerSession();
     router.push('/seller/login');
   };
 
@@ -187,16 +163,14 @@ export default function SellerDashboardPage() {
 
     const categoryDisplayName = newProdCategory === 'other' && newProdCustomCategory.trim() 
       ? newProdCustomCategory.trim() 
-      : (AVAILABLE_CATEGORIES.find(c => c.id === newProdCategory)?.name || newProdCategory);
+      : (categoryOptions.find(c => c.id === newProdCategory)?.name || newProdCategory);
 
     const defaultImg = 'https://images.unsplash.com/photo-1550009158-9ebf69173e03?w=600&auto=format&fit=crop&q=80';
 
     try {
-      const res = await fetch('/api/seller/products', {
+      const res = await sellerFetch('/api/seller/products', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          sellerId: currentSeller.id,
           name: newProdName.trim(),
           category: newProdCategory === 'other' && newProdCustomCategory.trim() ? newProdCustomCategory.trim() : newProdCategory,
           categoryName: categoryDisplayName,
@@ -244,7 +218,7 @@ export default function SellerDashboardPage() {
     if (!currentSeller || !confirm('Ushbu tovarni katalogdan o‘chirmoqchimisiz?')) return;
 
     try {
-      const res = await fetch(`/api/seller/products?productId=${productId}&sellerId=${currentSeller.id}`, {
+      const res = await sellerFetch(`/api/seller/products?productId=${encodeURIComponent(productId)}`, {
         method: 'DELETE',
       });
       const data = await res.json();
@@ -302,16 +276,10 @@ export default function SellerDashboardPage() {
 
     setSubmittingOffer(true);
     try {
-      const res = await fetch('/api/offers', {
+      const res = await sellerFetch('/api/offers', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           requestId: selectedRequest.id,
-          sellerId: currentSeller.id,
-          sellerName: currentSeller.ownerName,
-          sellerShopName: currentSeller.shopName,
-          sellerPhone: currentSeller.phone,
-          sellerRegion: currentSeller.regions[0] || selectedRequest.region,
           productName: offerProductName,
           brand: offerBrand || 'Boshqa',
           model: offerModel,
@@ -324,7 +292,7 @@ export default function SellerDashboardPage() {
 
       const data = await res.json();
       if (data.success) {
-        setOfferSuccessMsg(`Taklifingiz muvaffaqiyatli yuborildi! Xaridorga SMS xabar jo‘natildi.`);
+        setOfferSuccessMsg(`Taklifingiz xaridorga yuborildi!`);
         loadData(currentSeller);
         setTimeout(() => {
           setSelectedRequest(null);
@@ -555,6 +523,9 @@ export default function SellerDashboardPage() {
                     <div className="pt-2 border-t border-stone-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="text-xs text-stone-400">
                         Xaridor: <strong className="text-stone-700">{reqItem.buyerName}</strong>
+                        {reqItem.buyerPhone && (
+                          <a href={`tel:${reqItem.buyerPhone}`} className="ml-2 text-brand-600 font-bold">📞 {reqItem.buyerPhone}</a>
+                        )}
                       </div>
 
                       {!isClosed ? (
@@ -744,7 +715,7 @@ export default function SellerDashboardPage() {
                         onChange={(e) => setNewProdCategory(e.target.value)}
                         className="w-full glass-3d-input rounded-xl px-3 py-2.5 text-xs sm:text-sm font-semibold text-stone-900 focus:outline-none cursor-pointer"
                       >
-                        {AVAILABLE_CATEGORIES.map((cat) => (
+                        {categoryOptions.map((cat) => (
                           <option key={cat.id} value={cat.id}>
                             {cat.name}
                           </option>

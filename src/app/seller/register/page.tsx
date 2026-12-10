@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Store, User, Phone, Lock, MapPin, CheckCircle, AlertCircle, ArrowRight } from 'lucide-react';
 import { UZBEKISTAN_REGIONS, Region, CategoryKey } from '@/types';
-import { CATEGORIES } from '@/lib/categories';
+import { saveSellerSession, getTelegramInitData } from '@/lib/seller-client';
 
 export default function SellerRegisterPage() {
   const router = useRouter();
@@ -67,14 +67,13 @@ export default function SellerRegisterPage() {
           sellerType,
           regions: selectedRegions,
           categories: selectedCategories,
+          initData: getTelegramInitData() || undefined,
         }),
       });
 
       const data = await res.json();
-      if (data.success && data.data) {
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('techbozor_seller', JSON.stringify(data.data));
-        }
+      if (data.success && data.data && data.token) {
+        saveSellerSession({ seller: data.data, token: data.token });
         alert('Muvaffaqiyatli ro‘yxatdan o‘tdingiz!');
         router.push('/seller/dashboard');
       } else {

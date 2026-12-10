@@ -86,6 +86,8 @@ export interface PurchaseRequest {
   currentStore?: string;
   productUrl?: string;
   adminOfferNote?: string;
+  assignedSellerId?: string;
+  assignedSellerName?: string;
   aiExtracted?: {
     category: string;
     budget: number;
@@ -115,7 +117,11 @@ export interface Offer {
 export interface Seller {
   id: string;
   login: string;
+  /** Faqat ro'yxatdan o'tishda kiritiladi; bazada scrypt xesh saqlanadi va hech qachon qaytarilmaydi */
   password?: string;
+  telegramId?: string;
+  telegramUsername?: string;
+  deliveryAgreed?: boolean;
   shopName: string;
   ownerName: string;
   phone: string;
@@ -160,6 +166,21 @@ export interface SMSLog {
   costSoM: number;
   relatedRequestId?: string;
   relatedOfferId?: string;
+}
+
+export interface TgUser {
+  tgId: string;
+  phone: string | null;
+  region: string | null;
+  username: string;
+  firstName: string;
+  updatedAt: string;
+}
+
+export interface PricePoint {
+  source: string;
+  price: number;
+  observedAt: string;
 }
 
 export interface AIRecommendation {

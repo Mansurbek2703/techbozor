@@ -1,18 +1,8 @@
 import { NextResponse } from 'next/server';
+import { llmComplete, getOpenAIKey, getOpenAIModel, LlmMessage } from '@/lib/llm';
+import { withBreaker } from '@/lib/circuit-breaker';
 
 export const dynamic = 'force-dynamic';
-
-function getOpenAIApiKey(): string {
-  return (process.env.OPENAI_API_KEY || '').trim();
-}
-
-function getGeminiApiKeys(): string[] {
-  const keysStr = process.env.GEMINI_API_KEYS || process.env.GEMINI_API_KEY || '';
-  return keysStr
-    .split(',')
-    .map(k => k.trim())
-    .filter(k => k.length > 5);
-}
 
 export async function POST(request: Request) {
   try {
@@ -30,7 +20,7 @@ export async function POST(request: Request) {
     }
 
     const systemPrompt = 
-`Siz "Iqtisodchi" platformasining o'ta aqlli, erkin va jonli internet qidiruviga ega sun'iy intellekt maslahatchisisiz (GPT-4o-mini + Live Web Search).
+`Siz "Iqtisodchi" platformasining o'ta aqlli, erkin va jonli internet qidiruviga ega sun'iy intellekt maslahatchisisiz (jonli web qidiruv bilan).
 
 ASOSIY QOIDALAR VA QOBILIYATLAR:
 1. ERKIN VA BILIMDON AI: Har qanday savolga (salomlashish, "sen kimsan", taqqoslash, maslahat, hisob-kitob) ochiq va samimiy javob bering.
@@ -46,47 +36,50 @@ ASOSIY QOIDALAR VA QOBILIYATLAR:
 ${activeQuery ? `5. JORIY QIDIRUV MAVZUSI: Foydalanuvchi hozirda "${activeQuery}" bo'yicha qidiruvda turibdi.` : ''}
 6. TIL VA USLUB: Javoblarni chiroyli o'zbek tilida (lotin alifbosida), tartibli ro'yxatlar bilan yozing. Hech qachon yolg'on yoki o'ylab topilgan narx/link bermang!`;
 
-    const openAiKey = getOpenAIApiKey();
+    const chatHistory: LlmMessage[] = [];
+    history.slice(-8).forEach((item: any) => {
+      const role = item.role === 'model' || item.role === 'assistant' ? 'assistant' : 'user';
+      if (item.content && typeof item.content === 'string') {
+        chatHistory.push({ role, content: item.content });
+      }
+    });
 
-    // 1-USUL: OpenAI Responses API + Live Web Search (ChatGPT darajasidagi jonli O'zbekiston qidiruvi)
+    // 1-USUL: OpenAI Responses API + jonli web qidiruv (asosiy dvigatel). Circuit breaker bilan.
+    const openAiKey = getOpenAIKey();
     if (openAiKey) {
-      try {
-        const inputMessages: Array<{ role: string; content: string }> = [
-          { role: 'developer', content: systemPrompt }
-        ];
-
-        history.slice(-8).forEach((item: any) => {
-          const role = item.role === 'model' || item.role === 'assistant' ? 'assistant' : 'user';
-          if (item.content && typeof item.content === 'string') {
-            inputMessages.push({ role, content: item.content });
-          }
-        });
-
-        inputMessages.push({ role: 'user', content: userMessage });
-
-        const respRes = await fetch('https://api.openai.com/v1/responses', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${openAiKey}`,
-          },
-          body: JSON.stringify({
-            model: 'gpt-4o-mini',
-            tools: [
-              {
-                type: 'web_search_preview',
-                user_location: {
-                  type: 'approximate',
-                  country: 'UZ',
-                  city: region.replace(/\s*(shahri|viloyati)/gi, '').trim() || 'Tashkent',
+      const webReply = await withBreaker('llm:openai-websearch', async () => {
+        const controller = new AbortController();
+        const tid = setTimeout(() => controller.abort(), 45_000);
+        try {
+          const respRes = await fetch('https://api.openai.com/v1/responses', {
+            method: 'POST',
+            signal: controller.signal,
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${openAiKey}`,
+            },
+            body: JSON.stringify({
+              model: getOpenAIModel(),
+              tools: [
+                {
+                  type: 'web_search_preview',
+                  user_location: {
+                    type: 'approximate',
+                    country: 'UZ',
+                    city: String(region).replace(/\s*(shahri|viloyati)/gi, '').trim() || 'Tashkent',
+                  },
                 },
-              },
-            ],
-            input: inputMessages,
-          }),
-        });
-
-        if (respRes.ok) {
+              ],
+              input: [
+                { role: 'developer', content: systemPrompt },
+                ...chatHistory,
+                { role: 'user', content: userMessage },
+              ],
+            }),
+          });
+          if (!respRes.ok) {
+            throw new Error(`HTTP ${respRes.status}: ${(await respRes.text()).slice(0, 160)}`);
+          }
           const respJson = await respRes.json();
           const outputArr: any[] = Array.isArray(respJson.output) ? respJson.output : [];
           const replyText = outputArr
@@ -96,102 +89,55 @@ ${activeQuery ? `5. JORIY QIDIRUV MAVZUSI: Foydalanuvchi hozirda "${activeQuery}
             .map((c) => c.text)
             .join('\n')
             .trim();
-
-          if (replyText) {
-            return NextResponse.json({
-              success: true,
-              reply: replyText,
-              provider: 'gpt-4o-mini-web-search'
-            });
-          }
-        } else {
-          console.warn('[OpenAI Responses failed, trying chat/completions]:', await respRes.text());
+          return replyText || null;
+        } finally {
+          clearTimeout(tid);
         }
+      });
 
-        // Zaxira: standart chat/completions
-        const messages: Array<{ role: string; content: string }> = [
-          { role: 'system', content: systemPrompt }
-        ];
-        history.slice(-8).forEach((item: any) => {
-          const role = item.role === 'model' || item.role === 'assistant' ? 'assistant' : 'user';
-          if (item.content && typeof item.content === 'string') {
-            messages.push({ role, content: item.content });
-          }
+      if (webReply) {
+        return NextResponse.json({
+          success: true,
+          reply: webReply,
+          provider: `${getOpenAIModel()}-web-search`,
         });
-        messages.push({ role: 'user', content: userMessage });
-
-        const openAiRes = await fetch('https://api.openai.com/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${openAiKey}`,
-          },
-          body: JSON.stringify({
-            model: 'gpt-4o-mini',
-            messages,
-            temperature: 0.7,
-            max_tokens: 900,
-          }),
-        });
-
-        if (openAiRes.ok) {
-          const aiJson = await openAiRes.json();
-          const reply = aiJson.choices?.[0]?.message?.content?.trim();
-          if (reply) {
-            return NextResponse.json({
-              success: true,
-              reply,
-              provider: 'gpt-4o-mini'
-            });
-          }
-        }
-      } catch (err) {
-        console.warn('[OpenAI Chat error]:', err);
       }
     }
 
-    // 2-USUL: Gemini API zaxirasi
-    const geminiKeys = getGeminiApiKeys();
-    for (const gKey of geminiKeys) {
-      try {
-        const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${gKey}`;
-        const geminiRes = await fetch(geminiUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [
-              {
-                role: 'user',
-                parts: [{ text: `${systemPrompt}\n\nFoydalanuvchi xabari: ${userMessage}` }]
-              }
-            ],
-            generationConfig: {
-              temperature: 0.7,
-              maxOutputTokens: 800,
-            }
-          })
-        });
-
-        if (geminiRes.ok) {
-          const gJson = await geminiRes.json();
-          const gReply = gJson.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-          if (gReply) {
-            return NextResponse.json({
-              success: true,
-              reply: gReply,
-              provider: 'gemini-flash'
-            });
-          }
-        }
-      } catch (gErr) {
-        console.warn('[Gemini fallback error]:', gErr);
-      }
+    // 2-USUL: Web qidiruvsiz LLM zanjiri (OpenAI -> Claude -> Gemini).
+    // Bu rejimda modelda jonli internet yo'q — narx/link o'ylab topmasligi uchun qat'iy ko'rsatma beramiz.
+    const offlineNote =
+      '\n\nMUHIM: Hozir sizda jonli internet qidiruvi YO‘Q. Aniq narx, mavjudlik yoki havola (URL) o‘ylab topmang. ' +
+      'Narx so‘ralsa, umumiy maslahat bering va foydalanuvchiga aniq narxlarni ilovadagi qidiruv natijalaridan ko‘rishni ayting.';
+    const chained = await llmComplete({
+      messages: [
+        { role: 'system', content: systemPrompt + offlineNote },
+        ...chatHistory,
+        { role: 'user', content: userMessage },
+      ],
+      temperature: 0.6,
+      maxTokens: 900,
+      timeoutMs: 25_000,
+    });
+    if (chained) {
+      return NextResponse.json({
+        success: true,
+        reply: chained.text,
+        provider: chained.provider,
+      });
     }
 
     // Fallback natural response
+    // 3-USUL: Deterministik fallback — barcha AI provayderlar ishlamayapti. Foydalanuvchiga ochiq aytamiz.
     return NextResponse.json({
       success: true,
-      reply: `Assalomu alaykum! Men **Iqtisodchi AI** — intellektual xarid maslahatchisiman. Sizga O‘zbekiston onlayn do‘konlaridagi (Uzum, Texnomart, Olcha va h.k.) eng arzon narxlar, mahsulotlar taqqoslovi va ${region} bo‘yicha yetkazib berish shartlari bo‘yicha har qanday savolingizga yordam berishdan mamnunman! Sizni qaysi mahsulot yoki narx qiziqtirmoqda?`
+      provider: 'deterministic-fallback',
+      degraded: true,
+      reply:
+        `AI maslahatchi hozir vaqtincha javob bera olmayapti. ` +
+        `Shu orada ilovadagi qidiruv orqali ${region} bo‘yicha do‘konlardagi real narxlarni ko‘rishingiz ` +
+        `yoki mahsulot sahifasidagi **«Yanada arzonroq olish ⚡»** tugmasi orqali talab qoldirishingiz mumkin. ` +
+        `Birozdan so‘ng qayta urinib ko‘ring.`,
     });
 
   } catch (error: any) {

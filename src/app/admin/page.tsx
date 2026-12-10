@@ -275,7 +275,7 @@ export default function AdminPage() {
     try {
       const res = await fetch('/api/categories', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify({
           id: newCatId.toLowerCase().trim(),
           name: newCatName.trim(),
@@ -301,7 +301,7 @@ export default function AdminPage() {
   const handleDeleteCategory = async (id: string) => {
     if (!confirm('Ushbu toifani o‘chirmoqchimisiz?')) return;
     try {
-      const res = await fetch(`/api/categories?id=${id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/categories?id=${encodeURIComponent(id)}`, { method: 'DELETE', headers: getAuthHeaders() });
       const data = await res.json();
       if (data.success) {
         showToast('Toifa o‘chirildi');

@@ -10,7 +10,7 @@ export const APP_BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://savdo.mc
  * 3. Viloyat sotuvchining xizmat hududiga kiradi
  */
 export async function notifySellersAboutNewRequest(request: PurchaseRequest): Promise<{ notifiedCount: number; sellers: string[] }> {
-  const allSellers = getSellers();
+  const allSellers = await getSellers();
 
   const matchingSellers = allSellers.filter((seller) => {
     if (seller.isBlocked) return false;
@@ -31,7 +31,7 @@ export async function notifySellersAboutNewRequest(request: PurchaseRequest): Pr
     const smsText = `Yangi talab: ${budgetFormatted} ${request.description.slice(0, 30)}... Hudud: ${request.region}. Talabni ko‘rish va taklif yuborish: ${link}`;
 
     // Log & Send
-    addSMSLog({
+    await addSMSLog({
       recipientPhone: seller.phone,
       recipientType: 'seller',
       recipientName: seller.shopName || seller.ownerName,
@@ -60,7 +60,7 @@ export async function notifyBuyerAboutNewOffer(offer: Offer, request: PurchaseRe
   
   const smsText = `Sizning talabingizga yangi taklif: ${offer.productName} — ${priceFormatted}. Sotuvchi: ${offer.sellerShopName}. Batafsil ko‘rish: ${link}`;
 
-  addSMSLog({
+  await addSMSLog({
     recipientPhone: request.buyerPhone,
     recipientType: 'buyer',
     recipientName: request.buyerName,

@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Store, Lock, User, ArrowRight, AlertCircle } from 'lucide-react';
+import { loadSellerSession, saveSellerSession, telegramSellerLogin } from '@/lib/seller-client';
 
 export default function SellerLoginPage() {
   const router = useRouter();
@@ -15,22 +16,8 @@ export default function SellerLoginPage() {
   useEffect(() => {
     const tryTelegramAutoLogin = async () => {
       if (typeof window === 'undefined') return;
-      const tg = (window as any).Telegram?.WebApp;
-      tg?.ready?.();
-      const tgId = tg?.initDataUnsafe?.user?.id ? String(tg.initDataUnsafe.user.id) : '';
-      if (!tgId) return;
-      try {
-        const res = await fetch('/api/seller/auth', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'telegram_login', telegramId: tgId }),
-        });
-        const data = await res.json();
-        if (data.success && data.data) {
-          localStorage.setItem('techbozor_seller', JSON.stringify(data.data));
-          router.push('/seller/dashboard');
-        }
-      } catch {}
+      (window as any).Telegram?.WebApp?.ready?.();
+      if (loadSellerSession() || (await telegramSellerLogin())) router.push('/seller/dashboard');
     };
     tryTelegramAutoLogin();
   }, [router]);
@@ -52,10 +39,8 @@ export default function SellerLoginPage() {
       });
 
       const data = await res.json();
-      if (data.success && data.data) {
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('techbozor_seller', JSON.stringify(data.data));
-        }
+      if (data.success && data.data && data.token) {
+        saveSellerSession({ seller: data.data, token: data.token });
         router.push('/seller/dashboard');
       } else {
         setError(data.error || 'Login yoki parol noto‘g‘ri');
@@ -67,10 +52,6 @@ export default function SellerLoginPage() {
     }
   };
 
-  const fillDemoAccount = (demoLogin: string) => {
-    setLogin(demoLogin);
-    setPassword('password123');
-  };
 
   return (
     <div className="min-h-[80vh] flex items-center justify-center px-4 py-12">

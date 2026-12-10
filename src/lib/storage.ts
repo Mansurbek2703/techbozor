@@ -1,316 +1,525 @@
-import fs from 'fs';
-import path from 'path';
-import { 
-  PurchaseRequest, 
-  Offer, 
-  Seller, 
-  ProductItem, 
-  SMSLog, 
-  CategoryKey,
-  Region,
-  CategoryInfo
+/**
+ * Ma'lumotlar qatlami — PostgreSQL (avval JSON fayl edi).
+ * Barcha funksiyalar async. Yozuvlar SQL darajasida atomar: parallel so'rovlarda yozuv yo'qolmaydi.
+ */
+import {
+  PurchaseRequest,
+  Offer,
+  Seller,
+  ProductItem,
+  SMSLog,
+  CategoryInfo,
+  TgUser,
+  PricePoint,
 } from '@/types';
 import { CATEGORIES as INITIAL_CATEGORIES } from './categories';
+import { query, tx } from './db';
+import { newId } from './ids';
+import { hashPassword } from './password';
 
-interface DatabaseSchema {
-  categories: CategoryInfo[];
-  requests: PurchaseRequest[];
-  offers: Offer[];
-  sellers: Seller[];
-  products: ProductItem[];
-  smsLogs: SMSLog[];
-  adminStats: {
-    totalAiQueries: number;
-    totalSmsSpentSoM: number;
+const iso = (v: any): string => (v instanceof Date ? v.toISOString() : v ? new Date(v).toISOString() : '');
+
+// ---------- mapperlar ----------
+function toCategory(r: any): CategoryInfo {
+  return { id: r.id, name: r.name, iconName: r.icon_name, description: r.description, filters: r.filters || [] };
+}
+
+function toRequest(r: any): PurchaseRequest {
+  const out: any = {
+    ...(r.extra || {}),
+    id: r.id,
+    buyerName: r.buyer_name,
+    buyerPhone: r.buyer_phone,
+    category: r.category,
+    description: r.description,
+    budget: Number(r.budget),
+    region: r.region,
+    district: r.district,
+    specifications: r.specifications || {},
+    durationDays: r.duration_days,
+    createdAt: iso(r.created_at),
+    expiresAt: iso(r.expires_at),
+    status: r.status,
+    smsConsent: r.sms_consent,
   };
-}
-
-const DB_DIR = path.join(process.cwd(), 'data');
-const DB_FILE = path.join(DB_DIR, 'techbozor_db.json');
-
-const INITIAL_SELLERS: Seller[] = [];
-
-const INITIAL_PRODUCTS: ProductItem[] = [];
-
-const INITIAL_REQUESTS: PurchaseRequest[] = [];
-
-const INITIAL_OFFERS: Offer[] = [];
-
-function getDatabase(): DatabaseSchema {
-  try {
-    if (!fs.existsSync(DB_DIR)) {
-      fs.mkdirSync(DB_DIR, { recursive: true });
-    }
-    if (!fs.existsSync(DB_FILE)) {
-      const initialDb: DatabaseSchema = {
-        categories: INITIAL_CATEGORIES,
-        requests: INITIAL_REQUESTS,
-        offers: INITIAL_OFFERS,
-        sellers: INITIAL_SELLERS,
-        products: INITIAL_PRODUCTS,
-        smsLogs: [],
-        adminStats: { totalAiQueries: 0, totalSmsSpentSoM: 0 },
-      };
-      fs.writeFileSync(DB_FILE, JSON.stringify(initialDb, null, 2), 'utf-8');
-      return initialDb;
-    }
-    const data = fs.readFileSync(DB_FILE, 'utf-8');
-    const parsed = JSON.parse(data);
-    // Agar categories mavjud bo'lmasa, initsializatsiya qilamiz
-    if (!parsed.categories || parsed.categories.length === 0) {
-      parsed.categories = INITIAL_CATEGORIES;
-      saveDatabase(parsed);
-    }
-    return parsed;
-  } catch (err) {
-    console.error('Database read error:', err);
-    return {
-      categories: INITIAL_CATEGORIES,
-      requests: INITIAL_REQUESTS,
-      offers: INITIAL_OFFERS,
-      sellers: INITIAL_SELLERS,
-      products: INITIAL_PRODUCTS,
-      smsLogs: [],
-      adminStats: { totalAiQueries: 48, totalSmsSpentSoM: 130 },
-    };
-  }
-}
-
-function saveDatabase(db: DatabaseSchema) {
-  try {
-    if (!fs.existsSync(DB_DIR)) {
-      fs.mkdirSync(DB_DIR, { recursive: true });
-    }
-    fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), 'utf-8');
-  } catch (err) {
-    console.error('Database save error:', err);
-  }
-}
-
-// CATEGORIES (DINAMIK CRUD)
-export function getStoredCategories(): CategoryInfo[] {
-  const db = getDatabase();
-  return db.categories || INITIAL_CATEGORIES;
-}
-
-export function addCategory(category: CategoryInfo): CategoryInfo {
-  const db = getDatabase();
-  if (!db.categories) db.categories = [...INITIAL_CATEGORIES];
-  const exists = db.categories.find(c => c.id === category.id);
-  if (exists) {
-    Object.assign(exists, category);
-  } else {
-    db.categories.push(category);
-  }
-  saveDatabase(db);
-  return category;
-}
-
-export function deleteCategory(categoryId: string): boolean {
-  const db = getDatabase();
-  if (!db.categories) return false;
-  const initialLen = db.categories.length;
-  db.categories = db.categories.filter(c => c.id !== categoryId);
-  saveDatabase(db);
-  return db.categories.length < initialLen;
-}
-
-// REQUESTS
-export function getRequests(): PurchaseRequest[] {
-  const db = getDatabase();
-  const now = new Date().toISOString();
-  let changed = false;
-  db.requests.forEach(r => {
-    if (r.status === 'active' && r.expiresAt < now) {
-      r.status = 'expired';
-      changed = true;
-    }
-  });
-  if (changed) saveDatabase(db);
-  return db.requests.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-}
-
-export function getRequestById(id: string): PurchaseRequest | null {
-  const requests = getRequests();
-  return requests.find(r => r.id === id) || null;
-}
-
-export function createRequest(reqData: Omit<PurchaseRequest, 'id' | 'createdAt' | 'expiresAt' | 'status'> & { durationDays: number }): PurchaseRequest {
-  const db = getDatabase();
-  const idNum = Math.floor(10000 + Math.random() * 90000);
-  const now = new Date();
-  const expiresAt = new Date(now.getTime() + (reqData.durationDays || 7) * 86400000);
-
-  const newReq: PurchaseRequest = {
-    ...reqData,
-    id: `REQ-${idNum}`,
-    createdAt: now.toISOString(),
-    expiresAt: expiresAt.toISOString(),
-    status: 'active',
+  const opt: Record<string, any> = {
+    telegramUserId: r.telegram_user_id,
+    telegramUsername: r.telegram_username,
+    productTitle: r.product_title,
+    currentPrice: r.current_price,
+    currentStore: r.current_store,
+    productUrl: r.product_url,
+    adminOfferNote: r.admin_offer_note,
+    assignedSellerId: r.assigned_seller_id,
+    assignedSellerName: r.assigned_seller_name,
+    aiExtracted: r.ai_extracted,
   };
-
-  db.requests.unshift(newReq);
-  saveDatabase(db);
-  return newReq;
+  for (const [k, v] of Object.entries(opt)) if (v !== null && v !== undefined) out[k] = v;
+  return out as PurchaseRequest;
 }
 
-export function updateRequestStatus(id: string, status: PurchaseRequest['status']): boolean {
-  const db = getDatabase();
-  const req = db.requests.find(r => r.id === id);
-  if (!req) return false;
-  req.status = status;
-  saveDatabase(db);
-  return true;
-}
-
-export function deleteRequestById(id: string): boolean {
-  const db = getDatabase();
-  const initialLen = (db.requests || []).length;
-  db.requests = (db.requests || []).filter(r => r.id !== id);
-  saveDatabase(db);
-  return db.requests.length < initialLen;
-}
-
-// OFFERS
-export function getOffersByRequestId(requestId: string): Offer[] {
-  const db = getDatabase();
-  return db.offers
-    .filter(o => o.requestId === requestId)
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-}
-
-export function createOffer(data: Omit<Offer, 'id' | 'createdAt' | 'status'>): Offer {
-  const db = getDatabase();
-  const idNum = Math.floor(1000 + Math.random() * 9000);
-  const newOffer: Offer = {
-    ...data,
-    id: `OFF-${idNum}`,
-    status: 'sent',
-    createdAt: new Date().toISOString(),
-  };
-  db.offers.unshift(newOffer);
-  saveDatabase(db);
-  return newOffer;
-}
-
-export function updateOfferStatus(id: string, status: Offer['status']): boolean {
-  const db = getDatabase();
-  const offer = db.offers.find(o => o.id === id);
-  if (!offer) return false;
-  offer.status = status;
-  saveDatabase(db);
-  return true;
-}
-
-// SELLERS
-export function getSellers(): Seller[] {
-  const db = getDatabase();
-  return db.sellers;
-}
-
-export function getSellerById(id: string): Seller | null {
-  const sellers = getSellers();
-  return sellers.find(s => s.id === id) || null;
-}
-
-export function getSellerByLogin(login: string): Seller | null {
-  const sellers = getSellers();
-  return sellers.find(s => s.login.toLowerCase() === login.toLowerCase()) || null;
-}
-
-export function createSeller(data: Omit<Seller, 'id' | 'createdAt' | 'isVerified' | 'isBlocked' | 'rating'>): Seller {
-  const db = getDatabase();
-  const idNum = Math.floor(100 + Math.random() * 900);
-  const newSeller: Seller = {
-    ...data,
-    id: `SEL-${idNum}`,
-    isVerified: true,
-    isBlocked: false,
-    rating: 5.0,
-    createdAt: new Date().toISOString(),
-  };
-  db.sellers.unshift(newSeller);
-  saveDatabase(db);
-  return newSeller;
-}
-
-export function toggleSellerBlock(sellerId: string): boolean {
-  const db = getDatabase();
-  const seller = db.sellers.find(s => s.id === sellerId);
-  if (!seller) return false;
-  seller.isBlocked = !seller.isBlocked;
-  saveDatabase(db);
-  return true;
-}
-
-// PRODUCTS
-export function getProductsBySellerId(sellerId: string): ProductItem[] {
-  const db = getDatabase();
-  return db.products.filter(p => p.sellerId === sellerId);
-}
-
-export function addProduct(product: Omit<ProductItem, 'id' | 'createdAt'>): ProductItem {
-  const db = getDatabase();
-  const idNum = Math.floor(100 + Math.random() * 900);
-  const newProduct: ProductItem = {
-    ...product,
-    id: `PRD-${idNum}`,
-    createdAt: new Date().toISOString(),
-  };
-  db.products.unshift(newProduct);
-  saveDatabase(db);
-  return newProduct;
-}
-
-export function deleteProduct(productId: string, sellerId: string): boolean {
-  const db = getDatabase();
-  const idx = db.products.findIndex(p => p.id === productId && p.sellerId === sellerId);
-  if (idx === -1) return false;
-  db.products.splice(idx, 1);
-  saveDatabase(db);
-  return true;
-}
-
-// SMS LOGS
-export function getSMSLogs(): SMSLog[] {
-  const db = getDatabase();
-  return db.smsLogs.sort((a, b) => new Date(b.sentAt).getTime() - new Date(a.sentAt).getTime());
-}
-
-export function addSMSLog(log: Omit<SMSLog, 'id' | 'sentAt' | 'costSoM'> & { costSoM?: number }): SMSLog {
-  const db = getDatabase();
-  const id = `SMS-${Date.now().toString().slice(-6)}`;
-  const fullLog: SMSLog = {
-    ...log,
-    id,
-    sentAt: new Date().toISOString(),
-    costSoM: log.costSoM ?? 65,
-  };
-  db.smsLogs.unshift(fullLog);
-  db.adminStats.totalSmsSpentSoM += fullLog.costSoM;
-  saveDatabase(db);
-  return fullLog;
-}
-
-// STATS
-export function incrementAiCount() {
-  const db = getDatabase();
-  db.adminStats.totalAiQueries += 1;
-  saveDatabase(db);
-}
-
-export function getAdminStats() {
-  const db = getDatabase();
+function toOffer(r: any): Offer {
   return {
-    totalCategories: (db.categories || []).length,
-    totalRequests: db.requests.length,
-    activeRequests: db.requests.filter(r => r.status === 'active').length,
-    totalOffers: db.offers.length,
-    totalSellers: db.sellers.length,
-    activeSellers: db.sellers.filter(s => !s.isBlocked).length,
-    totalProducts: db.products.length,
-    totalSmsCount: db.smsLogs.length,
-    totalSmsSpentSoM: db.adminStats.totalSmsSpentSoM,
-    totalAiQueries: db.adminStats.totalAiQueries,
+    id: r.id,
+    requestId: r.request_id,
+    sellerId: r.seller_id,
+    sellerName: r.seller_name,
+    sellerShopName: r.seller_shop_name,
+    sellerPhone: r.seller_phone,
+    sellerRegion: r.seller_region,
+    productName: r.product_name,
+    brand: r.brand,
+    model: r.model,
+    price: Number(r.price),
+    condition: r.condition,
+    description: r.description,
+    ...(r.image_url ? { imageUrl: r.image_url } : {}),
+    status: r.status,
+    createdAt: iso(r.created_at),
   };
+}
+
+/** Parol xeshi hech qachon tashqariga chiqmaydi */
+function toSeller(r: any): Seller {
+  return {
+    id: r.id,
+    login: r.login,
+    ...(r.telegram_id ? { telegramId: r.telegram_id } : {}),
+    telegramUsername: r.telegram_username || '',
+    shopName: r.shop_name,
+    ownerName: r.owner_name,
+    phone: r.phone,
+    sellerType: r.seller_type,
+    regions: r.regions || [],
+    categories: r.categories || [],
+    deliveryAgreed: r.delivery_agreed,
+    isVerified: r.is_verified,
+    isBlocked: r.is_blocked,
+    rating: Number(r.rating),
+    createdAt: iso(r.created_at),
+  };
+}
+
+function toProduct(r: any): ProductItem {
+  return {
+    id: r.id,
+    sellerId: r.seller_id,
+    category: r.category,
+    categoryName: r.category_name || undefined,
+    name: r.name,
+    brand: r.brand,
+    model: r.model,
+    price: Number(r.price),
+    condition: r.condition,
+    specifications: r.specifications || {},
+    customAttributes: r.custom_attributes || {},
+    imageUrl: r.image_url,
+    region: r.region,
+    inStock: r.in_stock,
+    warranty: r.warranty,
+    delivery: r.delivery,
+    description: r.description,
+    createdAt: iso(r.created_at),
+  };
+}
+
+function toSms(r: any): SMSLog {
+  return {
+    id: r.id,
+    recipientPhone: r.recipient_phone,
+    recipientType: r.recipient_type,
+    recipientName: r.recipient_name,
+    message: r.message,
+    sentAt: iso(r.sent_at),
+    status: r.status,
+    costSoM: r.cost_som,
+    ...(r.related_request_id ? { relatedRequestId: r.related_request_id } : {}),
+    ...(r.related_offer_id ? { relatedOfferId: r.related_offer_id } : {}),
+  };
+}
+
+function toTgUser(r: any): TgUser {
+  return {
+    tgId: r.tg_id,
+    phone: r.phone,
+    region: r.region,
+    username: r.username,
+    firstName: r.first_name,
+    updatedAt: iso(r.updated_at),
+  };
+}
+
+// ---------- CATEGORIES ----------
+export async function getStoredCategories(): Promise<CategoryInfo[]> {
+  let rows = await query('SELECT * FROM categories ORDER BY sort_order, created_at');
+  if (rows.length === 0) {
+    await tx(async (c) => {
+      let i = 0;
+      for (const cat of INITIAL_CATEGORIES) {
+        await c.query(
+          `INSERT INTO categories (id,name,icon_name,description,filters,sort_order) VALUES ($1,$2,$3,$4,$5,$6)
+           ON CONFLICT (id) DO NOTHING`,
+          [cat.id, cat.name, cat.iconName, cat.description, JSON.stringify(cat.filters || []), i++]
+        );
+      }
+    });
+    rows = await query('SELECT * FROM categories ORDER BY sort_order, created_at');
+  }
+  return rows.map(toCategory);
+}
+
+export async function addCategory(category: CategoryInfo): Promise<CategoryInfo> {
+  const rows = await query(
+    `INSERT INTO categories (id,name,icon_name,description,filters,sort_order)
+     VALUES ($1,$2,$3,$4,$5,(SELECT COALESCE(MAX(sort_order),0)+1 FROM categories))
+     ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, icon_name=EXCLUDED.icon_name,
+       description=EXCLUDED.description, filters=EXCLUDED.filters
+     RETURNING *`,
+    [String(category.id), category.name, category.iconName || 'Package', category.description || '', JSON.stringify(category.filters || [])]
+  );
+  return toCategory(rows[0]);
+}
+
+export async function deleteCategory(categoryId: string): Promise<boolean> {
+  const rows = await query('DELETE FROM categories WHERE id=$1 RETURNING id', [categoryId]);
+  return rows.length > 0;
+}
+
+// ---------- REQUESTS ----------
+async function expireOldRequests(): Promise<void> {
+  await query(`UPDATE requests SET status='expired' WHERE status='active' AND expires_at < now()`);
+}
+
+export async function getRequests(filter: { category?: string; region?: string; status?: string } = {}): Promise<PurchaseRequest[]> {
+  await expireOldRequests();
+  const where: string[] = [];
+  const params: unknown[] = [];
+  for (const [col, val] of [['category', filter.category], ['region', filter.region], ['status', filter.status]] as const) {
+    if (val && val !== 'all') {
+      params.push(val);
+      where.push(`${col} = $${params.length}`);
+    }
+  }
+  const rows = await query(
+    `SELECT * FROM requests ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY created_at DESC`,
+    params
+  );
+  return rows.map(toRequest);
+}
+
+export async function getRequestById(id: string): Promise<PurchaseRequest | null> {
+  await query(`UPDATE requests SET status='expired' WHERE id=$1 AND status='active' AND expires_at < now()`, [id]);
+  const rows = await query('SELECT * FROM requests WHERE id=$1', [id]);
+  return rows[0] ? toRequest(rows[0]) : null;
+}
+
+export async function getRequestsAssignedToSeller(sellerId: string): Promise<PurchaseRequest[]> {
+  await expireOldRequests();
+  const rows = await query('SELECT * FROM requests WHERE assigned_seller_id=$1 ORDER BY created_at DESC', [sellerId]);
+  return rows.map(toRequest);
+}
+
+/** Sotuvchi hududi va toifasiga mos faol talablar */
+export async function getOpenRequestsForSeller(seller: Seller): Promise<PurchaseRequest[]> {
+  await expireOldRequests();
+  const rows = await query(
+    `SELECT * FROM requests
+      WHERE status='active' AND (assigned_seller_id IS NULL OR assigned_seller_id=$1)
+        AND (cardinality($2::text[]) = 0 OR region = ANY($2::text[]))
+      ORDER BY created_at DESC LIMIT 200`,
+    [seller.id, seller.regions || []]
+  );
+  return rows.map(toRequest);
+}
+
+export async function createRequest(
+  reqData: Omit<PurchaseRequest, 'id' | 'createdAt' | 'expiresAt' | 'status'> & { durationDays: number }
+): Promise<PurchaseRequest> {
+  const days = Number(reqData.durationDays) || 7;
+  const rows = await query(
+    `INSERT INTO requests (id,buyer_name,buyer_phone,category,description,budget,region,district,specifications,duration_days,
+       sms_consent,telegram_user_id,telegram_username,product_title,current_price,current_store,product_url,ai_extracted,expires_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18, now() + make_interval(days => $10::int))
+     RETURNING *`,
+    [
+      newId('REQ'), reqData.buyerName || '', reqData.buyerPhone || '', reqData.category || 'other', reqData.description || '',
+      Math.max(0, Math.round(Number(reqData.budget) || 0)), reqData.region || 'Toshkent shahri', reqData.district || '',
+      JSON.stringify(reqData.specifications || {}), days, reqData.smsConsent !== false,
+      reqData.telegramUserId || null, reqData.telegramUsername || null, reqData.productTitle || null,
+      reqData.currentPrice || null, reqData.currentStore || null, reqData.productUrl || null,
+      reqData.aiExtracted ? JSON.stringify(reqData.aiExtracted) : null,
+    ]
+  );
+  return toRequest(rows[0]);
+}
+
+export async function updateRequestStatus(id: string, status: PurchaseRequest['status']): Promise<boolean> {
+  const rows = await query('UPDATE requests SET status=$2 WHERE id=$1 RETURNING id', [id, status]);
+  return rows.length > 0;
+}
+
+export async function deleteRequestById(id: string): Promise<boolean> {
+  const rows = await query('DELETE FROM requests WHERE id=$1 RETURNING id', [id]);
+  return rows.length > 0;
+}
+
+export async function assignRequestToSeller(requestId: string, seller: Seller, note?: string): Promise<PurchaseRequest | null> {
+  const rows = await query(
+    `UPDATE requests SET assigned_seller_id=$2, assigned_seller_name=$3, admin_offer_note=$4, status='fulfilled'
+      WHERE id=$1 RETURNING *`,
+    [requestId, seller.id, seller.shopName, `Sotuvchiga biriktirildi: ${seller.shopName}${note ? ` (${note})` : ''}`]
+  );
+  return rows[0] ? toRequest(rows[0]) : null;
+}
+
+// ---------- OFFERS ----------
+export async function getOffersByRequestId(requestId: string): Promise<Offer[]> {
+  const rows = await query('SELECT * FROM offers WHERE request_id=$1 ORDER BY created_at DESC', [requestId]);
+  return rows.map(toOffer);
+}
+
+export async function getOfferById(id: string): Promise<Offer | null> {
+  const rows = await query('SELECT * FROM offers WHERE id=$1', [id]);
+  return rows[0] ? toOffer(rows[0]) : null;
+}
+
+export async function createOffer(data: Omit<Offer, 'id' | 'createdAt' | 'status'>): Promise<Offer> {
+  const rows = await query(
+    `INSERT INTO offers (id,request_id,seller_id,seller_name,seller_shop_name,seller_phone,seller_region,product_name,brand,model,price,condition,description,image_url)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+    [
+      newId('OFF'), data.requestId, data.sellerId, data.sellerName || '', data.sellerShopName || '', data.sellerPhone || '',
+      data.sellerRegion || '', data.productName, data.brand || '', data.model || '', Math.round(Number(data.price) || 0),
+      data.condition || 'new', data.description || '', data.imageUrl || null,
+    ]
+  );
+  return toOffer(rows[0]);
+}
+
+/** Admin taklifi: taklif yaratish va talabni yopish bitta tranzaksiyada */
+export async function createAdminOffer(
+  requestId: string,
+  data: Omit<Offer, 'id' | 'createdAt' | 'status' | 'requestId'>,
+  adminNote: string
+): Promise<{ offer: Offer; request: PurchaseRequest } | null> {
+  return tx(async (c) => {
+    const req = await c.query(
+      `UPDATE requests SET status='fulfilled', admin_offer_note=$2 WHERE id=$1 RETURNING *`,
+      [requestId, adminNote]
+    );
+    if (!req.rows[0]) return null;
+    const off = await c.query(
+      `INSERT INTO offers (id,request_id,seller_id,seller_name,seller_shop_name,seller_phone,seller_region,product_name,brand,model,price,condition,description,image_url)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+      [
+        newId('OFF'), requestId, data.sellerId, data.sellerName, data.sellerShopName, data.sellerPhone, data.sellerRegion,
+        data.productName, data.brand || '', data.model || '', Math.round(Number(data.price) || 0), data.condition || 'new',
+        data.description || '', data.imageUrl || null,
+      ]
+    );
+    return { offer: toOffer(off.rows[0]), request: toRequest(req.rows[0]) };
+  });
+}
+
+export async function updateOfferStatus(id: string, status: Offer['status']): Promise<boolean> {
+  const rows = await query('UPDATE offers SET status=$2 WHERE id=$1 RETURNING id', [id, status]);
+  return rows.length > 0;
+}
+
+// ---------- SELLERS ----------
+export async function getSellers(): Promise<Seller[]> {
+  const rows = await query('SELECT * FROM sellers ORDER BY created_at DESC');
+  return rows.map(toSeller);
+}
+
+export async function getSellerById(id: string): Promise<Seller | null> {
+  const rows = await query('SELECT * FROM sellers WHERE id=$1', [id]);
+  return rows[0] ? toSeller(rows[0]) : null;
+}
+
+export async function getSellerByLogin(login: string): Promise<Seller | null> {
+  const rows = await query('SELECT * FROM sellers WHERE lower(login)=lower($1)', [login]);
+  return rows[0] ? toSeller(rows[0]) : null;
+}
+
+/** Faqat parolni tekshirish uchun: xesh bilan birga */
+export async function getSellerAuthByLogin(login: string): Promise<{ seller: Seller; passwordHash: string | null } | null> {
+  const rows = await query('SELECT * FROM sellers WHERE lower(login)=lower($1)', [login]);
+  return rows[0] ? { seller: toSeller(rows[0]), passwordHash: rows[0].password_hash } : null;
+}
+
+export async function getSellerByTelegramId(tgId: string | number): Promise<Seller | null> {
+  const rows = await query('SELECT * FROM sellers WHERE telegram_id=$1', [String(tgId)]);
+  return rows[0] ? toSeller(rows[0]) : null;
+}
+
+export class DuplicateError extends Error {}
+
+export async function createSeller(
+  data: Omit<Seller, 'id' | 'createdAt' | 'isVerified' | 'isBlocked' | 'rating'>
+): Promise<Seller> {
+  try {
+    const rows = await query(
+      `INSERT INTO sellers (id,telegram_id,telegram_username,login,password_hash,shop_name,owner_name,phone,seller_type,regions,categories,delivery_agreed)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+      [
+        newId('SEL'), data.telegramId ? String(data.telegramId) : null, data.telegramUsername || '', data.login,
+        data.password ? hashPassword(data.password) : null, data.shopName, data.ownerName || '', data.phone || '',
+        data.sellerType || 'business', data.regions || [], data.categories || [], Boolean(data.deliveryAgreed),
+      ]
+    );
+    return toSeller(rows[0]);
+  } catch (e: any) {
+    if (e?.code === '23505') throw new DuplicateError('Login yoki Telegram akkaunt allaqachon ro‘yxatdan o‘tgan');
+    throw e;
+  }
+}
+
+export async function toggleSellerBlock(sellerId: string): Promise<boolean> {
+  const rows = await query('UPDATE sellers SET is_blocked = NOT is_blocked WHERE id=$1 RETURNING id', [sellerId]);
+  return rows.length > 0;
+}
+
+// ---------- PRODUCTS ----------
+export async function getProductsBySellerId(sellerId: string): Promise<ProductItem[]> {
+  const rows = await query('SELECT * FROM seller_products WHERE seller_id=$1 ORDER BY created_at DESC', [sellerId]);
+  return rows.map(toProduct);
+}
+
+export async function addProduct(product: Omit<ProductItem, 'id' | 'createdAt'>): Promise<ProductItem> {
+  const rows = await query(
+    `INSERT INTO seller_products (id,seller_id,category,category_name,name,brand,model,price,condition,specifications,custom_attributes,image_url,region,in_stock,warranty,delivery,description)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
+    [
+      newId('PRD'), product.sellerId, product.category || 'other', product.categoryName || null, product.name,
+      product.brand || '', product.model || '', Math.round(Number(product.price)), product.condition || 'new',
+      JSON.stringify(product.specifications || {}), JSON.stringify(product.customAttributes || {}), product.imageUrl || '',
+      product.region || 'Toshkent shahri', product.inStock !== false, product.warranty || '', product.delivery || '',
+      product.description || '',
+    ]
+  );
+  return toProduct(rows[0]);
+}
+
+export async function deleteProduct(productId: string, sellerId: string): Promise<boolean> {
+  const rows = await query('DELETE FROM seller_products WHERE id=$1 AND seller_id=$2 RETURNING id', [productId, sellerId]);
+  return rows.length > 0;
+}
+
+/** Qidiruv uchun: bloklanmagan sotuvchilarning mos mahsulotlari (sotuvchi ma'lumoti bilan) */
+export async function searchSellerProducts(tokens: string[], limit = 50): Promise<Array<ProductItem & { seller: Seller }>> {
+  if (tokens.length === 0) return [];
+  const patterns = tokens.map((t) => `%${t.replace(/[%_\\]/g, '\\$&')}%`);
+  const rows = await query(
+    `SELECT p.*, row_to_json(s.*) AS seller_row
+       FROM seller_products p JOIN sellers s ON s.id = p.seller_id
+      WHERE NOT s.is_blocked AND p.in_stock
+        AND (p.name || ' ' || p.brand || ' ' || p.model || ' ' || p.category || ' ' || COALESCE(p.category_name,'') || ' ' ||
+             p.description || ' ' || p.specifications::text || ' ' || p.custom_attributes::text) ILIKE ANY($1::text[])
+      ORDER BY p.price ASC LIMIT $2`,
+    [patterns, limit]
+  );
+  return rows.map((r: any) => ({ ...toProduct(r), seller: toSeller(r.seller_row) }));
+}
+
+// ---------- TELEGRAM USERS ----------
+export async function getTgUser(tgId: string): Promise<TgUser | null> {
+  const rows = await query('SELECT * FROM tg_users WHERE tg_id=$1', [String(tgId)]);
+  return rows[0] ? toTgUser(rows[0]) : null;
+}
+
+export async function upsertTgUser(u: {
+  tgId: string; phone?: string | null; region?: string | null; username?: string; firstName?: string;
+}): Promise<TgUser> {
+  const rows = await query(
+    `INSERT INTO tg_users (tg_id,phone,region,username,first_name) VALUES ($1,$2,$3,COALESCE($4,''),COALESCE($5,''))
+     ON CONFLICT (tg_id) DO UPDATE SET
+       phone = COALESCE(EXCLUDED.phone, tg_users.phone),
+       region = COALESCE(EXCLUDED.region, tg_users.region),
+       username = CASE WHEN $4 IS NULL OR $4 = '' THEN tg_users.username ELSE $4 END,
+       first_name = CASE WHEN $5 IS NULL OR $5 = '' THEN tg_users.first_name ELSE $5 END,
+       updated_at = now()
+     RETURNING *`,
+    [String(u.tgId), u.phone || null, u.region || null, u.username ?? null, u.firstName ?? null]
+  );
+  return toTgUser(rows[0]);
+}
+
+export async function getExtraAdminChatIds(): Promise<string[]> {
+  const rows = await query('SELECT chat_id FROM admin_chat_ids');
+  return rows.map((r: any) => r.chat_id);
+}
+
+// ---------- SMS LOGS ----------
+export async function getSMSLogs(): Promise<SMSLog[]> {
+  const rows = await query('SELECT * FROM sms_logs ORDER BY sent_at DESC LIMIT 500');
+  return rows.map(toSms);
+}
+
+export async function addSMSLog(log: Omit<SMSLog, 'id' | 'sentAt' | 'costSoM'> & { costSoM?: number }): Promise<SMSLog> {
+  const cost = log.costSoM ?? 65;
+  return tx(async (c) => {
+    const r = await c.query(
+      `INSERT INTO sms_logs (id,recipient_phone,recipient_type,recipient_name,message,status,cost_som,related_request_id,related_offer_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [newId('SMS'), log.recipientPhone, log.recipientType, log.recipientName, log.message, log.status, cost,
+       log.relatedRequestId || null, log.relatedOfferId || null]
+    );
+    await c.query(`UPDATE admin_stats SET value = value + $1 WHERE key='totalSmsSpentSoM'`, [cost]);
+    return toSms(r.rows[0]);
+  });
+}
+
+// ---------- STATS ----------
+export async function incrementAiCount(): Promise<void> {
+  await query(`UPDATE admin_stats SET value = value + 1 WHERE key='totalAiQueries'`);
+}
+
+export async function getAdminStats() {
+  const rows = await query(`
+    SELECT
+      (SELECT count(*) FROM categories)::int AS "totalCategories",
+      (SELECT count(*) FROM requests)::int AS "totalRequests",
+      (SELECT count(*) FROM requests WHERE status='active' AND expires_at >= now())::int AS "activeRequests",
+      (SELECT count(*) FROM offers)::int AS "totalOffers",
+      (SELECT count(*) FROM sellers)::int AS "totalSellers",
+      (SELECT count(*) FROM sellers WHERE NOT is_blocked)::int AS "activeSellers",
+      (SELECT count(*) FROM seller_products)::int AS "totalProducts",
+      (SELECT count(*) FROM sms_logs)::int AS "totalSmsCount",
+      (SELECT value FROM admin_stats WHERE key='totalSmsSpentSoM')::bigint AS "totalSmsSpentSoM",
+      (SELECT value FROM admin_stats WHERE key='totalAiQueries')::bigint AS "totalAiQueries"`);
+  const r = rows[0];
+  return { ...r, totalSmsSpentSoM: Number(r.totalSmsSpentSoM || 0), totalAiQueries: Number(r.totalAiQueries || 0) };
+}
+
+// ---------- PRICE HISTORY ----------
+export function productKey(title: string): string {
+  return title.toLowerCase().replace(/[^a-z0-9а-яёўқғҳ]+/gi, ' ').trim().split(/\s+/).slice(0, 8).join(' ');
+}
+
+/** Kuniga har manba uchun bitta nuqta (eng past narx saqlanadi) */
+export async function recordPrices(
+  items: Array<{ title: string; source: string; price: number; url?: string; region?: string }>
+): Promise<number> {
+  const valid = items.filter((i) => i.title && i.source && Number.isFinite(i.price) && i.price >= 1000);
+  if (valid.length === 0) return 0;
+  const keys = valid.map((i) => productKey(i.title));
+  await query(
+    `INSERT INTO price_history (product_key,title,source,price,url,region)
+     SELECT * FROM unnest($1::text[],$2::text[],$3::text[],$4::bigint[],$5::text[],$6::text[])
+     ON CONFLICT (product_key, source, observed_on)
+       DO UPDATE SET price = LEAST(price_history.price, EXCLUDED.price), observed_at = now()`,
+    [keys, valid.map((i) => i.title.slice(0, 300)), valid.map((i) => i.source), valid.map((i) => Math.round(i.price)),
+     valid.map((i) => i.url || null), valid.map((i) => i.region || null)]
+  );
+  return valid.length;
+}
+
+export async function getPriceHistory(title: string, days = 90): Promise<PricePoint[]> {
+  const rows = await query(
+    `SELECT source, price, observed_at FROM price_history
+      WHERE product_key=$1 AND observed_at > now() - make_interval(days => $2::int) ORDER BY observed_at`,
+    [productKey(title), days]
+  );
+  return rows.map((r: any) => ({ source: r.source, price: Number(r.price), observedAt: iso(r.observed_at) }));
 }

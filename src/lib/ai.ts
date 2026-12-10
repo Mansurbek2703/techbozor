@@ -330,7 +330,7 @@ function sanitizeExtractedData(parsed: any, prompt: string): ExtractedRequestDat
  * Asosiy eksport qilinadigan tahlilchi funksiya
  */
 export async function parseUserPrompt(text: string): Promise<ExtractedRequestData> {
-  incrementAiCount();
+  incrementAiCount().catch((e) => console.warn('[stats] incrementAiCount:', e?.message));
 
   // 1. Birinchi navbatda pullik ChatGPT (OpenAI) API dan foydalanish
   const openAiResult = await analyzeWithOpenAI(text);

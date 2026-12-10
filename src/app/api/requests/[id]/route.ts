@@ -1,25 +1,47 @@
 import { NextResponse } from 'next/server';
 import { getRequestById, updateRequestStatus, getOffersByRequestId } from '@/lib/storage';
+import { getTelegramUserFromRequest, isAdmin, verifySellerRequest } from '@/lib/seller-auth';
+import { PurchaseRequest, Offer } from '@/types';
 
-export async function GET(
-  request: Request,
-  { params }: { params: { id: string } }
-) {
+export const dynamic = 'force-dynamic';
+
+type Viewer = 'owner' | 'admin' | 'assigned_seller' | 'public';
+
+async function whoIsViewing(request: Request, req: PurchaseRequest): Promise<Viewer> {
+  if (isAdmin(request)) return 'admin';
+  const tg = getTelegramUserFromRequest(request);
+  if (tg && req.telegramUserId && tg.userId === req.telegramUserId) return 'owner';
+  if (request.headers.get('x-seller-token')) {
+    const s = await verifySellerRequest(request);
+    if (s.ok && req.assignedSellerId === s.seller!.id) return 'assigned_seller';
+  }
+  return 'public';
+}
+
+/** Havolani bilgan har kim talabni ko'ra oladi, lekin telefon/Telegram faqat egasi, admin va biriktirilgan sotuvchiga */
+function redactRequest(r: PurchaseRequest): PurchaseRequest {
+  const { telegramUserId: _t, telegramUsername: _u, ...rest } = r;
+  return { ...rest, buyerPhone: '', buyerName: r.buyerName ? r.buyerName.split(' ')[0] : 'Xaridor' } as PurchaseRequest;
+}
+function redactOffer(o: Offer): Offer {
+  return { ...o, sellerPhone: '' };
+}
+
+export async function GET(request: Request, { params }: { params: { id: string } }) {
   try {
-    const id = params.id;
-    const reqItem = getRequestById(id);
-
+    const reqItem = await getRequestById(params.id);
     if (!reqItem) {
       return NextResponse.json({ success: false, error: 'Talab topilmadi' }, { status: 404 });
     }
-
-    const offers = getOffersByRequestId(id);
-
+    const viewer = await whoIsViewing(request, reqItem);
+    const offers = await getOffersByRequestId(params.id);
+    const full = viewer !== 'public';
     return NextResponse.json({
       success: true,
       data: {
-        request: reqItem,
-        offers: offers,
+        request: full ? reqItem : redactRequest(reqItem),
+        offers: viewer === 'owner' || viewer === 'admin' ? offers : offers.map(redactOffer),
+        viewer,
       },
     });
   } catch (error) {
@@ -28,25 +50,23 @@ export async function GET(
   }
 }
 
-export async function PATCH(
-  request: Request,
-  { params }: { params: { id: string } }
-) {
+/** Holatni faqat talab egasi yoki admin o'zgartiradi */
+export async function PATCH(request: Request, { params }: { params: { id: string } }) {
   try {
-    const id = params.id;
-    const body = await request.json();
-    const { status } = body;
-
+    const { status } = await request.json();
     if (!status || !['active', 'closed', 'expired', 'fulfilled'].includes(status)) {
       return NextResponse.json({ success: false, error: 'Noto‘g‘ri holat (status)' }, { status: 400 });
     }
-
-    const ok = updateRequestStatus(id, status);
-    if (!ok) {
+    const reqItem = await getRequestById(params.id);
+    if (!reqItem) {
       return NextResponse.json({ success: false, error: 'Talab topilmadi' }, { status: 404 });
     }
-
-    const updated = getRequestById(id);
+    const viewer = await whoIsViewing(request, reqItem);
+    if (viewer !== 'owner' && viewer !== 'admin') {
+      return NextResponse.json({ success: false, error: 'Faqat talab egasi yoki admin holatni o‘zgartira oladi' }, { status: 403 });
+    }
+    await updateRequestStatus(params.id, status);
+    const updated = await getRequestById(params.id);
     return NextResponse.json({ success: true, data: updated, message: 'Talab holati yangilandi' });
   } catch (error) {
     console.error('Error updating request:', error);

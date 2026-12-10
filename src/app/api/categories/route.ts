@@ -1,9 +1,12 @@
 import { NextResponse } from 'next/server';
 import { getStoredCategories, addCategory, deleteCategory } from '@/lib/storage';
+import { verifyAdminRequest } from '@/lib/admin-auth';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    const categories = getStoredCategories();
+    const categories = await getStoredCategories();
     return NextResponse.json({ success: true, data: categories });
   } catch (error) {
     console.error('Error fetching categories:', error);
@@ -13,6 +16,10 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    const auth = verifyAdminRequest(request);
+    if (!auth.ok) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: 403 });
+    }
     const body = await request.json();
     const { id, name, iconName, description, filters } = body;
 
@@ -20,7 +27,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: 'Kategoriya ID va Nomi talab qilinadi' }, { status: 400 });
     }
 
-    const newCat = addCategory({
+    const newCat = await addCategory({
       id,
       name,
       iconName: iconName || 'SlidersHorizontal',
@@ -37,6 +44,10 @@ export async function POST(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
+    const auth = verifyAdminRequest(request);
+    if (!auth.ok) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: 403 });
+    }
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
 
@@ -44,7 +55,7 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ success: false, error: 'Kategoriya ID kerak' }, { status: 400 });
     }
 
-    const ok = deleteCategory(id);
+    const ok = await deleteCategory(id);
     return NextResponse.json({ success: ok, message: ok ? 'Kategoriya o‘chirildi' : 'Topilmadi' });
   } catch (error) {
     console.error('Error deleting category:', error);

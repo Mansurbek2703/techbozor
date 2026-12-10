@@ -17,8 +17,9 @@ import {
   Check
 } from 'lucide-react';
 import { Seller, ProductItem, Region, UZBEKISTAN_REGIONS } from '@/types';
+import { loadSellerSession, telegramSellerLogin, sellerFetch, clearSellerSession, useCategoryOptions } from '@/lib/seller-client';
 
-const AVAILABLE_CATEGORIES = [
+const FALLBACK_CATEGORIES = [
   { id: 'tv', name: 'Televizor va audio texnika' },
   { id: 'fridge', name: 'Sovutkich va muzlatkich' },
   { id: 'washing', name: 'Kir yuvish va tozalash' },
@@ -38,6 +39,7 @@ const AVAILABLE_CATEGORIES = [
 
 export default function SellerProductsPage() {
   const router = useRouter();
+  const categoryOptions = useCategoryOptions(FALLBACK_CATEGORIES);
   const [currentSeller, setCurrentSeller] = useState<Seller | null>(null);
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -63,37 +65,15 @@ export default function SellerProductsPage() {
   useEffect(() => {
     const initSeller = async () => {
       if (typeof window === 'undefined') return;
-      const stored = localStorage.getItem('techbozor_seller');
-      if (stored) {
-        try {
-          const parsed = JSON.parse(stored);
-          setCurrentSeller(parsed);
-          if (parsed.regions && parsed.regions[0]) setRegion(parsed.regions[0]);
-          return;
-        } catch {}
-      }
-
       const tg = (window as any).Telegram?.WebApp;
       tg?.ready?.();
       tg?.expand?.();
-      const urlTgId = new URLSearchParams(window.location.search).get('tgId') || '';
-      const tgId = tg?.initDataUnsafe?.user?.id ? String(tg.initDataUnsafe.user.id) : urlTgId;
-
-      if (tgId) {
-        try {
-          const res = await fetch('/api/seller/auth', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'telegram_login', telegramId: tgId }),
-          });
-          const data = await res.json();
-          if (data.success && data.data) {
-            localStorage.setItem('techbozor_seller', JSON.stringify(data.data));
-            setCurrentSeller(data.data);
-            if (data.data.regions && data.data.regions[0]) setRegion(data.data.regions[0]);
-            return;
-          }
-        } catch {}
+      // Avval saqlangan imzolangan sessiya, bo'lmasa Telegram initData orqali kirish (raw tgId qabul qilinmaydi)
+      const session = loadSellerSession() || (await telegramSellerLogin());
+      if (session) {
+        setCurrentSeller(session.seller);
+        if (session.seller.regions && session.seller.regions[0]) setRegion(session.seller.regions[0] as Region);
+        return;
       }
 
       router.push('/seller/login');
@@ -104,7 +84,7 @@ export default function SellerProductsPage() {
   const fetchProducts = async (sellerId: string) => {
     try {
       setLoading(true);
-      const res = await fetch(`/api/seller/products?sellerId=${sellerId}`);
+      const res = await sellerFetch('/api/seller/products');
       const data = await res.json();
       if (data.success) {
         setProducts(data.data);
@@ -159,16 +139,14 @@ export default function SellerProductsPage() {
 
     const categoryDisplayName = category === 'other' && customCategory.trim() 
       ? customCategory.trim() 
-      : (AVAILABLE_CATEGORIES.find(c => c.id === category)?.name || category);
+      : (categoryOptions.find(c => c.id === category)?.name || category);
 
     const defaultImg = 'https://images.unsplash.com/photo-1550009158-9ebf69173e03?w=600&auto=format&fit=crop&q=80';
 
     try {
-      const res = await fetch('/api/seller/products', {
+      const res = await sellerFetch('/api/seller/products', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          sellerId: currentSeller.id,
           name: name.trim(),
           category: category === 'other' && customCategory.trim() ? customCategory.trim() : category,
           categoryName: categoryDisplayName,
@@ -213,7 +191,7 @@ export default function SellerProductsPage() {
   const handleDelete = async (productId: string) => {
     if (!currentSeller || !confirm('Mahsulotni o‘chirmoqchimisiz?')) return;
     try {
-      const res = await fetch(`/api/seller/products?productId=${productId}&sellerId=${currentSeller.id}`, {
+      const res = await sellerFetch(`/api/seller/products?productId=${encodeURIComponent(productId)}`, {
         method: 'DELETE',
       });
       const data = await res.json();
@@ -421,7 +399,7 @@ export default function SellerProductsPage() {
                         onChange={(e) => setCategory(e.target.value)}
                         className="w-full glass-3d-input rounded-xl px-3 py-2.5 text-xs sm:text-sm font-semibold text-stone-900 focus:outline-none cursor-pointer"
                       >
-                        {AVAILABLE_CATEGORIES.map((cat) => (
+                        {categoryOptions.map((cat) => (
                           <option key={cat.id} value={cat.id}>
                             {cat.name}
                           </option>

@@ -1,8 +1,9 @@
 import crypto from 'crypto';
 
-export const ADMIN_TELEGRAM_IDS = ['7937766765', '1202082857'];
+import { getBotToken, isAdminTelegramId } from './config';
 
-const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '9148816120:AAFVvLOTnSHZMUTa9Y_F5aNl7p7DywHzb8k';
+/** initData imzosi shu muddatdan eski bo'lsa rad etiladi (replay himoyasi) */
+const INIT_DATA_MAX_AGE_SEC = 24 * 60 * 60;
 
 export interface AdminAuthResult {
   ok: boolean;
@@ -22,7 +23,7 @@ export function verifySignedAdminToken(token: string): AdminAuthResult {
       return { ok: false, error: 'Admin token formati noto‘g‘ri.' };
     }
     const [adminId, expStr, sig] = parts;
-    if (!ADMIN_TELEGRAM_IDS.includes(String(adminId))) {
+    if (!isAdminTelegramId(adminId)) {
       return { ok: false, error: `Kirish taqiqlangan! Sizning ID (${adminId}) adminlar ro‘yxatida yo‘q.` };
     }
     const exp = Number(expStr);
@@ -30,7 +31,7 @@ export function verifySignedAdminToken(token: string): AdminAuthResult {
       return { ok: false, error: 'Admin sessiyasi muddati tugagan. Botda /start bosing.' };
     }
     const expectedSig = crypto
-      .createHmac('sha256', BOT_TOKEN)
+      .createHmac('sha256', getBotToken())
       .update(`${adminId}.${expStr}`)
       .digest('hex');
 
@@ -51,7 +52,19 @@ export function verifySignedAdminToken(token: string): AdminAuthResult {
   }
 }
 
-export function verifyTelegramWebAppInitData(initData: string): AdminAuthResult {
+export interface TelegramUserAuthResult {
+  ok: boolean;
+  userId?: string;
+  firstName?: string;
+  username?: string;
+  error?: string;
+}
+
+/**
+ * Telegram WebApp initData ni HMAC-SHA256 bilan tekshiradi (admin bo'lishi shart emas).
+ * Sotuvchi va oddiy foydalanuvchi autentifikatsiyasi uchun ham ishlatiladi.
+ */
+export function verifyTelegramUserInitData(initData: string): TelegramUserAuthResult {
   if (!initData || typeof initData !== 'string') {
     return { ok: false, error: 'Telegram autentifikatsiyasi topilmadi. Faqat @arzonoling_bot orqali kiring.' };
   }
@@ -72,13 +85,19 @@ export function verifyTelegramWebAppInitData(initData: string): AdminAuthResult 
     pairs.sort();
     const dataCheckString = pairs.join('\n');
 
-    const secretKey = crypto.createHmac('sha256', 'WebAppData').update(BOT_TOKEN).digest();
+    const secretKey = crypto.createHmac('sha256', 'WebAppData').update(getBotToken()).digest();
     const calculatedHash = crypto.createHmac('sha256', secretKey).update(dataCheckString).digest('hex');
 
     const hashBuf = Buffer.from(hash, 'hex');
     const calcBuf = Buffer.from(calculatedHash, 'hex');
     if (hashBuf.length !== calcBuf.length || !crypto.timingSafeEqual(hashBuf, calcBuf)) {
       return { ok: false, error: 'Telegram imzosi haqiqiy emas!' };
+    }
+
+    const authDate = Number(params.get('auth_date') || 0);
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!authDate || nowSec - authDate > INIT_DATA_MAX_AGE_SEC) {
+      return { ok: false, error: 'Telegram sessiyasi muddati tugagan. Mini App ni qayta oching.' };
     }
 
     const userRaw = params.get('user');
@@ -88,19 +107,35 @@ export function verifyTelegramWebAppInitData(initData: string): AdminAuthResult 
 
     const user = JSON.parse(userRaw);
     const userId = String(user?.id || '');
-    if (!ADMIN_TELEGRAM_IDS.includes(userId)) {
-      return { ok: false, error: `Kirish taqiqlangan! Sizning ID (${userId}) adminlar ro‘yxatida yo‘q.` };
+    if (!/^\d+$/.test(userId)) {
+      return { ok: false, error: 'Telegram foydalanuvchi ID si noto‘g‘ri.' };
     }
 
     return {
       ok: true,
-      adminId: userId,
-      firstName: [user.first_name, user.last_name].filter(Boolean).join(' ') || 'Admin',
+      userId,
+      firstName: [user.first_name, user.last_name].filter(Boolean).join(' '),
       username: user.username || '',
     };
   } catch (err: any) {
     return { ok: false, error: 'Telegram tekshiruvida xatolik: ' + (err?.message || '') };
   }
+}
+
+export function verifyTelegramWebAppInitData(initData: string): AdminAuthResult {
+  const check = verifyTelegramUserInitData(initData);
+  if (!check.ok) {
+    return { ok: false, error: check.error };
+  }
+  if (!isAdminTelegramId(check.userId)) {
+    return { ok: false, error: `Kirish taqiqlangan! Sizning ID (${check.userId}) adminlar ro‘yxatida yo‘q.` };
+  }
+  return {
+    ok: true,
+    adminId: check.userId,
+    firstName: check.firstName || 'Admin',
+    username: check.username || '',
+  };
 }
 
 export function verifyAdminRequest(request: Request): AdminAuthResult {

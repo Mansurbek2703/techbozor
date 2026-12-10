@@ -1,0 +1,236 @@
+/**
+ * Oflayn yadro testlari (tarmoq va baza kerak emas):
+ *   - circuit breaker
+ *   - LLM zanjiri (OpenAI -> Claude -> Gemini -> null), fetch soxtalashtiriladi
+ *   - Telegram initData HMAC tekshiruvi va admin token
+ * Ishga tushirish: npm run test:core
+ */
+const { execFileSync } = require('child_process');
+const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const assert = require('assert');
+
+const root = path.join(__dirname, '..');
+const out = fs.mkdtempSync(path.join(os.tmpdir(), 'iqtisodchi-test-'));
+const tsc = path.join(root, 'node_modules', 'typescript', 'bin', 'tsc');
+execFileSync(process.execPath, [
+  tsc,
+  ...['config', 'circuit-breaker', 'llm', 'admin-auth'].map((f) => path.join(root, 'src', 'lib', `${f}.ts`)),
+  '--outDir', out, '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--esModuleInterop',
+], { stdio: 'inherit' });
+
+const breaker = require(path.join(out, 'circuit-breaker.js'));
+const llm = require(path.join(out, 'llm.js'));
+const auth = require(path.join(out, 'admin-auth.js'));
+
+let passed = 0;
+const tests = [];
+const test = (name, fn) => tests.push([name, fn]);
+
+function mockFetch(handler) {
+  const calls = [];
+  global.fetch = async (url, init) => {
+    calls.push(String(url));
+    const r = await handler(String(url), init);
+    return {
+      ok: r.status >= 200 && r.status < 300,
+      status: r.status,
+      json: async () => r.body,
+      text: async () => JSON.stringify(r.body),
+    };
+  };
+  return calls;
+}
+const openaiOk = (text) => ({ status: 200, body: { choices: [{ message: { content: text } }] } });
+const claudeOk = (text) => ({ status: 200, body: { content: [{ type: 'text', text }] } });
+const geminiOk = (text) => ({ status: 200, body: { candidates: [{ content: { parts: [{ text }] } }] } });
+const fail = { status: 500, body: { error: 'down' } };
+const msgs = [{ role: 'system', content: 's' }, { role: 'user', content: 'u' }];
+
+function setKeys({ openai = 'sk-test', anthropic = 'ak-test', gemini = 'gem-key-1' } = {}) {
+  process.env.OPENAI_API_KEY = openai;
+  process.env.ANTHROPIC_API_KEY = anthropic;
+  process.env.GEMINI_API_KEYS = gemini;
+  process.env.GEMINI_API_KEY = '';
+}
+
+// ---------- circuit breaker ----------
+test('breaker: 3 ta ketma-ket xatodan keyin ochiladi, 60s dan keyin half-open', async () => {
+  breaker.resetBreakers();
+  let n = 0;
+  for (let i = 0; i < 3; i++) await breaker.withBreaker('x', async () => { n++; throw new Error('boom'); });
+  assert.strictEqual(n, 3);
+  assert.strictEqual(breaker.isBreakerOpen('x'), true);
+  const r = await breaker.withBreaker('x', async () => { n++; return 'ok'; });
+  assert.strictEqual(r, null, 'ochiq breaker fn ni chaqirmasligi kerak');
+  assert.strictEqual(n, 3);
+  assert.strictEqual(breaker.isBreakerOpen('x', Date.now() + 61_000), false);
+});
+test('breaker: muvaffaqiyat hisoblagichni nolga tushiradi', async () => {
+  breaker.resetBreakers();
+  await breaker.withBreaker('y', async () => { throw new Error('1'); });
+  await breaker.withBreaker('y', async () => { throw new Error('2'); });
+  assert.strictEqual(await breaker.withBreaker('y', async () => 'ok'), 'ok');
+  await breaker.withBreaker('y', async () => { throw new Error('3'); });
+  assert.strictEqual(breaker.isBreakerOpen('y'), false);
+});
+test('breaker: null natija xato hisoblanadi', async () => {
+  breaker.resetBreakers();
+  for (let i = 0; i < 3; i++) await breaker.withBreaker('z', async () => null);
+  assert.strictEqual(breaker.isBreakerOpen('z'), true);
+});
+
+// ---------- LLM zanjiri ----------
+test('llm: OpenAI ishlasa faqat OpenAI chaqiriladi', async () => {
+  breaker.resetBreakers(); setKeys();
+  const calls = mockFetch(() => openaiOk('salom'));
+  const r = await llm.llmComplete({ messages: msgs });
+  assert.deepStrictEqual(r, { text: 'salom', provider: 'openai' });
+  assert.strictEqual(calls.length, 1);
+  assert.ok(calls[0].includes('api.openai.com'));
+});
+test('llm: OpenAI yiqilsa Claude ga o‘tadi', async () => {
+  breaker.resetBreakers(); setKeys();
+  mockFetch((url) => (url.includes('openai') ? fail : claudeOk('claude javobi')));
+  const r = await llm.llmComplete({ messages: msgs });
+  assert.deepStrictEqual(r, { text: 'claude javobi', provider: 'anthropic' });
+});
+test('llm: OpenAI va Claude yiqilsa Gemini ga o‘tadi', async () => {
+  breaker.resetBreakers(); setKeys();
+  mockFetch((url) => (url.includes('googleapis') ? geminiOk('gemini javobi') : fail));
+  const r = await llm.llmComplete({ messages: msgs });
+  assert.deepStrictEqual(r, { text: 'gemini javobi', provider: 'gemini' });
+});
+test('llm: Claude kaliti yo‘q bo‘lsa o‘tkazib yuboriladi', async () => {
+  breaker.resetBreakers(); setKeys({ anthropic: '' });
+  const calls = mockFetch((url) => (url.includes('googleapis') ? geminiOk('g') : fail));
+  const r = await llm.llmComplete({ messages: msgs });
+  assert.strictEqual(r.provider, 'gemini');
+  assert.ok(!calls.some((c) => c.includes('anthropic')));
+});
+test('llm: hammasi yiqilsa null (chaqiruvchi deterministik fallback qiladi)', async () => {
+  breaker.resetBreakers(); setKeys();
+  mockFetch(() => fail);
+  assert.strictEqual(await llm.llmComplete({ messages: msgs }), null);
+});
+test('llm: OpenAI 3 marta yiqilgach breaker ochiladi va qayta chaqirilmaydi', async () => {
+  breaker.resetBreakers(); setKeys();
+  let calls = mockFetch((url) => (url.includes('openai') ? fail : claudeOk('c')));
+  for (let i = 0; i < 3; i++) await llm.llmComplete({ messages: msgs });
+  calls = mockFetch((url) => (url.includes('openai') ? fail : claudeOk('c')));
+  const r = await llm.llmComplete({ messages: msgs });
+  assert.strictEqual(r.provider, 'anthropic');
+  assert.ok(!calls.some((c) => c.includes('openai')), 'ochiq breaker OpenAI ni chaqirmasligi kerak');
+});
+test('llm: Gemini bir nechta kalit — birinchisi yiqilsa ikkinchisi ishlaydi', async () => {
+  breaker.resetBreakers(); setKeys({ openai: '', anthropic: '', gemini: 'bad-key-1,good-key-2' });
+  mockFetch((url, init) => (init.headers['x-goog-api-key'] === 'good-key-2' ? geminiOk('ok2') : fail));
+  const r = await llm.llmComplete({ messages: msgs });
+  assert.deepStrictEqual(r, { text: 'ok2', provider: 'gemini' });
+});
+test('llm: timeout bo‘lgan provayder keyingisiga o‘tadi', async () => {
+  breaker.resetBreakers(); setKeys();
+  global.fetch = (url, init) => {
+    if (String(url).includes('openai')) {
+      return new Promise((_, rej) => init.signal.addEventListener('abort', () => rej(new Error('aborted'))));
+    }
+    return Promise.resolve({ ok: true, status: 200, json: async () => claudeOk('tez').body, text: async () => '' });
+  };
+  const r = await llm.llmComplete({ messages: msgs, timeoutMs: 50 });
+  assert.strictEqual(r.provider, 'anthropic');
+});
+test('llm: JSON — ```json to‘sig‘i va atrof matnga chidamli', async () => {
+  assert.deepStrictEqual(llm.parseJsonLoose('```json\n{"a":1}\n```'), { a: 1 });
+  assert.deepStrictEqual(llm.parseJsonLoose('Mana: {"q":["x"]} tamom'), { q: ['x'] });
+  assert.strictEqual(llm.parseJsonLoose('json emas'), null);
+  breaker.resetBreakers(); setKeys();
+  mockFetch(() => openaiOk('{"queries":["kepka"],"must_exclude":[]}'));
+  const r = await llm.llmCompleteJson({ messages: msgs });
+  assert.deepStrictEqual(r.data.queries, ['kepka']);
+});
+
+// ---------- Telegram auth ----------
+const TOKEN = '123456789:TEST_TOKEN_for_unit_tests_only';
+function makeInitData(user, { token = TOKEN, authDate = Math.floor(Date.now() / 1000), tamper = false } = {}) {
+  const params = new URLSearchParams();
+  params.set('auth_date', String(authDate));
+  params.set('query_id', 'AAH_test');
+  params.set('user', JSON.stringify(user));
+  const pairs = [];
+  params.forEach((v, k) => pairs.push(`${k}=${v}`));
+  pairs.sort();
+  const secret = crypto.createHmac('sha256', 'WebAppData').update(token).digest();
+  const hash = crypto.createHmac('sha256', secret).update(pairs.join('\n')).digest('hex');
+  if (tamper) params.set('user', JSON.stringify({ ...user, id: 999 }));
+  params.set('hash', hash);
+  return params.toString();
+}
+function setAuthEnv() {
+  process.env.TELEGRAM_BOT_TOKEN = TOKEN;
+  process.env.ADMIN_TELEGRAM_IDS = '111, 222';
+}
+test('auth: to‘g‘ri imzolangan initData qabul qilinadi', () => {
+  setAuthEnv();
+  const r = auth.verifyTelegramUserInitData(makeInitData({ id: 555, first_name: 'Ali', username: 'ali' }));
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.userId, '555');
+});
+test('auth: o‘zgartirilgan user (boshqa ID) rad etiladi', () => {
+  setAuthEnv();
+  assert.strictEqual(auth.verifyTelegramUserInitData(makeInitData({ id: 555 }, { tamper: true })).ok, false);
+});
+test('auth: boshqa bot tokeni bilan imzolangan initData rad etiladi', () => {
+  setAuthEnv();
+  assert.strictEqual(auth.verifyTelegramUserInitData(makeInitData({ id: 555 }, { token: '1:other' })).ok, false);
+});
+test('auth: 24 soatdan eski initData rad etiladi (replay)', () => {
+  setAuthEnv();
+  const old = Math.floor(Date.now() / 1000) - 25 * 3600;
+  assert.strictEqual(auth.verifyTelegramUserInitData(makeInitData({ id: 555 }, { authDate: old })).ok, false);
+});
+test('auth: admin bo‘lmagan foydalanuvchi admin tekshiruvidan o‘tmaydi, admin o‘tadi', () => {
+  setAuthEnv();
+  assert.strictEqual(auth.verifyTelegramWebAppInitData(makeInitData({ id: 555 })).ok, false);
+  const ok = auth.verifyTelegramWebAppInitData(makeInitData({ id: 222, first_name: 'Boss' }));
+  assert.strictEqual(ok.ok, true);
+  assert.strictEqual(ok.adminId, '222');
+});
+test('auth: bot imzolagan tgAuth token — to‘g‘ri/soxta/muddati o‘tgan/admin emas', () => {
+  setAuthEnv();
+  const sign = (id, exp) => `${id}.${exp}.${crypto.createHmac('sha256', TOKEN).update(`${id}.${exp}`).digest('hex')}`;
+  const future = Date.now() + 3600_000;
+  assert.strictEqual(auth.verifySignedAdminToken(sign('111', future)).ok, true);
+  assert.strictEqual(auth.verifySignedAdminToken(`111.${future}.${'0'.repeat(64)}`).ok, false);
+  assert.strictEqual(auth.verifySignedAdminToken(sign('111', Date.now() - 1000)).ok, false);
+  assert.strictEqual(auth.verifySignedAdminToken(sign('555', future)).ok, false);
+});
+test('auth: TELEGRAM_BOT_TOKEN yo‘q bo‘lsa hamma narsa rad etiladi (kodda fallback token yo‘q)', () => {
+  const data = makeInitData({ id: 222 });
+  process.env.TELEGRAM_BOT_TOKEN = '';
+  assert.strictEqual(auth.verifyTelegramWebAppInitData(data).ok, false);
+  assert.strictEqual(auth.verifySignedAdminToken(`111.${Date.now() + 1000}.abcd`).ok, false);
+});
+test('auth: ADMIN_TELEGRAM_IDS bo‘sh bo‘lsa hech kim admin emas', () => {
+  setAuthEnv();
+  process.env.ADMIN_TELEGRAM_IDS = '';
+  process.env.ADMIN_TELEGRAM_ID = '';
+  assert.strictEqual(auth.verifyTelegramWebAppInitData(makeInitData({ id: 222 })).ok, false);
+});
+
+(async () => {
+  let failed = 0;
+  for (const [name, fn] of tests) {
+    try {
+      await fn();
+      passed++;
+      console.log(`  ✓ ${name}`);
+    } catch (err) {
+      failed++;
+      console.log(`  ✗ ${name}\n      ${err && err.message}`);
+    }
+  }
+  console.log(`\n${passed} o'tdi, ${failed} yiqildi`);
+  process.exit(failed ? 1 : 0);
+})();
