@@ -1430,7 +1430,11 @@ function isRelevantDirectMatch(title: string, query: string, catKey: string): bo
   const isDeviceCat = catKey === 'telefon' || catKey === 'noutbuk' || catKey === 'televizor';
   const userWantsAccessory = /\b(chexol|g'ilof|oyna|steklo|pult|kabel|zaryadka|sumka|kronshteyn)\b/i.test(q);
   if (isDeviceCat && !userWantsAccessory) {
-    if (/\b(chexol|g'ilof|himoya oynasi|steklo|pult|kronshteyn|shisha|plyonka|кабель|чехол|стекло)\b/i.test(t)) {
+    if (/\b(chexol|g'ilof|himoya oynasi|steklo|pult|kronshteyn|shisha|plyonka)\b/i.test(t)) {
+      return false;
+    }
+    // Kirill so'zlarida \b ishlamaydi — chegarani qo'lda tekshiramiz
+    if (/(^|[^а-яё])(кабель|чехол|стекло|пл[её]нка|кронштейн|пульт|розетк[аи]|приставк[аи]|креплени[ея]|подставк[аи]|адаптер|антенн[аы]|запчаст[ьи]|ремонт)([^а-яё]|$)/i.test(t)) {
       return false;
     }
   }
@@ -1674,7 +1678,8 @@ export function parseGlotrHtml(html: string, query: string, catKey: string, targ
   for (const c of cards) {
     const linkTag = c.match(/<a\b[^>]*product-card__link[^>]*>([\s\S]*?)<\/a>/);
     if (!linkTag) continue;
-    const href = linkTag[0].match(/href="([^"]+)"/)?.[1] || '';
+    // Glotr atributlarni bittalik qo'shtirnoqda yozadi — ikkala uslub ham qabul qilinadi
+    const href = linkTag[0].match(/href=['"]([^'"]+)['"]/)?.[1] || '';
     const title = decodeEntities(linkTag[1].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
     if (!href || !title || !/-p-\d+\/?$/.test(href)) continue;
     if (!relevantInAnyLanguage(title, query, catKey)) continue;
@@ -1684,7 +1689,7 @@ export function parseGlotrHtml(html: string, query: string, catKey: string, targ
     if (!priceNum || priceNum < 10000) continue;
 
     const imgTag = c.match(/<img\b[^>]*lazyload-img[^>]*>/)?.[0] || '';
-    const img = (imgTag.match(/data-src="(https:\/\/[^"]+)"/)?.[1] || '').replace(/&amp;/g, '&');
+    const img = (imgTag.match(/data-src=['"](https:\/\/[^'"]+)['"]/)?.[1] || '').replace(/&amp;/g, '&');
     const url = href.startsWith('http') ? href : `https://glotr.uz${href}`;
     out.push({
       id: generateUniqueId(),
