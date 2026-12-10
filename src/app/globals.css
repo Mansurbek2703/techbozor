@@ -136,7 +136,7 @@ button, input, select, textarea, a {
   --mp-shadow-lg: 0 20px 60px rgba(79, 70, 229, 0.16), 0 8px 24px rgba(15, 23, 42, 0.08);
   --mp-radius: 18px;
   --mp-radius-sm: 12px;
-  --mp-maxw: 1120px;
+  --mp-maxw: 1320px;
 }
 
 /* Telegram to‘liq ekran rejimida yuqoridagi boshqaruv tugmalari ostida qolmaslik uchun */
@@ -930,4 +930,16 @@ body {
     align-items: stretch;
     gap: 8px;
   }
+}
+
+
+/* Noutbuk va katta ekranlar: elementlar kattaroq, yon bo‘shliqlar kamroq */
+@media (min-width: 1280px) {
+  html { zoom: 1.1; }
+}
+@media (min-width: 1536px) {
+  html { zoom: 1.2; }
+}
+@media (min-width: 1920px) {
+  html { zoom: 1.3; }
 }

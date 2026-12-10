@@ -11,6 +11,8 @@ const norm = (v: string) => normalizeText(v).trim();
  */
 export default function CatalogTree({ onSearch }: { onSearch: (query: string) => void }) {
   const [open, setOpen] = useState<string | null>(null);
+  // Telefonda guruhlar yig‘ilgan holda turadi; noutbukda hammasi ochiq (md:block)
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
 
   const groups = useMemo(() => {
@@ -45,15 +47,21 @@ export default function CatalogTree({ onSearch }: { onSearch: (query: string) =>
         </p>
       )}
 
-      <div className="space-y-6">
+      <div className="space-y-2.5 md:space-y-6">
         {groups.map((g) => (
           <section key={g.id}>
-            <h3 className="flex items-center gap-2 text-sm font-extrabold text-[#0F172A] mb-2.5">
-              <span className="text-base">{g.icon}</span>
-              <span>{g.title}</span>
+            <button
+              type="button"
+              onClick={() => setOpenGroup(openGroup === g.id ? null : g.id)}
+              aria-expanded={openGroup === g.id || Boolean(filter.trim())}
+              className="w-full flex items-center gap-2.5 text-left bg-white md:bg-transparent border border-[#E7E9F2] md:border-0 rounded-2xl md:rounded-none px-3.5 py-3.5 md:p-0 md:mb-2.5 md:cursor-default"
+            >
+              <span className="text-xl md:text-base">{g.icon}</span>
+              <span className="flex-1 md:flex-none text-[15px] md:text-sm font-extrabold text-[#0F172A]">{g.title}</span>
               <span className="text-[11px] font-semibold text-[#94A3B8]">{g.items.length} ta toifa</span>
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              <ChevronDown className={`md:hidden w-5 h-5 text-[#64748B] transition-transform ${openGroup === g.id || filter.trim() ? 'rotate-180' : ''}`} />
+            </button>
+            <div className={`${openGroup === g.id || filter.trim() ? 'grid' : 'hidden'} md:grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 mt-2 md:mt-0`}>
               {g.items.map((it) => {
                 const id = `${g.id}:${it.key}`;
                 const isOpen = open === id || Boolean(filter.trim());

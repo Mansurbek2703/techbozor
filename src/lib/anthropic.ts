@@ -52,7 +52,8 @@ export async function claudeText(opts: ClaudeOptions): Promise<string | null> {
           name: 'web_search',
           max_uses: opts.webSearch.maxUses ?? 3,
           ...(opts.webSearch.allowedDomains?.length ? { allowed_domains: opts.webSearch.allowedDomains } : {}),
-          user_location: { type: 'approximate', country: 'UZ', city: 'Tashkent', timezone: 'Asia/Tashkent' },
+          // Eslatma: user_location yuborilmaydi — API 'UZ' mamlakat kodini qabul qilmaydi (400 qaytaradi).
+          // Hudud cheklovi allowed_domains va tizim ko'rsatmasi orqali ta'minlanadi.
         },
       ]
     : [];
@@ -60,7 +61,9 @@ export async function claudeText(opts: ClaudeOptions): Promise<string | null> {
   const messages: Anthropic.Beta.Messages.BetaMessageParam[] = opts.messages.map((m) => ({ role: m.role, content: m.content }));
   // Server vositasi uzoq ishlasa (pause_turn) — davom ettiramiz
   for (let round = 0; round < 4; round++) {
-    const response = await getClient().beta.messages.create(
+    let response: Anthropic.Beta.Messages.BetaMessage;
+    try {
+      response = await getClient().beta.messages.create(
       {
         model: getAnthropicModel(),
         max_tokens: opts.maxTokens ?? 4000,
@@ -73,7 +76,12 @@ export async function claudeText(opts: ClaudeOptions): Promise<string | null> {
         messages,
       } as any,
       { timeout: opts.timeoutMs ?? 30_000 }
-    );
+      ) as Anthropic.Beta.Messages.BetaMessage;
+    } catch (err: any) {
+      // Xato sababi jurnalda ko'rinsin (breaker uni yutib yuboradi); kalit hech qachon chiqarilmaydi
+      console.error('[anthropic]', opts.webSearch ? 'web_search' : 'text', err?.status || '', String(err?.message || err).slice(0, 300));
+      throw err;
+    }
     if (response.stop_reason === 'refusal') return null;
     if (response.stop_reason === 'pause_turn') {
       messages.push({ role: 'assistant', content: response.content as any });

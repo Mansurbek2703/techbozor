@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { X, SlidersHorizontal, Scale, ExternalLink, Zap, Loader2, ShieldCheck, Store, Phone, MapPin } from 'lucide-react';
 import type { SerpProductItem } from '@/lib/serpapi';
+import ProductImage from './ProductImage';
 import { useSpecs, SpecRow } from './useSpecs';
 import { productUrl } from './model-key';
 import { UZBEKISTAN_REGIONS } from '@/types';
@@ -69,7 +70,7 @@ export function SpecsModal({
         <Header icon={<SlidersHorizontal className="w-4 h-4" />} title="To‘liq parametrlar" sub={item.title} onClose={onClose} />
         {loading && (
           <p className="text-xs text-[#4338CA] font-bold flex items-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin" /> Rasmiy brend saytidan parametrlar olinmoqda…
+            <Loader2 className="w-4 h-4 animate-spin" /> Parametrlar olinmoqda…
           </p>
         )}
         {data?.source && (
@@ -77,7 +78,7 @@ export function SpecsModal({
             <ShieldCheck className="w-3.5 h-3.5" /> Manba: {data.sourceIsOfficial ? 'rasmiy brend sayti' : 'do‘kon sahifasi'} ({new URL(data.source).hostname})
           </a>
         )}
-        {!loading && !data && error && <p className="text-[11px] text-[#64748B]">Rasmiy parametrlar topilmadi — do‘kon ma’lumotlari ko‘rsatilmoqda.</p>}
+        {!loading && !data && error && <p className="text-[11px] text-[#64748B]">To‘liq parametrlar topilmadi — do‘kon bergan ma’lumot ko‘rsatilmoqda.</p>}
         <div className="divide-y divide-[#F1F3F9] text-xs">
           {rows.map((s, i) => (
             <div key={i} className="py-2.5 flex items-start justify-between gap-3">
@@ -98,11 +99,20 @@ export function SpecsModal({
 }
 
 /* ---------------------------------------------------------------- MODELLARNI SOLISHTIRISH */
-function CompareColumnSpecs({ item, onLoaded }: { item: SerpProductItem; onLoaded: (id: string, rows: SpecRow[]) => void }) {
-  const { data } = useSpecs(item.title, productUrl(item));
+function CompareColumnSpecs({
+  item,
+  onLoaded,
+  onFailed,
+}: {
+  item: SerpProductItem;
+  onLoaded: (id: string, rows: SpecRow[]) => void;
+  onFailed: (id: string) => void;
+}) {
+  const { data, loading, error } = useSpecs(item.title, productUrl(item));
   useEffect(() => {
-    if (data?.specs) onLoaded(item.id, data.specs);
-  }, [data, item.id, onLoaded]);
+    if (data?.specs?.length) onLoaded(item.id, data.specs);
+    else if (!loading && error) onFailed(item.id);
+  }, [data, loading, error, item.id, onLoaded, onFailed]);
   return null;
 }
 
@@ -122,7 +132,10 @@ export function CompareModal({
   const [specMap, setSpecMap] = useState<Record<string, SpecRow[]>>({});
   const onLoaded = React.useCallback((id: string, rows: SpecRow[]) => setSpecMap((m) => (m[id] === rows ? m : { ...m, [id]: rows })), []);
   const rowsFor = (p: SerpProductItem) => specMap[p.id] || fallbackSpecs(p);
-  const loadingCount = items.filter((p) => !specMap[p.id]).length;
+  const [failedIds, setFailedIds] = useState<Record<string, true>>({});
+  const onFailed = React.useCallback((id: string) => setFailedIds((m) => (m[id] ? m : { ...m, [id]: true })), []);
+  const loadingCount = items.filter((p) => !specMap[p.id] && !failedIds[p.id]).length;
+  const failedCount = items.filter((p) => !specMap[p.id] && failedIds[p.id]).length;
 
   // Barcha modellardagi parametr nomlari birlashmasi (tartib birinchi uchragani bo'yicha)
   const labels = useMemo(() => {
@@ -141,18 +154,23 @@ export function CompareModal({
   return (
     <div className={overlay} onClick={onClose}>
       {items.map((p) => (
-        <CompareColumnSpecs key={p.id} item={p} onLoaded={onLoaded} />
+        <CompareColumnSpecs key={p.id} item={p} onLoaded={onLoaded} onFailed={onFailed} />
       ))}
       <div className={`${panel} sm:max-w-5xl p-4 sm:p-6 space-y-4`} onClick={(e) => e.stopPropagation()}>
         <Header
           icon={<Scale className="w-4 h-4" />}
           title={`Modellarni yonma-yon solishtirish (${items.length} ta)`}
-          sub="Narx va rasmiy texnik xususiyatlar bo‘yicha"
+          sub="Narx va texnik xususiyatlar bo‘yicha"
           onClose={onClose}
         />
         {loadingCount > 0 && (
           <p className="text-xs text-[#4338CA] font-bold flex items-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin" /> {loadingCount} ta model parametrlari rasmiy saytlardan olinmoqda…
+            <Loader2 className="w-4 h-4 animate-spin" /> {loadingCount} ta model parametrlari olinmoqda…
+          </p>
+        )}
+        {loadingCount === 0 && failedCount > 0 && (
+          <p className="text-[11px] text-[#64748B]">
+            {failedCount} ta model uchun to‘liq parametrlar topilmadi — ular uchun do‘kon bergan ma’lumot ko‘rsatilmoqda.
           </p>
         )}
         <div className="overflow-x-auto -mx-4 sm:mx-0">
@@ -163,7 +181,7 @@ export function CompareModal({
                 {items.map((p) => (
                   <th key={p.id} className="p-2 align-top min-w-[11rem] text-left">
                     <div className="h-24 rounded-xl bg-[#F8FAFC] border border-[#E7E9F2] flex items-center justify-center p-1.5 mb-2">
-                      <img src={p.thumbnail} alt={p.title} className="max-h-full max-w-full object-contain" referrerPolicy="no-referrer" />
+                      <ProductImage src={p.thumbnail} alts={p.images} alt={p.title} className="max-h-full max-w-full object-contain" />
                     </div>
                     <p className="font-bold text-[#0F172A] line-clamp-3 leading-snug">{p.title}</p>
                   </th>

@@ -1550,13 +1550,16 @@ async function searchAsaxiyDirect(query: string, catKey: string, targetRegion: s
       const priceNum = parseInt(priceStr.replace(/\D/g, ''), 10);
       if (!priceNum || priceNum < 1000) continue;
 
-      // Real product image (skip heart/compare/cart svg icons)
-      const imgM =
-        c.match(/itemprop="image"[\s\S]*?src="(https?:\/\/[^"]+)"/) ||
-        c.match(/src="(https?:\/\/cdn\.asaxiy\.uz\/asaxiy-content\/product\/[^"]+)"/) ||
-        c.match(/data-fallback="(https?:\/\/assets\.asaxiy\.uz\/product\/[^"]+)"/);
-      const img = imgM ? imgM[1] : '';
-      if (!img) continue;
+      // Mahsulot rasmi nomzodlari (CDN yangi tovarlarda 404 berishi mumkin — brauzer navbat bilan sinaydi)
+      const imgCandidates = Array.from(
+        new Set(
+          [
+            c.match(/itemprop="image"[\s\S]*?src="(https?:\/\/[^"]+)"/)?.[1],
+            ...Array.from(c.matchAll(/(?:data-src|data-fallback|src)="(https?:\/\/(?:cdn|assets)\.asaxiy\.uz\/[^"]+\.(?:jpe?g|png|webp)[^"]*)"/g)).map((m) => m[1]),
+          ].filter((u): u is string => Boolean(u) && !/\.svg(\?|$)/i.test(u as string))
+        )
+      ).slice(0, 4);
+      const img = imgCandidates[0] || '';
 
       const hrefM = c.match(/href="([^"]*\/product\/[^"]+)"/);
       const productUrl = hrefM
@@ -1573,7 +1576,7 @@ async function searchAsaxiyDirect(query: string, catKey: string, targetRegion: s
         link: productUrl,
         directUrl: productUrl,
         thumbnail: img,
-        images: [img],
+        images: imgCandidates,
         snippet: `Asaxiy internet do‘konida mavjud.`,
         region: targetRegion,
         keySpecs: extractKeySpecs(title, '', catKey),
@@ -1584,6 +1587,202 @@ async function searchAsaxiyDirect(query: string, catKey: string, targetRegion: s
   } catch (e) {
     throw e; // circuit breaker hisoblashi uchun
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Rus tilidagi kataloglar (Glotr, Alif Shop) uchun so'rovni moslash    */
+/* ------------------------------------------------------------------ */
+const UZ_RU_PRODUCT_WORDS: Array<[RegExp, string]> = [
+  [/\bkir yuvish mashina(si|lari)?\b/g, 'стиральная машина'],
+  [/\bidish yuvish mashina(si|lari)?\b/g, 'посудомоечная машина'],
+  [/\bkir quritish mashina(si|lari)?\b/g, 'сушильная машина'],
+  [/\btikuv mashina(si|lari)?\b/g, 'швейная машина'],
+  [/\brobot changyutkich(lar)?\b/g, 'робот пылесос'],
+  [/\bchangyutkich(lar)?\b/g, 'пылесос'],
+  [/\bsmartfon(lar)?\b/g, 'смартфон'],
+  [/\btelefon(lar)?\b/g, 'телефон'],
+  [/\bnoutbuk(lar)?\b/g, 'ноутбук'],
+  [/\bplanshet(lar)?\b/g, 'планшет'],
+  [/\btelevizor(lar)?\b/g, 'телевизор'],
+  [/\bmuzlatgich(lar)?\b/g, 'холодильник'],
+  [/\bkonditsioner(lar)?\b/g, 'кондиционер'],
+  [/\bgaz plita(si|lar)?\b/g, 'газовая плита'],
+  [/\belektr plita(si|lar)?\b/g, 'электрическая плита'],
+  [/\bduxovka(lar)?\b/g, 'духовой шкаф'],
+  [/\bmikroto.?lqinli pech(lar)?\b/g, 'микроволновая печь'],
+  [/\bsuv isitgich(lar)?\b/g, 'водонагреватель'],
+  [/\bisitgich(lar)?\b/g, 'обогреватель'],
+  [/\bventilyator(lar)?\b/g, 'вентилятор'],
+  [/\belektr choynak(lar)?\b/g, 'электрочайник'],
+  [/\bchoynak(lar)?\b/g, 'чайник'],
+  [/\bmultivarka(lar)?\b/g, 'мультиварка'],
+  [/\bdazmol(lar)?\b/g, 'утюг'],
+  [/\bquloqchin(lar)?\b/g, 'наушники'],
+  [/\bsmart soat(lar)?\b/g, 'смарт часы'],
+  [/\bmonitor(lar)?\b/g, 'монитор'],
+  [/\bprinter(lar)?\b/g, 'принтер'],
+  [/\baerogril(lar)?\b/g, 'аэрогриль'],
+  [/\bblender(lar)?\b/g, 'блендер'],
+];
+
+/** O'zbekcha tovar so'zlarini ruschaga o'giradi (brend va model lotinda qoladi). O'zgarmasa null. */
+export function toRussianQuery(query: string): string | null {
+  const q = normalizeUzText(query);
+  let out = q;
+  for (const [re, ru] of UZ_RU_PRODUCT_WORDS) out = out.replace(re, ru);
+  return out !== q ? out.trim() : null;
+}
+
+function relevantInAnyLanguage(title: string, query: string, catKey: string): boolean {
+  if (isRelevantDirectMatch(title, query, catKey)) return true;
+  const ru = toRussianQuery(query);
+  return ru ? isRelevantDirectMatch(title, ru, catKey) : false;
+}
+
+function decodeEntities(s: string): string {
+  return s
+    .replace(/&quot;/gi, '"')
+    .replace(/&amp;/gi, '&')
+    .replace(/&#0?39;|&lsquo;|&rsquo;/gi, '’')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&laquo;|&raquo;/gi, '"');
+}
+
+async function fetchStoreHtml(url: string, timeoutMs: number): Promise<string> {
+  const controller = new AbortController();
+  const tid = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml',
+        'Accept-Language': 'ru,uz;q=0.8',
+      },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.text();
+  } finally {
+    clearTimeout(tid);
+  }
+}
+
+/** Glotr.uz qidiruv sahifasi HTML'idan mahsulotlarni ajratadi (testlanadigan sof funksiya) */
+export function parseGlotrHtml(html: string, query: string, catKey: string, targetRegion: string): SerpProductItem[] {
+  const out: SerpProductItem[] = [];
+  const cards = html.split('product-card__parent').slice(1, 41);
+  for (const c of cards) {
+    const linkTag = c.match(/<a\b[^>]*product-card__link[^>]*>([\s\S]*?)<\/a>/);
+    if (!linkTag) continue;
+    const href = linkTag[0].match(/href="([^"]+)"/)?.[1] || '';
+    const title = decodeEntities(linkTag[1].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+    if (!href || !title || !/-p-\d+\/?$/.test(href)) continue;
+    if (!relevantInAnyLanguage(title, query, catKey)) continue;
+
+    const priceBlock = c.match(/price-retail[^>]*>([\s\S]*?)<\/div>/)?.[1] || '';
+    const priceNum = parseInt(priceBlock.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/[^\d]/g, ''), 10);
+    if (!priceNum || priceNum < 10000) continue;
+
+    const imgTag = c.match(/<img\b[^>]*lazyload-img[^>]*>/)?.[0] || '';
+    const img = (imgTag.match(/data-src="(https:\/\/[^"]+)"/)?.[1] || '').replace(/&amp;/g, '&');
+    const url = href.startsWith('http') ? href : `https://glotr.uz${href}`;
+    out.push({
+      id: generateUniqueId(),
+      title: title.slice(0, 110),
+      price: `${priceNum.toLocaleString('uz-UZ').replace(/,/g, ' ')} so‘m`,
+      priceNumber: priceNum,
+      source: 'Glotr',
+      storeBadge: /text-stock text-success/.test(c) ? 'Mavjud' : 'Sotuvchilar bozori',
+      link: url,
+      directUrl: url,
+      thumbnail: img,
+      images: img ? [img] : [],
+      snippet: 'Glotr.uz bozorida sotuvchi taklifi.',
+      region: targetRegion,
+      keySpecs: extractKeySpecs(title, '', catKey),
+      badges: [],
+    } as SerpProductItem);
+  }
+  return out;
+}
+
+async function searchGlotrDirect(query: string, catKey: string, targetRegion: string): Promise<SerpProductItem[]> {
+  const term = toRussianQuery(query) || query;
+  const html = await fetchStoreHtml(`https://glotr.uz/search/?term=${encodeURIComponent(term)}`, 5000);
+  return parseGlotrHtml(html, query, catKey, targetRegion).slice(0, 14);
+}
+
+/** Nuxt 3 "__NUXT_DATA__" (devalue) massividan qiymatni tiklaydi: sonlar — shu massivdagi indekslar */
+function devalueRead(arr: any[], idx: any, depth = 0): any {
+  if (typeof idx !== 'number' || idx < 0 || idx >= arr.length || depth > 6) return null;
+  const v = arr[idx];
+  if (v === null || typeof v !== 'object') return v;
+  if (Array.isArray(v)) {
+    if (typeof v[0] === 'string' && v.length === 2 && typeof v[1] === 'number') return devalueRead(arr, v[1], depth + 1); // ["Reactive", i]
+    return v.map((i) => devalueRead(arr, i, depth + 1));
+  }
+  const o: Record<string, any> = {};
+  for (const k of Object.keys(v)) o[k] = devalueRead(arr, v[k], depth + 1);
+  return o;
+}
+
+/** Alif Shop qidiruv sahifasidagi ichki JSON'dan mahsulotlarni ajratadi (testlanadigan sof funksiya) */
+export function parseAlifHtml(html: string, query: string, catKey: string, targetRegion: string): SerpProductItem[] {
+  const m = html.match(/<script[^>]*id="__NUXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  if (!m) return [];
+  let arr: any[];
+  try {
+    arr = JSON.parse(m[1]);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(arr)) return [];
+  const holder = arr.find((x) => x && typeof x === 'object' && !Array.isArray(x) && 'items' in x && 'n_items' in x && 'n_pages' in x);
+  if (!holder) return [];
+  let itemIdx: any = arr[holder.items];
+  if (Array.isArray(itemIdx) && typeof itemIdx[0] === 'string' && typeof itemIdx[1] === 'number') itemIdx = arr[itemIdx[1]];
+  if (!Array.isArray(itemIdx)) return [];
+
+  const out: SerpProductItem[] = [];
+  for (const i of itemIdx.slice(0, 20)) {
+    const it = devalueRead(arr, i);
+    if (!it || typeof it !== 'object') continue;
+    const title = String(it.product?.name || it.name || '').replace(/\s+/g, ' ').trim();
+    const slug = String(it.slug || '');
+    const tiyin = Number(it.price);
+    const priceNum = Number.isFinite(tiyin) ? Math.round(tiyin / 100) : 0;
+    if (!title || !slug || priceNum < 10000) continue;
+    if (typeof it.quantity === 'number' && it.quantity <= 0) continue;
+    if (!relevantInAnyLanguage(title, query, catKey)) continue;
+    const oldNum = Number(it.old_price) > tiyin ? Math.round(Number(it.old_price) / 100) : 0;
+    const rawImg = String(it.image_path_v2?.webp || it.image_path_v2?.original || '');
+    const img = /^https:\/\//.test(rawImg) ? encodeURI(decodeURI(rawImg)) : '';
+    const url = `https://alifshop.uz/moderated-offer/${encodeURIComponent(slug)}`;
+    out.push({
+      id: generateUniqueId(),
+      title: title.slice(0, 110),
+      price: `${priceNum.toLocaleString('uz-UZ').replace(/,/g, ' ')} so‘m`,
+      priceNumber: priceNum,
+      ...(oldNum ? { oldPrice: `${oldNum.toLocaleString('uz-UZ').replace(/,/g, ' ')} so‘m`, oldPriceNumber: oldNum, discount: Math.round((1 - priceNum / oldNum) * 100) } : {}),
+      source: 'Alif Shop',
+      storeBadge: 'Nasiya savdo',
+      link: url,
+      directUrl: url,
+      thumbnail: img,
+      images: img ? [img] : [],
+      snippet: 'Alif Shop do‘konida mavjud.',
+      region: targetRegion,
+      keySpecs: extractKeySpecs(title, '', catKey),
+      badges: [],
+    } as SerpProductItem);
+  }
+  return out;
+}
+
+async function searchAlifDirect(query: string, catKey: string, targetRegion: string): Promise<SerpProductItem[]> {
+  const term = toRussianQuery(query) || query;
+  const html = await fetchStoreHtml(`https://alifshop.uz/search?search_request=${encodeURIComponent(term)}`, 5000);
+  return parseAlifHtml(html, query, catKey, targetRegion).slice(0, 14);
 }
 
 /**
@@ -1647,6 +1846,8 @@ export const SEARCH_PROVIDERS: SearchProvider[] = [
   { name: 'maxprofit', timeoutMs: 6500, enabled: () => true, run: (q, _c, cat, r) => searchMaxProfit(q, cat, r) },
   { name: 'olcha', timeoutMs: 4000, enabled: () => true, run: (q, c, _cat, r) => searchOlchaDirect(q, c, r) },
   { name: 'asaxiy', timeoutMs: 4000, enabled: () => true, run: (q, c, _cat, r) => searchAsaxiyDirect(q, c, r) },
+  { name: 'glotr', timeoutMs: 6000, enabled: () => true, run: (q, c, _cat, r) => searchGlotrDirect(q, c, r) },
+  { name: 'alif', timeoutMs: 6000, enabled: () => true, run: (q, c, _cat, r) => searchAlifDirect(q, c, r) },
   { name: 'searxng', timeoutMs: 5000, enabled: () => Boolean(process.env.SEARXNG_URL), run: (q, c, _cat, r) => searchSearxng(q, c, r) },
 ];
 

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { 
+  Loader2,
   Search, 
   Camera, 
   BookOpen, 
@@ -43,6 +44,9 @@ import {
 } from '@/lib/serpapi';
 import { getStoreBrandConfig } from '@/lib/store-logos';
 import CatalogTree from '@/components/catalog/CatalogTree';
+import ProductImage from '@/components/product/ProductImage';
+import MarketSummary from '@/components/product/MarketSummary';
+import { detectBrand } from '@/components/product/brand';
 import { SpecsModal, CompareModal, SameModelModal, CheaperRequestModal, StoreLink } from '@/components/product/ProductModals';
 import { groupSameModel, modelKey } from '@/components/product/model-key';
 import { telegramHeaders } from '@/lib/seller-client';
@@ -78,7 +82,12 @@ export default function ArzonOlingSearchPage() {
   const [selectedStore, setSelectedStore] = useState<string>('all');
   const [minPrice, setMinPrice] = useState<string>('');
   const [maxPrice, setMaxPrice] = useState<string>('');
-  const [sortBy, setSortBy] = useState<'cheap' | 'exp' | 'disc'>('cheap');
+  const [sortBy, setSortBy] = useState<'cheap' | 'exp' | 'disc' | 'brand' | 'store'>('cheap');
+  const [selectedBrand, setSelectedBrand] = useState<string>('all');
+  // Qo'shimcha do'konlar (Texnomart, Mediapark, Uzum, Idea...) AI qidiruvi orqali fon rejimida qo'shiladi
+  const [extraStatus, setExtraStatus] = useState<'idle' | 'loading' | 'done'>('idle');
+  const [extraFound, setExtraFound] = useState(0);
+  const latestQueryRef = useRef('');
 
   // 4. Modals & Drawers
   const [isAiDrawerOpen, setIsAiDrawerOpen] = useState(false);
@@ -155,13 +164,14 @@ export default function ArzonOlingSearchPage() {
    */
   const getProductSpecs = (item: SerpProductItem): Array<{ label: string; value: string }> => {
     const rows: Array<{ label: string; value: string }> = [];
+    const loose: string[] = [];
     for (const spec of item.keySpecs || []) {
       const [k, ...rest] = String(spec).split(':');
       if (rest.length) rows.push({ label: k.trim(), value: rest.join(':').trim() });
-      else rows.push({ label: 'Xususiyat', value: String(spec).trim() });
+      else if (String(spec).trim()) loose.push(String(spec).trim());
     }
+    if (loose.length) rows.push({ label: 'Asosiy xususiyatlar', value: loose.join(', ') });
     if (item.brand) rows.push({ label: 'Brend', value: item.brand });
-    rows.push({ label: 'Do‘kon', value: item.source });
     if (item.warranty) rows.push({ label: 'Kafolat', value: item.warranty });
     if (item.installment) rows.push({ label: 'Muddatli to‘lov', value: item.installment });
     if (item.deliveryInfo) rows.push({ label: 'Yetkazib berish', value: item.deliveryInfo });
@@ -211,14 +221,59 @@ export default function ArzonOlingSearchPage() {
   };
 
   // Perform Search
+  const loadExtraStores = async (q: string, cacheKey: string) => {
+    const cached = clientCache.current[cacheKey];
+    if (cached?.extra_done) {
+      setExtraStatus('done');
+      return;
+    }
+    setExtraStatus('loading');
+    setExtraFound(0);
+    try {
+      const res = await fetch('/api/search/more', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: q, region: selectedRegion || undefined }),
+      });
+      const data = await res.json().catch(() => null);
+      const extra: SerpProductItem[] = Array.isArray(data?.items) ? data.items : [];
+      const merge = (base: SerpProductItem[]) => {
+        const seen = new Set(base.map((p) => `${p.source.toLowerCase()}|${p.title.toLowerCase()}`));
+        return [...base, ...extra.filter((p) => !seen.has(`${p.source.toLowerCase()}|${p.title.toLowerCase()}`))];
+      };
+      if (clientCache.current[cacheKey]) {
+        clientCache.current[cacheKey].products = merge(clientCache.current[cacheKey].products);
+        clientCache.current[cacheKey].extra_done = true;
+        clientCache.current[cacheKey].total_results_count = clientCache.current[cacheKey].products.length;
+      }
+      if (latestQueryRef.current === cacheKey) {
+        setProducts((prev) => {
+          const merged = merge(prev);
+          setExtraFound(merged.length - prev.length);
+          setTotalResultsCount(merged.length);
+          return merged;
+        });
+      }
+      if (latestQueryRef.current === cacheKey) setExtraStatus(res.ok ? 'done' : 'idle');
+    } catch {
+      // Qo'shimcha manbalar ixtiyoriy: xato asosiy natijalarga ta'sir qilmaydi, holat qatori yashiriladi
+      if (latestQueryRef.current === cacheKey) setExtraStatus('idle');
+    }
+  };
+
   const executeSearch = async (queryToSearch: string) => {
     const q = queryToSearch.trim();
     if (!q) return;
 
     setActiveQuery(q);
+    setSelectedBrand('all');
+    setSelectedStore('all');
 
     // Ultra-fast client-side cache hit (0ms instant response)
     const cacheKey = `${q.toLowerCase()}__${selectedRegion || ''}`;
+    latestQueryRef.current = cacheKey;
+    setExtraStatus('idle');
+    setExtraFound(0);
     if (clientCache.current[cacheKey]) {
       const cached = clientCache.current[cacheKey];
       setProducts(cached.products);
@@ -228,6 +283,7 @@ export default function ArzonOlingSearchPage() {
       setAiAdvice(cached.ai_advice);
       if (cached.dynamic_chips) setDynamicChips(cached.dynamic_chips);
       setIsLoading(false);
+      void loadExtraStores(q, cacheKey);
       return;
     }
 
@@ -301,6 +357,7 @@ export default function ArzonOlingSearchPage() {
           ai_advice: advice,
           dynamic_chips: chips
         };
+        void loadExtraStores(q, cacheKey);
 
         // Initialize Chat Message
         setChatMessages([
@@ -432,7 +489,9 @@ export default function ArzonOlingSearchPage() {
           message: textToSend,
           history: chatMessages,
           region: selectedRegion,
-          activeQuery: activeQuery
+          activeQuery: activeQuery,
+          // Ekrandagi takliflar: maslahatchi aynan foydalanuvchi ko'rib turgan narxlar bilan ishlaydi
+          found: displayedProducts.slice(0, 20).map((p) => ({ title: p.title, price: p.priceNumber, store: p.source, url: p.directUrl || p.link }))
         })
       });
 
@@ -490,6 +549,11 @@ export default function ArzonOlingSearchPage() {
       list = list.filter(p => p.source.toLowerCase() === selectedStore.toLowerCase());
     }
 
+    // Brend filtri
+    if (selectedBrand !== 'all') {
+      list = list.filter(p => detectBrand(p.title).toLowerCase() === selectedBrand.toLowerCase());
+    }
+
     // Min price
     if (minPrice) {
       const minVal = parseInt(minPrice.replace(/\D/g, ''), 10);
@@ -513,10 +577,24 @@ export default function ArzonOlingSearchPage() {
       list.sort((a, b) => (b.priceNumber || 0) - (a.priceNumber || 0));
     } else if (sortBy === 'disc') {
       list.sort((a, b) => (b.discount || 0) - (a.discount || 0));
+    } else if (sortBy === 'brand') {
+      list.sort((a, b) => detectBrand(a.title).localeCompare(detectBrand(b.title)) || (a.priceNumber || 0) - (b.priceNumber || 0));
+    } else if (sortBy === 'store') {
+      list.sort((a, b) => a.source.localeCompare(b.source) || (a.priceNumber || 0) - (b.priceNumber || 0));
     }
 
     return list;
-  }, [products, selectedStore, minPrice, maxPrice, sortBy]);
+  }, [products, selectedStore, selectedBrand, minPrice, maxPrice, sortBy]);
+
+  // Brendlar ro'yxati (filtr tugmalari uchun)
+  const brandCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const p of products) {
+      const b = detectBrand(p.title);
+      counts[b] = (counts[b] || 0) + 1;
+    }
+    return Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  }, [products]);
 
   // Subscribe to Telegram alert
   // Bir xil model turli do'konlarda bo'lsa — yonma-yon ko'rish uchun guruhlar
@@ -547,6 +625,7 @@ export default function ArzonOlingSearchPage() {
               onClick={() => {
                 setActiveQuery('');
                 setSearchQuery('');
+                window.scrollTo({ top: 0 });
               }}
               className="mp-logo bg-transparent border-0 p-0 text-left cursor-pointer shrink-0" 
               aria-label="Arzon oling"
@@ -560,28 +639,6 @@ export default function ArzonOlingSearchPage() {
                   arzon narxda xarid qiling
                 </span>
               </div>
-            </button>
-
-            {/* Katalog Button */}
-            <button 
-              type="button" 
-              onClick={() => {
-                setActiveQuery('');
-                setSearchQuery('');
-              }}
-              className={`mp-cat cursor-pointer transition-all shrink-0 ${
-                !activeQuery 
-                  ? '!bg-[#6366F1] !text-white !border-transparent shadow-md shadow-indigo-500/25' 
-                  : 'hover:bg-[#EEF0FF] text-[#4338CA]'
-              }`}
-            >
-              <svg className="mp-cat-ic" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-                <rect x="3" y="3" width="7.5" height="7.5" rx="2" />
-                <rect x="13.5" y="3" width="7.5" height="7.5" rx="2" />
-                <rect x="3" y="13.5" width="7.5" height="7.5" rx="2" />
-                <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="3.75" />
-              </svg>
-              <span>Katalog</span>
             </button>
 
             {/* Hudud Tanlash Button */}
@@ -686,6 +743,7 @@ export default function ArzonOlingSearchPage() {
                 onClick={() => {
                   setActiveQuery('');
                   setSearchQuery('');
+                  window.scrollTo({ top: 0 });
                 }}
                 className="flex items-center gap-1.5 bg-transparent border-0 p-0 text-left cursor-pointer" 
                 aria-label="Arzon oling"
@@ -700,24 +758,8 @@ export default function ArzonOlingSearchPage() {
               <div className="flex items-center gap-1.5">
                 <button 
                   type="button" 
-                  onClick={() => {
-                    setActiveQuery('');
-                    setSearchQuery('');
-                  }}
-                  className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold transition ${
-                    !activeQuery 
-                      ? 'bg-[#6366F1] text-white' 
-                      : 'bg-[#EEF0FF] text-[#4338CA]'
-                  }`}
-                >
-                  <Layers className="w-3.5 h-3.5" />
-                  <span>Katalog</span>
-                </button>
-
-                <button 
-                  type="button" 
                   onClick={() => setIsRegionModalOpen(true)}
-                  className="flex items-center gap-0.5 px-2 py-1 rounded-lg text-xs font-bold text-[#475569] bg-white border border-[#E7E9F2] max-w-[84px] truncate"
+                  className="flex items-center gap-0.5 px-2 py-1 rounded-lg text-xs font-bold text-[#475569] bg-white border border-[#E7E9F2] max-w-[120px] truncate"
                   title="Yetkazib berish hududi"
                 >
                   <MapPin className="w-3 h-3 text-[#6366F1] shrink-0" />
@@ -814,7 +856,7 @@ export default function ArzonOlingSearchPage() {
             A. KATALOG VIEW (MaxProfit 1:1 ko'rinishi) - activeQuery bo'lmaganda
             ===================================================================== */}
         {!activeQuery && (
-          <div className="max-w-[1120px] mx-auto px-4 py-8">
+          <div className="max-w-[1320px] mx-auto px-4 py-8">
             {/* Breadcrumb */}
             <div className="text-xs font-semibold text-[#64748B] mb-2 flex items-center gap-1.5">
               <span>Arzon oling</span>
@@ -830,7 +872,7 @@ export default function ArzonOlingSearchPage() {
 
             {/* Asosiy Qidiruv Markazi (Hero Search Engine - Asosiy Katta Komponent) */}
             <div className="mt-5 mb-8 bg-gradient-to-br from-white via-[#F8F9FE] to-[#EFF2FE] border-2 border-[#6366F1]/25 rounded-3xl p-4 sm:p-7 shadow-lg shadow-indigo-500/5">
-              <div className="max-w-3xl mx-auto">
+              <div className="max-w-5xl mx-auto">
                 <div className="flex items-center justify-between gap-2 mb-3">
                   <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-100 text-[#4338CA] text-xs font-bold">
                     <Sparkles className="w-3.5 h-3.5 text-[#6366F1]" />
@@ -917,6 +959,7 @@ export default function ArzonOlingSearchPage() {
                 onClick={() => {
                   setActiveQuery('');
                   setSearchQuery('');
+                  window.scrollTo({ top: 0 });
                 }}
                 className="hover:text-[#6366F1] flex items-center gap-1 cursor-pointer"
               >
@@ -967,13 +1010,7 @@ export default function ArzonOlingSearchPage() {
             {bestBanner && bestBanner.title && !isLoading && (
               <div className="best-banner">
                 <div className="best-media">
-                  <img 
-                    className="best-img" 
-                    src={bestBanner.image || 'https://via.placeholder.com/80'} 
-                    alt={bestBanner.title} 
-                    loading="lazy" 
-                    referrerPolicy="no-referrer"
-                  />
+                  <ProductImage className="best-img" src={bestBanner.image} alt={bestBanner.title} />
                   <span className="best-crown" title="Eng arzon taklif">👑</span>
                 </div>
                 <div className="best-info">
@@ -1014,6 +1051,52 @@ export default function ArzonOlingSearchPage() {
             {/* =================================================================
                 C. FILTERS BAR (Do'konlar, narx oralig'i, saralash)
                 ================================================================= */}
+            {extraStatus !== 'idle' && (
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#475569] bg-white border border-[#E7E9F2] rounded-xl px-3 py-2 mb-3">
+                {extraStatus === 'loading' ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin text-[#2563EB] shrink-0" />
+                    <span>Texnomart, Mediapark, Uzum, Idea va boshqa do‘konlardan ham qidirilmoqda… natijalar tayyor bo‘lishi bilan qo‘shiladi.</span>
+                  </>
+                ) : extraFound > 0 ? (
+                  <span>✅ Boshqa do‘konlardan yana {extraFound} ta taklif qo‘shildi. AI topgan takliflar narxini do‘kon sahifasida tekshirib oling.</span>
+                ) : (
+                  <span>Qo‘shimcha do‘konlar ham tekshirildi.</span>
+                )}
+              </div>
+            )}
+
+            <MarketSummary
+              products={products}
+              selectedBrand={selectedBrand}
+              selectedStore={selectedStore}
+              onBrand={setSelectedBrand}
+              onStore={setSelectedStore}
+            />
+
+            {brandCounts.length > 1 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-1 -mx-1 px-1">
+                <span className="text-[11px] font-bold text-[#94A3B8] uppercase tracking-wider shrink-0 mr-1">Brend:</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedBrand('all')}
+                  className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${selectedBrand === 'all' ? 'bg-[#2563EB] text-white border-[#2563EB]' : 'bg-white text-[#475569] border-[#E7E9F2]'}`}
+                >
+                  Barchasi
+                </button>
+                {brandCounts.map(([b, n]) => (
+                  <button
+                    key={b}
+                    type="button"
+                    onClick={() => setSelectedBrand(selectedBrand === b ? 'all' : b)}
+                    className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${selectedBrand === b ? 'bg-[#2563EB] text-white border-[#2563EB]' : 'bg-white text-[#475569] border-[#E7E9F2] hover:border-[#2563EB]'}`}
+                  >
+                    {b} <span className="opacity-70">{n}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
             <div className="filters" id="filters">
               {/* Store Pills */}
               <div className="fstores">
@@ -1079,6 +1162,8 @@ export default function ArzonOlingSearchPage() {
                   <option value="cheap">Avval arzonlari</option>
                   <option value="exp">Avval qimmatlari</option>
                   <option value="disc">Chegirma bo‘yicha</option>
+                  <option value="brand">Brend bo‘yicha</option>
+                  <option value="store">Do‘kon bo‘yicha</option>
                 </select>
               </div>
             </div>
@@ -1096,6 +1181,7 @@ export default function ArzonOlingSearchPage() {
                     type="button"
                     onClick={() => {
                       setSelectedStore('all');
+                      setSelectedBrand('all');
                       setMinPrice('');
                       setMaxPrice('');
                     }}
@@ -1119,17 +1205,7 @@ export default function ArzonOlingSearchPage() {
                     >
                       {/* 1. Image */}
                       <div className="rimg">
-                        <img 
-                          src={prod.thumbnail || "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 24 24' fill='none' stroke='%236366F1' stroke-width='1.5'%3E%3Cpath d='M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z'/%3E%3Cline x1='3' y1='6' x2='21' y2='6'/%3E%3Cpath d='M16 10a4 4 0 0 1-8 0'/%3E%3C/svg%3E"} 
-                          alt={prod.title} 
-                          loading="lazy" 
-                          referrerPolicy="no-referrer"
-                          className="group-hover:scale-105 transition-transform duration-200"
-                          onError={(e: any) => {
-                            e.currentTarget.onerror = null;
-                            e.currentTarget.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='1.5'%3E%3Cpath d='M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z'/%3E%3Cline x1='3' y1='6' x2='21' y2='6'/%3E%3Cpath d='M16 10a4 4 0 0 1-8 0'/%3E%3C/svg%3E";
-                          }}
-                        />
+                        <ProductImage src={prod.thumbnail} alts={prod.images} alt={prod.title} className="group-hover:scale-105 transition-transform duration-200" />
                       </div>
 
                       {/* 2. Info */}
@@ -1581,7 +1657,7 @@ export default function ArzonOlingSearchPage() {
               ) : (
                 Object.values(favorites).map(item => (
                   <div key={item.id} className="p-3 rounded-xl border border-[#E7E9F2] flex items-center gap-3 bg-[#FAFBFD]">
-                    <img src={item.thumbnail} alt="" className="w-12 h-12 object-contain bg-white rounded-lg p-1 border border-[#E7E9F2]" />
+                    <ProductImage src={item.thumbnail} alts={item.images} alt="" className="w-12 h-12 object-contain bg-white rounded-lg p-1 border border-[#E7E9F2]" />
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-bold text-[#0F172A] truncate">{item.title}</p>
                       <p className="text-xs font-extrabold text-[#6366F1] mt-0.5">{item.price}</p>
@@ -1636,12 +1712,7 @@ export default function ArzonOlingSearchPage() {
 
             <div className="flex flex-col sm:flex-row items-center gap-4">
               <div className="w-32 h-32 bg-[#F7F8FC] border border-[#E7E9F2] rounded-2xl flex items-center justify-center p-3 shrink-0">
-                <img 
-                  src={selectedProduct.thumbnail} 
-                  alt={selectedProduct.title} 
-                  className="max-h-full max-w-full object-contain" 
-                  referrerPolicy="no-referrer"
-                />
+                <ProductImage src={selectedProduct.thumbnail} alts={selectedProduct.images} alt={selectedProduct.title} className="max-h-full max-w-full object-contain" />
               </div>
               <div>
                 <h3 className="font-extrabold text-base text-[#0F172A] leading-snug">
@@ -1783,7 +1854,7 @@ export default function ArzonOlingSearchPage() {
               {getProductAlternatives(alternativesProduct).map((alt) => (
                 <div key={alt.id} className="p-3.5 rounded-2xl border border-[#E7E9F2] bg-[#FAFBFD] hover:bg-white flex flex-col sm:flex-row items-center justify-between gap-3 transition">
                   <div className="flex items-center gap-3">
-                    <img src={alt.thumbnail} alt={alt.title} className="w-14 h-14 object-contain bg-white rounded-xl p-1 border border-[#E7E9F2] shrink-0" />
+                    <ProductImage src={alt.thumbnail} alts={alt.images} alt={alt.title} className="w-14 h-14 object-contain bg-white rounded-xl p-1 border border-[#E7E9F2] shrink-0" />
                     <div>
                       <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-black uppercase">
                         {alt.storeBadge || 'Arzonroq muqobil'}
@@ -1911,7 +1982,7 @@ export default function ArzonOlingSearchPage() {
           9. FOOTER
           ========================================================================= */}
       <footer className="border-t border-[#E7E9F2] bg-white py-6 mt-auto">
-        <div className="max-w-[1120px] mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#64748B]">
+        <div className="max-w-[1320px] mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#64748B]">
           <div className="flex items-center gap-2">
             <span className="font-extrabold text-[#0F172A]">Arzon oling</span>
             <span>— O‘zbekiston onlayn do‘konlaridagi narxlar taqqoslagichi va intellektual xarid dasturi</span>
