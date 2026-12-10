@@ -34,10 +34,10 @@ const SYSTEM = `Sen O‘zbekiston onlayn do‘konlaridan narx topuvchi yordamchi
 Qoidalar:
 1. Har bir do‘konni alohida tekshir (masalan "site:texnomart.uz <so‘rov>"), bitta do‘kon bilan cheklanma. Kamida 3 xil do‘kondan natija olishga harakat qil.
 2. Faqat aynan mahsulot sahifasi yoki katalog natijasida narxi so‘mda ANIQ ko‘ringan takliflarni ol. Narxi ko‘rinmagan, "narxini so‘rang" yoki aksessuar (chexol, pult, kabel, kronshteyn) bo‘lgan natijalarni tashlab ket.
-3. "title" — sahifadagi to‘liq mahsulot nomi (brend va model bilan). "price" — faqat raqam, so‘mda, naqd narx (oylik to‘lov emas). "url" — aynan shu mahsulot sahifasining to‘liq manzili.
+3. "title" — sahifadagi to‘liq mahsulot nomi (brend va model bilan). "price" — faqat raqam, so‘mda, naqd narx (oylik to‘lov emas). "url" — AYNAN SHU MAHSULOTNING o‘z sahifasi manzili (qidiruv natijasidagi mahsulot havolasi). Katalog yoki toifa sahifasi manzilini bir nechta mahsulotga yozma: mahsulotning o‘z havolasi topilmasa, shu do‘konda mahsulot nomi bilan yana bir marta qidirib top. Baribir topilmasa, "url" ga katalog sahifasini yoz va "listing": true qo‘sh.
 4. Eng ko‘pi bilan 14 ta taklif, turli do‘kon va brendlardan.
 ${RELIABILITY_RULES}
-Javob faqat JSON: {"items":[{"title":"","price":0,"store":"","url":""}]}`;
+Javob faqat JSON: {"items":[{"title":"","price":0,"store":"","url":"","listing":false}]}`;
 
 function storeFor(url: string): { name: string; href: string } | null {
   try {
@@ -74,10 +74,14 @@ export async function POST(request: Request) {
         timeoutMs: 80_000,
       })
     );
-    const parsed = text ? parseJsonLoose<{ items?: Array<{ title?: string; price?: number | string; url?: string }> }>(text) : null;
+    const parsed = text ? parseJsonLoose<{ items?: Array<{ title?: string; price?: number | string; url?: string; listing?: boolean }> }>(text) : null;
     const seen = new Set<string>();
     const items: SerpProductItem[] = [];
-    for (const raw of Array.isArray(parsed?.items) ? parsed!.items! : []) {
+    const rawItems = Array.isArray(parsed?.items) ? parsed!.items! : [];
+    // Bir xil manzil bir nechta taklifda uchrasa — bu mahsulot emas, katalog sahifasi
+    const urlUse = new Map<string, number>();
+    for (const r of rawItems) urlUse.set(String(r?.url || ''), (urlUse.get(String(r?.url || '')) || 0) + 1);
+    for (const raw of rawItems) {
       const title = String(raw?.title || '').replace(/\s+/g, ' ').trim().slice(0, 110);
       const priceNum = Math.round(Number(String(raw?.price ?? '').replace(/[^\d.]/g, '')));
       const store = storeFor(String(raw?.url || ''));
@@ -92,7 +96,10 @@ export async function POST(request: Request) {
         price: `${priceNum.toLocaleString('uz-UZ').replace(/,/g, ' ')} so‘m`,
         priceNumber: priceNum,
         source: store.name,
-        storeBadge: 'AI topdi · narxni do‘konda tekshiring',
+        storeBadge:
+          raw?.listing || (urlUse.get(String(raw?.url || '')) || 0) > 1
+            ? 'AI topdi · havola do‘kon katalogiga olib boradi'
+            : 'AI topdi · narxni do‘konda tekshiring',
         link: store.href,
         directUrl: store.href,
         thumbnail: '',
