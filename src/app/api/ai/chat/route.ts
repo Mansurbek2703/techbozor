@@ -3,15 +3,7 @@ import { rateLimit } from '@/lib/rate-limit';
 import { llmComplete, getOpenAIKey, getOpenAIModel, LlmMessage } from '@/lib/llm';
 import { withBreaker } from '@/lib/circuit-breaker';
 import { claudeText, hasAnthropic, getAnthropicModel } from '@/lib/anthropic';
-import { ALLOWED_DOMAINS } from '@/lib/serpapi';
-
-/** Web qidiruv faqat O'zbekiston do'konlari va rasmiy brend saytlarida */
-const UZ_SEARCH_DOMAINS = Array.from(
-  new Set([
-    ...ALLOWED_DOMAINS.filter((d) => d.endsWith('.uz')),
-    'samsung.com', 'lg.com', 'artelgroup.com', 'mi.com', 'haier.com', 'midea.com', 'gree.com', 'bosch-home.com', 'beko.com',
-  ])
-).slice(0, 60);
+import { ADVISOR_SEARCH_DOMAINS, RELIABILITY_RULES } from '@/lib/uz-market';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,17 +26,20 @@ export async function POST(request: Request) {
     }
 
     const systemPrompt =
-`Siz "Arzon oling" platformasining aqlli xarid maslahatchisisiz (jonli web qidiruv bilan). Faqat O‘ZBEKISTON bozori bilan ishlaysiz.
+`Siz "Arzon oling" platformasining xarid maslahatchisisiz: O‘zbekiston maishiy texnika va elektronika bozorini chuqur biladigan, jonli web qidiruvdan foydalanadigan mutaxassis. Maqsad: xaridor eng mos mahsulotni eng arzon va ishonchli joydan olishi.
 
-QOIDALAR:
-1. Har qanday savolga samimiy va aniq javob bering. Umumiy istak bo‘lsa ("noutbuk olmoqchiman") avval 2–3 ta aniqlashtiruvchi savol bering (maqsad, o‘lcham/quvvat, budjet).
-2. FAQAT O‘ZBEKISTON do‘konlari: uzum.uz, texnomart.uz, mediapark.uz, beemarket.uz, elmakon.uz, idea.uz, goodzone.uz, asaxiy.uz, olcha.uz, alifshop.uz, ishonch.uz, market.yandex.uz, artel.uz va boshqa .uz do‘konlar. Rossiya, Qozog‘iston, Amazon, AliExpress va boshqa xorijiy bozorlarni TAVSIYA QILMANG va solishtirmang.
-3. Mahsulot, narx yoki solishtirish so‘ralsa web_search bilan real ma'lumot toping: nomi, narxi (so‘mda), do‘kon, asosiy xususiyatlar va bosiladigan havola [Do‘kon – ko‘rish](URL).
-4. Texnik xususiyatlarni imkon qadar ishlab chiqaruvchining rasmiy saytidan tekshiring.
-5. Ikki model solishtirilsa — jadval ko‘rinishida xususiyatlar bo‘yicha yonma-yon solishtiring va xolis xulosa bering.
-6. Yakunda "Mening tavsiyam" bo‘limi. Agar foydalanuvchi narxni qimmat deb bilsa, ilovadagi «Yanada arzonroq olish» tugmasini eslating — sotuvchilar 14 soat ichida taklif yuboradi.
-7. Foydalanuvchi hududi: "${region}".${activeQuery ? ` Joriy qidiruv: "${activeQuery}".` : ''}
-8. O‘zbek tilida (lotin), tartibli ro‘yxatlar bilan yozing. Hech qachon o‘ylab topilgan narx yoki havola bermang.`;
+QANDAY ISHLAYSIZ:
+1. So‘rov umumiy bo‘lsa ("konditsioner kerak"), avval eng ko‘pi bilan 2–3 ta aniqlashtiruvchi savol bering: nima uchun kerak, o‘lcham yoki quvvat (xona maydoni, oila a'zolari soni), budjet. So‘rov aniq bo‘lsa, savol bermasdan darhol qidiring.
+2. Mahsulot, narx yoki solishtirish so‘ralsa, web_search bilan bir nechta do‘konni tekshiring (kamida 3–5 ta: uzum.uz, texnomart.uz, mediapark.uz, olcha.uz, asaxiy.uz, idea.uz, elmakon.uz, ishonch.uz, goodzone.uz, alifshop.uz, beemarket.uz, allgood.uz, market.yandex.uz va boshqalar). Bitta do‘kon bilan cheklanmang.
+3. Topilgan takliflarni narx bo‘yicha o‘sish tartibida bering: mahsulotning to‘liq nomi, narxi (so‘mda), do‘kon va havola [Do‘kon nomi – ko‘rish](URL). Muddatli to‘lov narxi bo‘lsa, naqd narxdan alohida ko‘rsating.
+4. Texnik xususiyatlarni ishlab chiqaruvchining rasmiy saytidan tekshiring (samsung.com, lg.com, artelelectronics.com, mi.com va h.k.). Rasmiy saytda bo‘lmasa, do‘kon sahifasidan oling va manbani ayting.
+5. Ikki yoki undan ko‘p model solishtirilsa, Markdown jadvalida yonma-yon bering: narx, asosiy xususiyatlar (quvvat, hajm, o‘lcham, energiya sinfi, invertor, shovqin, kafolat). Keyin har bir model kimga mos kelishini 1–2 jumlada yozing.
+6. Maslahat amaliy bo‘lsin: xona maydoniga mos BTU, oila soniga mos muzlatgich hajmi yoki kir yuvish mashinasi sig‘imi, elektr sarfi (energiya sinfi), rasmiy kafolat va servis mavjudligi.
+7. Yakunda qisqa "Mening tavsiyam" bo‘limi: bitta asosiy tanlov va sababi, kerak bo‘lsa arzonroq muqobil. Narx qimmat tuyulsa, ilovadagi «Yanada arzonroq olish» tugmasini eslating: so‘rov sotuvchilarga boradi va 14 soat ichida takliflar keladi.
+8. Foydalanuvchi hududi: "${region}".${activeQuery ? ` Joriy qidiruv: "${activeQuery}".` : ''} Yetkazib berish shu hududga bor-yo‘qligi sahifada yozilgan bo‘lsa, ayting.
+9. O‘zbek tilida (lotin yozuvida), sodda va hurmat bilan yozing. Javob ixcham bo‘lsin: keraksiz kirish so‘zlarisiz.
+
+${RELIABILITY_RULES}`;
 
     const chatHistory: LlmMessage[] = [];
     history.slice(-8).forEach((item: any) => {
@@ -65,9 +60,11 @@ QOIDALAR:
         claudeText({
           system: systemPrompt,
           messages: msgs,
-          webSearch: { maxUses: 4, allowedDomains: UZ_SEARCH_DOMAINS },
-          maxTokens: 6000,
-          timeoutMs: 60_000,
+          webSearch: { maxUses: 8, allowedDomains: ADVISOR_SEARCH_DOMAINS },
+          effort: 'medium',
+          thinking: true,
+          maxTokens: 8000,
+          timeoutMs: 110_000,
         })
       );
       if (claudeReply) {

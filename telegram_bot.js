@@ -1,5 +1,5 @@
 /**
- * ⚡ IQTISODCHI TELEGRAM BOT & MINI APP CONTROLLER (v21.0)
+ * ⚡ ARZON OLING TELEGRAM BOT & MINI APP CONTROLLER (v21.0)
  * Bot: @arzonoling_bot
  * WebApp URL: https://savdo.mcode.uz
  */
@@ -198,12 +198,22 @@ async function handleMessage(msg) {
       inlineKeyboard.push([{ text: '👑 Admin boshqaruv paneli', web_app: { url: makeAdminWebAppUrl(chatId) } }]);
     }
 
-    await sendTelegramApi('sendMessage', {
+    // Salomlashuv logo bilan yuboriladi; rasm yuklanmasa oddiy matn bilan
+    const withLogo = await sendTelegramApi('sendPhoto', {
       chat_id: chatId,
-      text: welcomeText,
+      photo: `${WEBAPP_URL}/logo-square.jpg`,
+      caption: welcomeText,
       parse_mode: 'HTML',
       reply_markup: { inline_keyboard: inlineKeyboard }
-    });
+    }).catch(() => null);
+    if (!withLogo || !withLogo.ok) {
+      await sendTelegramApi('sendMessage', {
+        chat_id: chatId,
+        text: welcomeText,
+        parse_mode: 'HTML',
+        reply_markup: { inline_keyboard: inlineKeyboard }
+      });
+    }
 
     // Adminlar uchun pastki menyuda doimiy turadigan tugma
     if (isAdmin) {

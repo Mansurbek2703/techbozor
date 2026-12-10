@@ -33,6 +33,8 @@ export interface ClaudeOptions {
   timeoutMs?: number;
   /** Jonli web qidiruv (faqat ruxsat etilgan domenlarda) */
   webSearch?: { allowedDomains?: string[]; maxUses?: number };
+  /** Murakkab tahlil uchun moslashuvchan fikrlash (adaptive thinking) */
+  thinking?: boolean;
   /** JSON qaytarish so'raladi */
   json?: boolean;
 }
@@ -57,7 +59,7 @@ export async function claudeText(opts: ClaudeOptions): Promise<string | null> {
 
   const messages: Anthropic.Beta.Messages.BetaMessageParam[] = opts.messages.map((m) => ({ role: m.role, content: m.content }));
   // Server vositasi uzoq ishlasa (pause_turn) — davom ettiramiz
-  for (let round = 0; round < 3; round++) {
+  for (let round = 0; round < 4; round++) {
     const response = await getClient().beta.messages.create(
       {
         model: getAnthropicModel(),
@@ -65,6 +67,7 @@ export async function claudeText(opts: ClaudeOptions): Promise<string | null> {
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
         output_config: { effort: opts.effort ?? 'low' },
+        ...(opts.thinking ? { thinking: { type: 'adaptive' } } : {}),
         ...(system ? { system } : {}),
         ...(tools.length ? { tools } : {}),
         messages,

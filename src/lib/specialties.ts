@@ -191,3 +191,85 @@ export function sanitizeSpecialties(list: unknown): string[] {
   }
   return Array.from(out);
 }
+
+/* ------------------------------------------------------------------ */
+/* Katalog daraxti: xaridor uchun tartibli toifalar va brendlar        */
+/* ------------------------------------------------------------------ */
+
+export interface CatalogItem {
+  key: string;
+  label: string;
+  icon: string;
+  /** qidiruvga yuboriladigan so‘z */
+  query: string;
+  /** shu toifada ko‘p uchraydigan brendlar */
+  brands: string[];
+}
+export interface CatalogGroup { id: string; title: string; icon: string; items: CatalogItem[] }
+
+const CAT_META: Record<string, { icon: string; query: string }> = {
+  tv: { icon: '📺', query: 'televizor' },
+  fridge: { icon: '🧊', query: 'muzlatgich' },
+  freezer: { icon: '❄️', query: 'muzlatkich kamera' },
+  washing: { icon: '🧺', query: 'kir yuvish mashinasi' },
+  dryer: { icon: '🌬️', query: 'kir quritish mashinasi' },
+  ac: { icon: '❄️', query: 'konditsioner' },
+  vacuum: { icon: '🧹', query: 'changyutkich' },
+  robot_vacuum: { icon: '🤖', query: 'robot changyutkich' },
+  gas_stove: { icon: '🔥', query: 'gaz plita' },
+  electric_stove: { icon: '🍳', query: 'elektr plita' },
+  oven: { icon: '🥧', query: 'duxovka' },
+  microwave: { icon: '📦', query: 'mikroto‘lqinli pech' },
+  dishwasher: { icon: '🍽️', query: 'idish yuvish mashinasi' },
+  hood: { icon: '💨', query: 'oshxona vytyajka' },
+  water_heater: { icon: '🚿', query: 'suv isitgich' },
+  heater: { icon: '♨️', query: 'isitgich' },
+  boiler: { icon: '🏠', query: 'isitish qozoni kotyol' },
+  fan: { icon: '🌀', query: 'ventilyator' },
+  air_purifier: { icon: '🍃', query: 'havo tozalagich' },
+  kettle: { icon: '🫖', query: 'elektr choynak' },
+  multicooker: { icon: '🍲', query: 'multivarka' },
+  blender: { icon: '🥤', query: 'blender' },
+  meat_grinder: { icon: '🥩', query: 'go‘sht maydalagich' },
+  coffee: { icon: '☕', query: 'qahva mashinasi' },
+  iron: { icon: '👔', query: 'dazmol' },
+  air_fryer: { icon: '🍟', query: 'aerogril' },
+  toaster: { icon: '🍞', query: 'toster' },
+  hair: { icon: '💇', query: 'fen' },
+  water_dispenser: { icon: '🚰', query: 'kuler suv dispenser' },
+  sewing: { icon: '🧵', query: 'tikuv mashinasi' },
+};
+
+const GROUP_DEFS: Array<{ id: string; title: string; icon: string; keys: string[] }> = [
+  { id: 'large', title: 'Yirik maishiy texnika', icon: '🏠', keys: ['fridge', 'freezer', 'washing', 'dryer', 'dishwasher', 'tv'] },
+  { id: 'climate', title: 'Iqlim va isitish texnikasi', icon: '🌡️', keys: ['ac', 'heater', 'water_heater', 'boiler', 'fan', 'air_purifier'] },
+  { id: 'kitchen_big', title: 'Oshxona: plita va pechlar', icon: '🍳', keys: ['gas_stove', 'electric_stove', 'oven', 'microwave', 'hood'] },
+  { id: 'kitchen_small', title: 'Oshxona: kichik texnika', icon: '☕', keys: ['kettle', 'multicooker', 'blender', 'meat_grinder', 'coffee', 'air_fryer', 'toaster', 'water_dispenser'] },
+  { id: 'home', title: 'Uy va shaxsiy parvarish', icon: '🧹', keys: ['vacuum', 'robot_vacuum', 'iron', 'hair', 'sewing'] },
+];
+
+const ELECTRONICS: CatalogItem[] = [
+  { key: 'smartphone', label: 'Smartfonlar', icon: '📱', query: 'smartfon', brands: ['Samsung', 'Apple iPhone', 'Xiaomi', 'Honor', 'Tecno', 'Infinix', 'Vivo', 'Oppo'] },
+  { key: 'laptop', label: 'Noutbuklar', icon: '💻', query: 'noutbuk', brands: ['Lenovo', 'HP', 'Asus', 'Acer', 'Apple MacBook', 'Dell', 'MSI'] },
+  { key: 'tablet', label: 'Planshetlar', icon: '📲', query: 'planshet', brands: ['Samsung', 'Apple iPad', 'Xiaomi', 'Lenovo', 'Huawei'] },
+  { key: 'watch', label: 'Aqlli soatlar', icon: '⌚', query: 'smart soat', brands: ['Apple Watch', 'Samsung', 'Xiaomi', 'Huawei', 'Amazfit'] },
+  { key: 'headphones', label: 'Quloqchinlar', icon: '🎧', query: 'quloqchin', brands: ['Apple AirPods', 'Samsung', 'JBL', 'Sony', 'Xiaomi'] },
+  { key: 'console', label: 'O‘yin pristavkalari', icon: '🎮', query: 'o‘yin pristavkasi', brands: ['PlayStation 5', 'Xbox', 'Nintendo Switch'] },
+  { key: 'monitor', label: 'Monitorlar', icon: '🖥️', query: 'monitor', brands: ['Samsung', 'LG', 'Asus', 'AOC', 'Xiaomi'] },
+  { key: 'printer', label: 'Printerlar', icon: '🖨️', query: 'printer', brands: ['HP', 'Canon', 'Epson', 'Pantum'] },
+];
+
+/** Yo‘nalishlar ro‘yxati (CATS/BRANDS/COMBOS) asosida tuzilgan tartibli katalog. */
+export const CATALOG_TREE: CatalogGroup[] = [
+  ...GROUP_DEFS.map((g) => ({
+    id: g.id,
+    title: g.title,
+    icon: g.icon,
+    items: g.keys.map((k) => {
+      const c = CATS.find((x) => x.key === k)!;
+      const brands = COMBOS.filter(([, ck]) => ck === k).map(([bk]) => BRANDS.find((b) => b.key === bk)!.label);
+      return { key: k, label: c.label, icon: CAT_META[k]?.icon || '📦', query: CAT_META[k]?.query || c.label, brands };
+    }),
+  })),
+  { id: 'electronics', title: 'Elektronika va gadjetlar', icon: '📱', items: ELECTRONICS },
+];

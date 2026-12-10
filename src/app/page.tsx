@@ -42,6 +42,7 @@ import {
   detectCategoryKey
 } from '@/lib/serpapi';
 import { getStoreBrandConfig } from '@/lib/store-logos';
+import CatalogTree from '@/components/catalog/CatalogTree';
 import { SpecsModal, CompareModal, SameModelModal, CheaperRequestModal, StoreLink } from '@/components/product/ProductModals';
 import { groupSameModel, modelKey } from '@/components/product/model-key';
 import { telegramHeaders } from '@/lib/seller-client';
@@ -56,276 +57,8 @@ interface ChatMessage {
 // =========================================================================
 // 1:1 MAXPROFIT AUTHENTIC KATALOG KATEGORIYALARI (15 TA ASOSIY GURUHLAR)
 // =========================================================================
-const CATALOG_CATEGORIES = [
-  {
-    id: 'smartfonlar',
-    title: 'Smartfonlar',
-    count: '441 ta mahsulot',
-    icon: '📱',
-    iconBg: 'bg-purple-50 text-purple-600',
-    query: 'smartfon',
-  },
-  {
-    id: 'noutbuklar',
-    title: 'Noutbuklar',
-    count: '951 ta mahsulot',
-    icon: '💻',
-    iconBg: 'bg-sky-50 text-sky-600',
-    query: 'noutbuk',
-  },
-  {
-    id: 'planshetlar',
-    title: 'Planshetlar',
-    count: '218 ta mahsulot',
-    icon: '📲',
-    iconBg: 'bg-indigo-50 text-indigo-600',
-    query: 'planshet',
-  },
-  {
-    id: 'televizorlar',
-    title: 'Televizorlar',
-    count: '789 ta mahsulot',
-    icon: '📺',
-    iconBg: 'bg-blue-50 text-blue-600',
-    query: 'televizor',
-  },
-  {
-    id: 'muzlatgichlar',
-    title: 'Muzlatgichlar',
-    count: '752 ta mahsulot',
-    icon: '🧊',
-    iconBg: 'bg-cyan-50 text-cyan-600',
-    query: 'muzlatgich',
-  },
-  {
-    id: 'kir-yuvish',
-    title: 'Kir yuvish mashinalari',
-    count: '906 ta mahsulot',
-    icon: '🫧',
-    iconBg: 'bg-violet-50 text-violet-600',
-    query: 'kir yuvish mashinasi',
-  },
-  {
-    id: 'konditsionerlar',
-    title: 'Konditsionerlar',
-    count: '849 ta mahsulot',
-    icon: '❄️',
-    iconBg: 'bg-sky-50 text-sky-600',
-    query: 'konditsioner inverter',
-  },
-  {
-    id: 'changyutgichlar',
-    title: 'Changyutgichlar',
-    count: '766 ta mahsulot',
-    icon: '🧹',
-    iconBg: 'bg-pink-50 text-pink-600',
-    query: 'changyutgich',
-  },
-  {
-    id: 'quloqchinlar',
-    title: 'Quloqchinlar',
-    count: '748 ta mahsulot',
-    icon: '🎧',
-    iconBg: 'bg-slate-100 text-slate-700',
-    query: 'simsiz quloqchin',
-  },
-  {
-    id: 'smart-soatlar',
-    title: 'Smart soatlar',
-    count: '296 ta mahsulot',
-    icon: '⌚',
-    iconBg: 'bg-indigo-50 text-indigo-600',
-    query: 'smart soat',
-  },
-  {
-    id: 'mikrotolqinli-pechlar',
-    title: 'Mikroto‘lqinli pechlar',
-    count: '452 ta mahsulot',
-    icon: '🍲',
-    iconBg: 'bg-amber-50 text-amber-600',
-    query: 'mikrotolqinli pech',
-  },
-  {
-    id: 'oyin-konsollari',
-    title: 'O‘yin konsollari',
-    count: '28 ta mahsulot',
-    icon: '🎮',
-    iconBg: 'bg-purple-50 text-purple-600',
-    query: 'playstation 5 konsol',
-  },
-  {
-    id: 'isitgichlar',
-    title: 'Isitgichlar',
-    count: '111 ta mahsulot',
-    icon: '🔥',
-    iconBg: 'bg-orange-50 text-orange-600',
-    query: 'isitgich konvektor',
-  },
-  {
-    id: 'tugmali-telefonlar',
-    title: 'Tugmali telefonlar',
-    count: '60 ta mahsulot',
-    icon: '☎️',
-    iconBg: 'bg-rose-50 text-rose-600',
-    query: 'tugmali telefon',
-  },
-  {
-    id: 'suv-isitgichlar',
-    title: 'Suv isitgichlar (boyler)',
-    count: '105 ta mahsulot',
-    icon: '🚿',
-    iconBg: 'bg-cyan-50 text-cyan-600',
-    query: 'boyler suv isitgich',
-  },
-];
 
 // OMMABOP MAHSULOTLAR SARALANMASI (KATALOG VIEW UCHUN)
-const FEATURED_CATALOG_SECTIONS = [
-  {
-    id: 'smartphones',
-    title: 'Smartfonlar',
-    icon: '📱',
-    query: 'smartfon',
-    items: [
-      {
-        title: 'Apple iPhone 15 128GB',
-        price: '10 240 000 so‘m dan',
-        stores: '14 ta do‘konda',
-        image: 'https://images.unsplash.com/photo-1695048133142-1a20484d2569?auto=format&fit=crop&w=400&q=80',
-        query: 'apple iphone 15 128gb'
-      },
-      {
-        title: 'Samsung Galaxy A55 5G 8/128GB',
-        price: '4 150 000 so‘m dan',
-        stores: '18 ta do‘konda',
-        image: 'https://images.unsplash.com/photo-1610945265064-0e34e5519bbf?auto=format&fit=crop&w=400&q=80',
-        query: 'samsung galaxy a55 5g'
-      },
-      {
-        title: 'Xiaomi Redmi Note 13 8/256GB',
-        price: '2 190 000 so‘m dan',
-        stores: '21 ta do‘konda',
-        image: 'https://images.unsplash.com/photo-1598327105666-5b89351aff97?auto=format&fit=crop&w=400&q=80',
-        query: 'xiaomi redmi note 13'
-      },
-      {
-        title: 'Samsung Galaxy S24 Ultra 12/256GB',
-        price: '13 890 000 so‘m dan',
-        stores: '12 ta do‘konda',
-        image: 'https://images.unsplash.com/photo-1580910051074-3eb694886505?auto=format&fit=crop&w=400&q=80',
-        query: 'samsung galaxy s24 ultra'
-      }
-    ]
-  },
-  {
-    id: 'laptops',
-    title: 'Noutbuklar',
-    icon: '💻',
-    query: 'noutbuk',
-    items: [
-      {
-        title: 'Apple MacBook Air M2 13.6" 8/256GB',
-        price: '11 800 000 so‘m dan',
-        stores: '11 ta do‘konda',
-        image: 'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?auto=format&fit=crop&w=400&q=80',
-        query: 'macbook air m2'
-      },
-      {
-        title: 'ASUS TUF Gaming F15 Core i5 RTX 3050',
-        price: '8 450 000 so‘m dan',
-        stores: '9 ta do‘konda',
-        image: 'https://images.unsplash.com/photo-1603302576837-37561b2e2302?auto=format&fit=crop&w=400&q=80',
-        query: 'asus tuf gaming f15'
-      },
-      {
-        title: 'Lenovo IdeaPad 3 15.6" Core i3 8GB/256GB',
-        price: '3 890 000 so‘m dan',
-        stores: '15 ta do‘konda',
-        image: 'https://images.unsplash.com/photo-1588872657578-7efd1f1555ed?auto=format&fit=crop&w=400&q=80',
-        query: 'lenovo ideapad 3'
-      },
-      {
-        title: 'HP Pavilion 15 Core i5 16GB/512GB',
-        price: '6 200 000 so‘m dan',
-        stores: '14 ta do‘konda',
-        image: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=400&q=80',
-        query: 'hp pavilion 15'
-      }
-    ]
-  },
-  {
-    id: 'tvs',
-    title: 'Televizorlar',
-    icon: '📺',
-    query: 'televizor',
-    items: [
-      {
-        title: 'Samsung 55" Crystal UHD 4K Smart TV',
-        price: '5 600 000 so‘m dan',
-        stores: '16 ta do‘konda',
-        image: 'https://images.unsplash.com/photo-1593359677879-a4bb92f829d1?auto=format&fit=crop&w=400&q=80',
-        query: 'samsung 55 crystal uhd 4k'
-      },
-      {
-        title: 'LG 50" 4K UHD Smart ThinQ TV',
-        price: '4 900 000 so‘m dan',
-        stores: '13 ta do‘konda',
-        image: 'https://images.unsplash.com/photo-1461151304267-38535e780c79?auto=format&fit=crop&w=400&q=80',
-        query: 'lg 50 4k smart tv'
-      },
-      {
-        title: 'Artel 43" Smart Android Full HD TV',
-        price: '2 750 000 so‘m dan',
-        stores: '19 ta do‘konda',
-        image: 'https://images.unsplash.com/photo-1552975084-6e027cd345c2?auto=format&fit=crop&w=400&q=80',
-        query: 'artel 43 smart tv'
-      },
-      {
-        title: 'TCL 55" QLED 4K Google TV HDR10+',
-        price: '4 800 000 so‘m dan',
-        stores: '12 ta do‘konda',
-        image: 'https://images.unsplash.com/photo-1593784991095-a205069470b6?auto=format&fit=crop&w=400&q=80',
-        query: 'tcl 55 qled 4k'
-      }
-    ]
-  },
-  {
-    id: 'aircon',
-    title: 'Konditsionerlar',
-    icon: '❄️',
-    query: 'konditsioner inverter',
-    items: [
-      {
-        title: 'Shivaki 12 Inverter Smart WI-FI',
-        price: '4 300 000 so‘m dan',
-        stores: '14 ta do‘konda',
-        image: 'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?auto=format&fit=crop&w=400&q=80',
-        query: 'shivaki 12 inverter'
-      },
-      {
-        title: 'Artel Grand Inverter 12 35 kv.m',
-        price: '4 100 000 so‘m dan',
-        stores: '17 ta do‘konda',
-        image: 'https://images.unsplash.com/photo-1585338107529-13afc5f02586?auto=format&fit=crop&w=400&q=80',
-        query: 'artel grand inverter 12'
-      },
-      {
-        title: 'LG Dual Inverter 12 Plasmaster Plus',
-        price: '6 700 000 so‘m dan',
-        stores: '10 ta do‘konda',
-        image: 'https://images.unsplash.com/photo-1517420704952-d9f39e95b43e?auto=format&fit=crop&w=400&q=80',
-        query: 'lg dual inverter 12'
-      },
-      {
-        title: 'Midea Blanc 09 Eco Inverter',
-        price: '3 500 000 so‘m dan',
-        stores: '12 ta do‘konda',
-        image: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=400&q=80',
-        query: 'midea blanc 09 inverter'
-      }
-    ]
-  }
-];
 
 export default function ArzonOlingSearchPage() {
   // 1. Search Query State (Boshlang'ich holatda televizor qidirmaydi, foydalanuvchi yozganini qidiradi)
@@ -388,7 +121,7 @@ export default function ArzonOlingSearchPage() {
   // 10. AI Chat inside Drawer
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([
     {
-      id: 'welcome_iqtisodchi',
+      id: 'welcome_arzon_oling',
       role: 'model',
       content: 'Assalomu alaykum! Men "Arzon oling" aqlli xarid maslahatchisiman (Claude AI). Sizga har qanday mahsulot narxlari, texnik taqqoslovlar, yetkazib berish yoki erkin savollaringiz bo‘yicha yordam berishga tayyorman. Qanday savolingiz bor?',
       timestamp: 'Hozir'
@@ -809,17 +542,13 @@ export default function ArzonOlingSearchPage() {
               className="mp-logo bg-transparent border-0 p-0 text-left cursor-pointer shrink-0" 
               aria-label="Arzon oling"
             >
-              <div className="mp-logo-mark">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-                </svg>
-              </div>
+              <img src="/logo-mark.png" alt="" width={40} height={40} className="w-10 h-10 object-contain shrink-0" />
               <div className="flex flex-col">
                 <span className="font-extrabold text-[19px] tracking-tight text-[#0F172A] leading-none">
-                  Iqtisod<span className="text-[#6366F1]">chi</span>
+                  Arzon <span className="text-[#0EA5E9]">oling</span>
                 </span>
                 <span className="text-[9px] uppercase tracking-wider font-bold text-[#64748B]">
-                  intellektual xarid dasturi
+                  arzon narxda xarid qiling
                 </span>
               </div>
             </button>
@@ -952,13 +681,9 @@ export default function ArzonOlingSearchPage() {
                 className="flex items-center gap-1.5 bg-transparent border-0 p-0 text-left cursor-pointer" 
                 aria-label="Arzon oling"
               >
-                <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-[#6366F1] to-[#8B5CF6] text-white flex items-center justify-center shadow-xs">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-                  </svg>
-                </div>
+                <img src="/logo-mark.png" alt="" width={40} height={40} className="w-10 h-10 object-contain shrink-0" />
                 <span className="font-extrabold text-base tracking-tight text-[#0F172A] leading-none">
-                  Iqtisod<span className="text-[#6366F1]">chi</span>
+                  Arzon <span className="text-[#0EA5E9]">oling</span>
                 </span>
               </button>
 
@@ -1091,7 +816,7 @@ export default function ArzonOlingSearchPage() {
             {/* Title & Description */}
             <h1 className="text-3xl font-extrabold text-[#0F172A] tracking-tight">Katalog</h1>
             <p className="text-sm text-[#64748B] mt-1.5 font-medium">
-              Har bir mahsulot — bitta kartochka: barcha do‘konlardagi narxlar, narx tarixi va xususiyatlar.
+              Toifani tanlang yoki mahsulot nomini yozing: O‘zbekiston do‘konlaridagi narxlar, xususiyatlar va solishtirish bir joyda.
             </p>
 
             {/* Asosiy Qidiruv Markazi (Hero Search Engine - Asosiy Katta Komponent) */}
@@ -1165,93 +890,9 @@ export default function ArzonOlingSearchPage() {
               </div>
             </div>
 
-            {/* 15 Ta Asosiy Kategoriya Kartochkalari (1:1 MaxProfit kabi) */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5 mt-6">
-              {CATALOG_CATEGORIES.map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery(cat.query);
-                    executeSearch(cat.query);
-                  }}
-                  className="bg-white rounded-2xl p-4 border border-[#E7E9F2] hover:border-[#6366F1]/50 hover:shadow-md transition-all duration-200 cursor-pointer flex flex-col justify-between text-left group"
-                >
-                  <div className={`w-12 h-12 rounded-xl flex items-center justify-center text-2xl mb-3 ${cat.iconBg} group-hover:scale-105 transition-transform`}>
-                    <span>{cat.icon}</span>
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-sm text-[#0F172A] group-hover:text-[#6366F1] transition-colors leading-snug">
-                      {cat.title}
-                    </h3>
-                    <p className="text-xs text-[#94A3B8] font-medium mt-1">
-                      {cat.count}
-                    </p>
-                  </div>
-                </button>
-              ))}
-            </div>
+            {/* Tartibli katalog: guruh → toifa → brend */}
+            <CatalogTree onSearch={(q) => { setSearchQuery(q); executeSearch(q); }} />
 
-            {/* Ommabop Mahsulotlar Bo'limlari (Smartfonlar, Noutbuklar, TV, Konditsionerlar) */}
-            <div className="mt-12 space-y-10">
-              {FEATURED_CATALOG_SECTIONS.map((sec) => (
-                <section key={sec.id} className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xl">{sec.icon}</span>
-                      <h2 className="text-xl font-extrabold text-[#0F172A] tracking-tight">{sec.title}</h2>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSearchQuery(sec.query);
-                        executeSearch(sec.query);
-                      }}
-                      className="text-xs font-bold text-[#6366F1] hover:text-[#4F46E5] flex items-center gap-1 group cursor-pointer"
-                    >
-                      <span>Barchasi</span>
-                      <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    {sec.items.map((item, idx) => (
-                      <div
-                        key={idx}
-                        onClick={() => {
-                          setSearchQuery(item.query);
-                          executeSearch(item.query);
-                        }}
-                        className="bg-white rounded-2xl p-4 border border-[#E7E9F2] hover:border-[#6366F1]/40 hover:shadow-md transition-all duration-200 cursor-pointer flex flex-col justify-between group"
-                      >
-                        <div className="h-44 w-full rounded-xl bg-[#F8FAFC] flex items-center justify-center p-3 mb-3 overflow-hidden">
-                          <img
-                            src={item.image}
-                            alt={item.title}
-                            className="max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-200"
-                            loading="lazy"
-                          />
-                        </div>
-                        <div>
-                          <h4 className="font-bold text-sm text-[#0F172A] group-hover:text-[#6366F1] transition-colors line-clamp-2 min-h-[40px]">
-                            {item.title}
-                          </h4>
-                          <div className="mt-3 flex items-baseline justify-between pt-2 border-t border-[#F1F3F9]">
-                            <div>
-                              <span className="text-[11px] text-[#64748B] block font-medium">Boshlang‘ich narx:</span>
-                              <span className="font-extrabold text-sm text-[#0F172A]">{item.price}</span>
-                            </div>
-                            <span className="text-[11px] font-bold text-[#6366F1] bg-[#EEF0FF] px-2 py-0.5 rounded-md">
-                              {item.stores}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              ))}
-            </div>
           </div>
         )}
 
@@ -1661,7 +1302,7 @@ export default function ArzonOlingSearchPage() {
       </button>
 
       {/* =========================================================================
-          4. AI COGNITIVE DRAWER ("ONGLI TIZIM" & BOSH IQTISODCHI)
+          4. AI COGNITIVE DRAWER ("ONGLI TIZIM" & BOSH MASLAHATCHI)
           ========================================================================= */}
       {isAiDrawerOpen && (
         <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-xs animate-fade-in">

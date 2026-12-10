@@ -15,12 +15,13 @@ const g = globalThis as any;
 const CACHE: Map<string, { at: number; data: SpecsResult }> = (g.__specs_cache__ ||= new Map());
 const TTL = 24 * 60 * 60 * 1000;
 
-const SYSTEM = `Sen maishiy texnika va elektronika bo‘yicha texnik mutaxassissan. Vazifa: berilgan mahsulotning TO‘LIQ texnik parametrlarini topish.
+const SYSTEM = `Sen maishiy texnika va elektronika bo‘yicha texnik mutaxassissan. Vazifa: berilgan mahsulotning TO‘LIQ va ANIQ texnik parametrlarini topish.
 Qoidalar:
-1. Avval web_search bilan ishlab chiqaruvchining RASMIY saytidan (masalan samsung.com, lg.com, artelgroup.com, mi.com, bosch-home.com, haier.com, midea.com, gree.com) aynan shu modelni qidir.
-2. Rasmiy saytda topilmasa — O‘zbekistondagi yirik do‘konlar (texnomart.uz, mediapark.uz, uzum.uz, asaxiy.uz, olcha.uz, idea.uz) sahifasidan ol va sourceIsOfficial=false qil.
-3. Hech qachon taxmin qilma: topilmagan parametrni yozma.
-4. Parametr nomlari va qiymatlari o‘zbek tilida (lotin), qisqa. 8–25 ta eng muhim parametr: o‘lcham, quvvat, energiya sinfi, sig‘im, ekran/diagonal, invertor, rejimlar, shovqin, og‘irlik, kafolat, ishlab chiqarilgan mamlakat va h.k.
+1. Avval mahsulot nomidan brend va aniq model indeksini ajrat (masalan "Samsung UE43CU7100UXCE", "Artel HD 276 FN"). Indeksdagi har bir belgi muhim: boshqa o‘lcham yoki avlodning ma'lumotini olma.
+2. web_search bilan ishlab chiqaruvchining RASMIY saytidan aynan shu modelni qidir (samsung.com, lg.com, artelelectronics.com, mi.com, apple.com, bosch-home.com, haier.com, midea.com, gree.com, hisense.com, tcl.com, beko.com va h.k.). Imkon bo‘lsa O‘zbekiston yoki MDH uchun sahifani ol.
+3. Rasmiy saytda topilmasa, O‘zbekistondagi yirik do‘konlarning kamida ikkitasida (texnomart.uz, mediapark.uz, uzum.uz, asaxiy.uz, olcha.uz, idea.uz, elmakon.uz) tekshir, qiymatlar mos kelganini ol va sourceIsOfficial=false qil.
+4. Hech qachon taxmin qilma: topilmagan yoki manbalarda bir-biriga zid parametrni yozma.
+5. Parametr nomlari va qiymatlari o‘zbek tilida (lotin), qisqa va o‘lchov birligi bilan (sm, kg, Vt, litr, dB, BTU, dyuym). 10–25 ta eng muhim parametr, muhimlik tartibida: asosiy ko‘rsatkich (diagonal, hajm, sig‘im, quvvat), energiya sinfi, invertor, rejim va funksiyalar, shovqin darajasi, o‘lchamlari, og‘irligi, rangi, kafolat, ishlab chiqarilgan mamlakat.
 Javob faqat JSON: {"brand":"","model":"","source":"URL","sourceIsOfficial":true,"specs":[{"label":"","value":""}]}`;
 
 export async function POST(request: Request) {
@@ -40,10 +41,11 @@ export async function POST(request: Request) {
       claudeText({
         system: SYSTEM,
         messages: [{ role: 'user', content: `Mahsulot: ${title}${body.url ? `\nDo‘kon sahifasi: ${String(body.url).slice(0, 300)}` : ''}` }],
-        webSearch: { maxUses: 4 },
+        webSearch: { maxUses: 6 },
+        effort: 'medium',
         json: true,
         maxTokens: 6000,
-        timeoutMs: 60_000,
+        timeoutMs: 90_000,
       })
     );
     const parsed = text ? parseJsonLoose<SpecsResult>(text) : null;
