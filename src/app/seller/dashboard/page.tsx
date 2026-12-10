@@ -207,7 +207,7 @@ export default function SellerDashboardPage() {
       </div>
       {r.currentPrice && (
         <p className="text-xs text-slate-600">
-          Do‘kondagi narx: <b>{r.currentPrice}</b>
+          Do‘kondagi narx: <b>{Number(r.currentPrice) > 0 ? `${Number(r.currentPrice).toLocaleString('ru-RU')} so‘m` : r.currentPrice}</b>
           {r.currentStore ? ` (${r.currentStore})` : ''}
         </p>
       )}
@@ -234,7 +234,8 @@ export default function SellerDashboardPage() {
 
   return (
     <div className="min-h-screen pb-16">
-      <header className="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between">
+      <header className="bg-white border-b border-slate-200">
+        <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
         <div className="flex items-center gap-2 min-w-0">
           <Store className="w-5 h-5 text-brand-600 shrink-0" />
           <div className="min-w-0">
@@ -257,6 +258,7 @@ export default function SellerDashboardPage() {
             <LogOut className="w-4 h-4" />
           </button>
         </div>
+      </div>
       </header>
 
       <div className="max-w-3xl mx-auto px-3 pt-3 space-y-3">

@@ -25,6 +25,8 @@ export function RegionDistrictPicker({
   onChange: (regions: string[], districts: string[]) => void;
 }) {
   const [open, setOpen] = useState<string | null>(null);
+  // Tumanlar bo‘limi sukut bo‘yicha yopiq: ko‘p viloyat tanlanganda sahifa cho‘zilib ketmasin
+  const [showDistricts, setShowDistricts] = useState(districts.length > 0);
   const all = UZBEKISTAN_REGIONS as string[];
   const allOn = regions.length === all.length;
 
@@ -65,10 +67,21 @@ export function RegionDistrictPicker({
 
       {regions.length > 0 && (
         <div className="space-y-2 pt-1">
-          <p className="text-xs font-bold text-slate-700">
-            Tumanlar <span className="font-normal text-slate-500">(ixtiyoriy — tanlamasangiz butun viloyat bo‘ylab talablar keladi)</span>
-          </p>
-          {regions.map((r) => {
+          <button
+            type="button"
+            onClick={() => setShowDistricts(!showDistricts)}
+            aria-expanded={showDistricts}
+            className="w-full flex items-center justify-between gap-2 text-left px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50"
+          >
+            <span className="text-xs font-bold text-slate-700">
+              Tumanlarni aniqlashtirish{' '}
+              <span className="font-normal text-slate-500">
+                (ixtiyoriy{districts.length > 0 ? ` · ${districts.length} ta tuman tanlangan` : ' · hozir butun viloyatlar bo‘ylab'})
+              </span>
+            </span>
+            {showDistricts ? <ChevronUp className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
+          </button>
+          {showDistricts && regions.map((r) => {
             const picked = districts.filter((d) => d.startsWith(`${r}|`));
             const list = REGION_DISTRICTS[r] || [];
             const isOpen = open === r;

@@ -170,7 +170,16 @@ export default function ArzonOlingSearchPage() {
 
   const getProductAlternatives = (targetItem: SerpProductItem) => {
     // Faqat haqiqiy qidiruv natijalari — o'ylab topilgan mahsulot/narx ko'rsatilmaydi
-    return products.filter(p => p.id !== targetItem.id).slice(0, 3);
+    // Aynan shu model boshqa do'konlarda emas, balki boshqa modellar (har modeldan eng arzoni)
+    const targetKey = modelKey(targetItem.title);
+    const seen = new Set<string>();
+    return products.filter((p) => {
+      if (p.id === targetItem.id) return false;
+      const k = modelKey(p.title) || p.title.toLowerCase();
+      if ((targetKey && k === targetKey) || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    }).slice(0, 4);
   };
 
   // Load favorites from localStorage
@@ -280,7 +289,7 @@ export default function ArzonOlingSearchPage() {
         // AI Advice
         const advice = data.ai_reply || data.message || '';
         setAiAdvice(advice);
-        const chips = data.dynamic_chips || ['55 duym OLED', '65 duym 4K', 'Artel televizor', 'Artel konditsioner'];
+        const chips = Array.isArray(data.dynamic_chips) ? data.dynamic_chips : [];
         setDynamicChips(chips);
 
         // Save in client cache for sub-millisecond reuse
@@ -681,8 +690,8 @@ export default function ArzonOlingSearchPage() {
                 className="flex items-center gap-1.5 bg-transparent border-0 p-0 text-left cursor-pointer" 
                 aria-label="Arzon oling"
               >
-                <img src="/logo-mark.png" alt="" width={40} height={40} className="w-10 h-10 object-contain shrink-0" />
-                <span className="font-extrabold text-base tracking-tight text-[#0F172A] leading-none">
+                <img src="/logo-mark.png" alt="" width={40} height={40} className="w-8 h-8 object-contain shrink-0" />
+                <span className="font-extrabold text-[15px] tracking-tight text-[#0F172A] leading-none">
                   Arzon <span className="text-[#0EA5E9]">oling</span>
                 </span>
               </button>
@@ -708,7 +717,7 @@ export default function ArzonOlingSearchPage() {
                 <button 
                   type="button" 
                   onClick={() => setIsRegionModalOpen(true)}
-                  className="flex items-center gap-0.5 px-2 py-1 rounded-lg text-xs font-bold text-[#475569] bg-white border border-[#E7E9F2] max-w-[90px] truncate"
+                  className="flex items-center gap-0.5 px-2 py-1 rounded-lg text-xs font-bold text-[#475569] bg-white border border-[#E7E9F2] max-w-[84px] truncate"
                   title="Yetkazib berish hududi"
                 >
                   <MapPin className="w-3 h-3 text-[#6366F1] shrink-0" />
@@ -805,7 +814,7 @@ export default function ArzonOlingSearchPage() {
             A. KATALOG VIEW (MaxProfit 1:1 ko'rinishi) - activeQuery bo'lmaganda
             ===================================================================== */}
         {!activeQuery && (
-          <div className="max-w-[1180px] mx-auto px-4 py-8">
+          <div className="max-w-[1120px] mx-auto px-4 py-8">
             {/* Breadcrumb */}
             <div className="text-xs font-semibold text-[#64748B] mb-2 flex items-center gap-1.5">
               <span>Arzon oling</span>
@@ -1171,13 +1180,12 @@ export default function ArzonOlingSearchPage() {
                           {prod.deliveryInfo && <span>🚚 {prod.deliveryInfo}</span>}
                           {prod.warranty && <span>🛡️ {prod.warranty}</span>}
                         </div>
-
-                        <div className="rnasiya">
-                          <span className="nas-ico">💳 Muddatli to‘lov:</span>
-                          <span className="nas-chip">
-                            {prod.installment || "Alif Nasiya / Muddatli to'lov"}
-                          </span>
-                        </div>
+                        {prod.installment && (
+                          <div className="rnasiya">
+                            <span className="nas-ico">💳 Muddatli to‘lov:</span>
+                            <span className="nas-chip">{prod.installment}</span>
+                          </div>
+                        )}
                       </div>
 
                       {/* 3. Price */}
@@ -1205,12 +1213,12 @@ export default function ArzonOlingSearchPage() {
 
                       {/* 4. Action (Yanada arzonroq olish, Alternativlari, Texnik tasnifi, Solishtirish) */}
                       <div className="ract flex flex-wrap sm:flex-col items-end gap-2" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                        <div className="flex items-center gap-1 sm:gap-1.5 flex-wrap justify-between sm:justify-end w-full sm:w-auto">
                           {/* Solishtirish toggle */}
                           <button
                             type="button"
                             onClick={(e) => toggleCompare(prod, e)}
-                            className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition flex items-center gap-1 cursor-pointer ${
+                            className={`px-1.5 sm:px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition flex items-center gap-1 cursor-pointer ${
                               isCompared 
                                 ? 'bg-amber-500 text-white border-amber-600 shadow-sm' 
                                 : 'bg-white border-[#E7E9F2] text-[#64748B] hover:text-[#0F172A] hover:bg-[#F1F3FB]'
@@ -1229,11 +1237,11 @@ export default function ArzonOlingSearchPage() {
                               setAlternativesProduct(prod);
                               setIsAlternativesModalOpen(true);
                             }}
-                            className="px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-[#4338CA] text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
+                            className="px-1.5 sm:px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-[#4338CA] text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
                             title="Ushbu modelning arzonroq yoki sifatli muqobillari"
                           >
                             <RefreshCw className="w-3.5 h-3.5 text-[#6366F1]" />
-                            <span>Alternativlari</span>
+                            <span>Muqobillar</span>
                           </button>
 
                           {/* Texnik tasnifi */}
@@ -1244,7 +1252,7 @@ export default function ArzonOlingSearchPage() {
                               setSpecsProduct(prod);
                               setIsSpecsModalOpen(true);
                             }}
-                            className="px-2.5 py-1.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-[#475569] text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
+                            className="px-1.5 sm:px-2.5 py-1.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-[#475569] text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
                             title="Mahsulotning texnik parametrlari"
                           >
                             <SlidersHorizontal className="w-3.5 h-3.5 text-stone-500" />
@@ -1767,6 +1775,11 @@ export default function ArzonOlingSearchPage() {
             </div>
 
             <div className="space-y-3">
+              {getProductAlternatives(alternativesProduct).length === 0 && (
+                <p className="text-sm text-[#64748B] bg-[#FAFBFD] border border-[#E7E9F2] rounded-2xl p-4">
+                  Bu qidiruvda boshqa model topilmadi. Kengroq so‘z bilan qidirib ko‘ring yoki AI maslahatchidan muqobil so‘rang.
+                </p>
+              )}
               {getProductAlternatives(alternativesProduct).map((alt) => (
                 <div key={alt.id} className="p-3.5 rounded-2xl border border-[#E7E9F2] bg-[#FAFBFD] hover:bg-white flex flex-col sm:flex-row items-center justify-between gap-3 transition">
                   <div className="flex items-center gap-3">

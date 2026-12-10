@@ -55,7 +55,7 @@ export default function SellerLoginPage() {
 
   return (
     <div className="min-h-[80vh] flex items-center justify-center px-4 py-12">
-      <div className="w-full max-w-md bg-white rounded-3xl p-6 sm:p-8 border border-orange-100 shadow-2xl space-y-6">
+      <div className="w-full max-w-md bg-white rounded-3xl p-6 sm:p-8 border border-brand-100 shadow-2xl space-y-6">
         <div className="text-center space-y-2">
           <div className="w-14 h-14 rounded-2xl gradient-copper-header text-white flex items-center justify-center mx-auto shadow-lg shadow-brand-500/25">
             <Store className="w-7 h-7" />

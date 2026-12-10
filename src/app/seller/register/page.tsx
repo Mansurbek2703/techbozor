@@ -189,7 +189,7 @@ export default function SellerRegisterPage() {
             ))}
           </ul>
           <label className="flex items-start gap-2 text-xs font-bold text-slate-800 pt-1">
-            <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} className="mt-0.5 w-4 h-4 accent-orange-600" />
+            <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} className="mt-0.5 w-4 h-4 accent-brand-600" />
             Yuqoridagi shartlarni o‘qidim va to‘liq roziman. Javobgarlik menda.
           </label>
         </div>

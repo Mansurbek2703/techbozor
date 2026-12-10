@@ -155,25 +155,28 @@ export default function RequestDetailPage({ params }: { params: { id: string } }
       </div>
 
       {/* TALAB KARTASI */}
-      <div className="bg-white rounded-3xl p-6 sm:p-8 border border-orange-100 shadow-xl space-y-5">
+      <div className="bg-white rounded-3xl p-6 sm:p-8 border border-brand-100 shadow-xl space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-stone-100 pb-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-md bg-orange-100 text-brand-800 text-xs font-black">
+              <span className="px-2.5 py-0.5 rounded-md bg-brand-100 text-brand-800 text-xs font-black">
                 {requestItem.id}
               </span>
-              <span className="text-xs font-bold text-stone-400">
-                {categoryData?.name || requestItem.category}
-              </span>
+              {categoryData?.name && requestItem.category !== 'other' && (
+                <span className="text-xs font-bold text-stone-400">{categoryData.name}</span>
+              )}
             </div>
             <h1 className="text-xl sm:text-2xl font-black text-stone-900">
-              {requestItem.description}
+              {requestItem.productTitle || requestItem.description}
             </h1>
+            {requestItem.productTitle && requestItem.description && requestItem.description !== requestItem.productTitle && (
+              <p className="text-sm text-stone-600">{requestItem.description}</p>
+            )}
           </div>
 
           <div>
             {requestItem.status === 'active' ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-orange-50 text-brand-700 text-xs font-bold border border-orange-200">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-brand-50 text-brand-700 text-xs font-bold border border-brand-200">
                 <span className="w-2 h-2 rounded-full bg-brand-500 animate-pulse"></span>
                 Faol talab
               </span>
@@ -192,9 +195,11 @@ export default function RequestDetailPage({ params }: { params: { id: string } }
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs sm:text-sm">
           <div className="p-3 bg-stone-50 rounded-2xl border border-stone-200">
-            <span className="text-stone-400 block text-xs font-semibold">Mijoz budjeti:</span>
+            <span className="text-stone-400 block text-xs font-semibold">
+              {requestItem.currentStore ? `Do‘kondagi narx (${requestItem.currentStore}):` : 'Mo‘ljal narx:'}
+            </span>
             <span className="text-lg font-black text-brand-600">
-              {requestItem.budget.toLocaleString('uz-UZ')} so‘m
+              {requestItem.budget > 0 ? `${requestItem.budget.toLocaleString('ru-RU')} so‘m` : 'ko‘rsatilmagan'}
             </span>
           </div>
 
@@ -258,7 +263,7 @@ export default function RequestDetailPage({ params }: { params: { id: string } }
           <div className="bg-white rounded-3xl p-8 border border-stone-200 text-center space-y-2 shadow-sm">
             <Store className="w-10 h-10 text-stone-300 mx-auto" />
             <p className="font-bold text-sm text-stone-700">Hozircha sotuvchilar taklif kiritmoqda</p>
-            <p className="text-xs text-stone-500">Taklif kiritilishi bilan telefoningizga SMS orqali xabarnoma boradi.</p>
+            <p className="text-xs text-stone-500">Taklif kelishi bilan Telegram botdan xabar olasiz.</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -269,7 +274,7 @@ export default function RequestDetailPage({ params }: { params: { id: string } }
               return (
                 <div 
                   key={offer.id}
-                  className="bg-white rounded-3xl border-2 border-orange-100 overflow-hidden shadow-md hover:border-brand-400 transition flex flex-col justify-between"
+                  className="bg-white rounded-3xl border-2 border-brand-100 overflow-hidden shadow-md hover:border-brand-400 transition flex flex-col justify-between"
                 >
                   <div className="p-5 space-y-4">
                     <div className="flex items-center justify-between border-b border-stone-100 pb-3">
@@ -288,7 +293,7 @@ export default function RequestDetailPage({ params }: { params: { id: string } }
                         </div>
                       </div>
 
-                      <span className="px-2.5 py-0.5 bg-orange-100 text-brand-800 text-[11px] font-bold rounded-full">
+                      <span className="px-2.5 py-0.5 bg-brand-100 text-brand-800 text-[11px] font-bold rounded-full">
                         {offer.condition === 'new' ? 'Yangi' : 'Ideal'}
                       </span>
                     </div>
@@ -304,7 +309,7 @@ export default function RequestDetailPage({ params }: { params: { id: string } }
                         </div>
                       )}
                       <div className="space-y-1 flex-1">
-                        <span className="text-[10px] uppercase font-bold text-brand-700 bg-orange-50 px-2 py-0.5 rounded">
+                        <span className="text-[10px] uppercase font-bold text-brand-700 bg-brand-50 px-2 py-0.5 rounded">
                           {offer.brand}
                         </span>
                         <h3 className="font-extrabold text-sm sm:text-base text-stone-900 line-clamp-2">
@@ -339,7 +344,7 @@ export default function RequestDetailPage({ params }: { params: { id: string } }
                     </div>
 
                     {offer.description && (
-                      <div className="text-xs text-stone-700 bg-orange-50/50 border border-orange-100 p-3 rounded-2xl leading-relaxed">
+                      <div className="text-xs text-stone-700 bg-brand-50/50 border border-brand-100 p-3 rounded-2xl leading-relaxed">
                         <strong className="text-brand-900 block font-semibold mb-0.5">Sotuvchi izohi:</strong>
                         {offer.description}
                       </div>
