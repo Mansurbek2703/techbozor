@@ -605,7 +605,10 @@ export function parseUzbekPrice(rawVal: any): number | null {
   const cleaned = valStr.replace(/[^\d]/g, '');
   if (!cleaned) return null;
   const num = parseInt(cleaned, 10);
-  return isNaN(num) || num <= 0 ? null : num;
+  // Faqat haqiqiy narxga o'xshash qiymat: qisqa matn va 1 000 so'mdan katta son.
+  // Aks holda sarlavhadagi o'lcham ("55 dyuym") yoki uzun matndagi tasodifiy raqamlar narx bo'lib qoladi.
+  if (isNaN(num) || num < 1000 || num > 5_000_000_000 || valStr.length > 40) return null;
+  return num;
 }
 
 /**
@@ -1909,9 +1912,15 @@ export async function searchLocalProducts(
     return cached.data;
   }
 
+  // O'lchov so'zi ("55 dyuym") do'kon sarlavhalarida odatda 55" ko'rinishida yoziladi — so'z olib tashlanadi, son qoladi
+  const providerTerm = cleanSearchTerm
+    .replace(/(^|\s)(dyuym(li|lik)?|duym(li)?|inch(es)?|дюйм[а-яё]*)(?=\s|$)/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim() || cleanSearchTerm;
+
   // 1-QADAM: provayderlar zanjiri PARALLEL (har biri breaker + timeout ichida)
   const runs = await Promise.all(
-    SEARCH_PROVIDERS.map((p) => runProvider(p, cleanSearchTerm, catKey, category, targetRegion))
+    SEARCH_PROVIDERS.map((p) => runProvider(p, providerTerm, catKey, category, targetRegion))
   );
   const byName = Object.fromEntries(runs.map((r) => [r.name, r.items]));
   console.log('[search]', cleanSearchTerm, runs.map((r) => `${r.name}:${r.status}:${r.items.length}`).join(' '));

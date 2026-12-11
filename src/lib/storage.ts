@@ -644,8 +644,17 @@ export function productKey(title: string): string {
 export async function recordPrices(
   items: Array<{ title: string; source: string; price: number; url?: string; region?: string }>
 ): Promise<number> {
-  const valid = items.filter((i) => i.title && i.source && Number.isFinite(i.price) && i.price >= 1000);
-  if (valid.length === 0) return 0;
+  const usable = items.filter((i) => i.title && i.source && Number.isFinite(i.price) && i.price >= 1000);
+  if (usable.length === 0) return 0;
+  // Bitta so'rovda bir xil (mahsulot, do'kon) juftligi ikki marta kelsa PostgreSQL ON CONFLICT xato beradi —
+  // har juftlikdan eng arzon narx qoldiriladi
+  const byKey = new Map<string, (typeof usable)[number]>();
+  for (const i of usable) {
+    const k = `${productKey(i.title)}\u0000${i.source}`;
+    const prev = byKey.get(k);
+    if (!prev || i.price < prev.price) byKey.set(k, i);
+  }
+  const valid = Array.from(byKey.values());
   const keys = valid.map((i) => productKey(i.title));
   await query(
     `INSERT INTO price_history (product_key,title,source,price,url,region)
