@@ -1,4 +1,4 @@
-import { analyzeIntent, assessResults, enrichImages, writeAnalysis, factualSummary, alternativeIntent, AssessedItem } from './search-quality';
+import { analyzeIntent, assessResults, enrichImages, writeAnalysis, factualSummary, alternativeIntent, pickAcrossStores, AssessedItem } from './search-quality';
 import { recordPrices } from './storage';
 import { llmCompleteJson } from './llm';
 import { claudeText, hasAnthropic } from './anthropic';
@@ -1494,7 +1494,7 @@ export async function runEcommerceAgentPipeline(
       }
     }
     const tSearch = Date.now() - t0 - tIntent;
-    let cleanProducts: SerpProductItem[] = assessed.items.slice(0, 24);
+    let cleanProducts: SerpProductItem[] = pickAcrossStores(assessed.items, 24);
 
     // 4) Rasm + AI xulosa parallel
     const [imagesFound, analysis] = await Promise.all([

@@ -82,7 +82,7 @@ const LISTING_URL_RE =
   /\/(category|categories|catalog|katalog|kategoriya|brand|brands|collections?|search|poisk)(\/|\?|$)|\/products\/category|catalog--|\/c\/\d+/i;
 const LISTING_TITLE_RE =
   /(otzyv|sotib oling|sotib olish|narxlari|so'mdan|marketpleys|internet[- ]?do'kon|internet[- ]?magazin|kupit v|ceny na|tseny na|yandex market$|katalog|mavjud yo'q|eksklyuziv tovarlar|muddatli to'lovga sotib|arzon narxlardagi)/;
-const DIRECT_PROVIDERS = new Set(['local_sellers', 'olcha', 'asaxiy', 'maxprofit']);
+const DIRECT_PROVIDERS = new Set(['local_sellers', 'olcha', 'asaxiy', 'maxprofit', 'glotr', 'alif']);
 
 function isListingPage(item: SerpProductItem): boolean {
   const link = String(item.link || '');
@@ -313,6 +313,30 @@ export function assessResults(items: SerpProductItem[], intent: SearchIntent, ra
     return ta - tb || (a.priceNumber as number) - (b.priceNumber as number);
   });
   return { items: out, stats: { input: items.length, kept: out.length, dropped, relaxed } };
+}
+
+/**
+ * Yakuniy ro'yxatni do'konlar bo'yicha adolatli tanlaydi: bitta do'kon (masalan 20 ta arzon taklif bilan)
+ * boshqa do'konlarni siqib chiqarmasligi uchun navbatma-navbat olinadi. Tanlanganlar asl tartibida qaytadi.
+ */
+export function pickAcrossStores<T extends { source?: string }>(items: T[], limit: number): T[] {
+  if (items.length <= limit) return items;
+  const queues = new Map<string, number[]>();
+  items.forEach((it, idx) => {
+    const key = String(it.source || '').toLowerCase().trim() || '-';
+    if (!queues.has(key)) queues.set(key, []);
+    queues.get(key)!.push(idx);
+  });
+  const lists = Array.from(queues.values());
+  const picked: number[] = [];
+  for (let round = 0; picked.length < limit; round++) {
+    let added = false;
+    for (const q of lists) {
+      if (round < q.length && picked.length < limit) { picked.push(q[round]); added = true; }
+    }
+    if (!added) break;
+  }
+  return picked.sort((a, b) => a - b).map((i) => items[i]);
 }
 
 // ---------------------------------------------------------------- 3) rasmlar
