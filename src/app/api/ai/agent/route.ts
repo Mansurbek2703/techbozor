@@ -25,6 +25,7 @@ export async function POST(request: Request) {
       feature,
       turn_count,
       clarification_payload,
+      defer_analysis: body.defer_analysis === true,
     });
 
     return NextResponse.json({
@@ -42,6 +43,11 @@ export async function POST(request: Request) {
       ui_mode: agentResult.ui_mode,
       ai_reply: agentResult.ai_reply,
       products: agentResult.products,
+      analysis_pending: (agentResult as any).analysis_pending === true,
+      understood: (agentResult as any).search_quality?.intent
+        ? { product: (agentResult as any).search_quality.intent.product, brand: (agentResult as any).search_quality.intent.brand, model: (agentResult as any).search_quality.intent.model }
+        : null,
+      alternatives: (agentResult as any).search_quality?.alternatives === true,
       price_insight: agentResult.price_insight,
       best_banner: agentResult.best_banner,
       total_results_count: agentResult.total_results_count,

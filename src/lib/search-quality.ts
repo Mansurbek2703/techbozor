@@ -234,6 +234,15 @@ const median = (a: number[]) => {
   return s.length ? s[Math.floor(s.length / 2)] : 0;
 };
 
+/** So'rovdagi aniq o'lchamlar: "50 dyuym", "55\"", "7 kg", "256 gb", "9 litr" → ['50'] ... */
+export function requestedSizes(rawQuery: string): string[] {
+  const q = String(rawQuery || '').toLowerCase();
+  const out = new Set<string>();
+  const re = /(\d{1,4})\s*(?:dyuym\w*|duym\w*|inch\w*|дюйм[а-яё]*|"|''|″|kg|кг|gb|гб|tb|тб|litr\w*|литр[а-яё]*)(?![a-zа-яё0-9])/gi;
+  for (let m = re.exec(q); m; m = re.exec(q)) out.add(m[1]);
+  return Array.from(out).slice(0, 3);
+}
+
 export function assessResults(items: SerpProductItem[], intent: SearchIntent, rawQuery = ''): { items: AssessedItem[]; stats: AssessmentStats } {
   const dropped: Record<string, number> = {};
   const drop = (why: string) => { dropped[why] = (dropped[why] || 0) + 1; };
@@ -262,6 +271,18 @@ export function assessResults(items: SerpProductItem[], intent: SearchIntent, ra
     const matched = groups.filter((g) => g.some((term) => termMatches(tN, tC, term))).length;
     const rel = groups.length ? matched / groups.length : 1;
     stage1.push({ item, rel });
+  }
+
+  // A2. O'lcham: so'rovda aniq o'lcham aytilgan bo'lsa ("50 dyuym", "7 kg") — sarlavhada aynan shu son bo'lishi shart.
+  // Hech biri mos kelmasa filtr qo'llanmaydi (bo'sh ekran o'rniga yaqin takliflar ko'rinadi).
+  const sizes = requestedSizes(rawQuery);
+  if (sizes.length && !intent.wantsAccessory) {
+    const fits = stage1.filter((x) => { const t = normText(x.item.title); return sizes.every((n) => new RegExp(`(^|[^0-9])${n}([^0-9]|$)`).test(t)); });
+    if (fits.length > 0) {
+      for (const x of stage1) if (!fits.includes(x)) drop('o‘lcham_mos_emas');
+      stage1.length = 0;
+      stage1.push(...fits);
+    }
   }
 
   // B. Moslik: hamma guruh mos bo'lishi shart; juda kam qolsa — yarmi mos bo'lganlar (past ishonch bilan)
@@ -407,6 +428,16 @@ export function factualSummary(query: string, items: AssessedItem[]): string {
   return `${items.length} ta taklif (${stores} ta do‘kon): narxlar ${fmt(Math.min(...prices))} – ${fmt(Math.max(...prices))}, o‘rtacha ${fmt(median(prices))}. Eng arzon ishonchli taklif: ${c.title} — ${fmt(c.priceNumber as number)} (${c.source}).`;
 }
 
+/** Matnni chegaradan oshsa gap oxirida to'xtatadi (so'z o'rtasida kesilmaydi) */
+export function trimToSentence(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
+  if (end >= max * 0.5) return cut.slice(0, end + 1);
+  const sp = cut.lastIndexOf(' ');
+  return `${cut.slice(0, sp > 0 ? sp : max).replace(/[,;:\-–]+$/, '')}…`;
+}
+
 const analysisCache = new Map<string, { at: number; v: { text: string; provider: string } }>();
 
 /** Har do'kondagi eng arzon taklif (AI do'konlarni solishtirishi uchun), arzonidan boshlab 8 tagacha */
@@ -456,14 +487,14 @@ export async function writeAnalysis(query: string, intent: SearchIntent, items: 
           (opts.alternatives
             ? "MUHIM: foydalanuvchi so'ragan aniq model do'konlarda topilmadi, quyidagilar o'sha brendning o'xshash modellari — buni birinchi gapda ochiq ayt. "
             : "Quyidagi takliflar foydalanuvchi so'raganiga mos keladi; 'topilmadi' yoki 'o'xshash' dema. ") +
-          "Sen O'zbekiston maishiy texnika va elektronika bozori bo'yicha xarid maslahatchisisan. Faqat berilgan JSON ma'lumotlardan foydalan: narx, do'kon, model nomini o'ylab topma, kafolat yoki yetkazib berish haqida ma'lumot bo'lmasa da'vo qilma. O'zbek tilida (lotin), bitta paragrafda 3-4 qisqa gap, raqamlash va ro'yxat ishlatma. Tartib: (1) narx oralig'i va eng arzon ishonchli taklif qaysi do'konda; (2) do'konlar orasidagi farq — cheapest_per_store bo'yicha bir xil yoki yaqin model qayerda arzonroq va farq necha so'm; (3) narxlar farqining sababi yoki nimaga e'tibor berish (ekran o'lchami, xotira hajmi, quvvat, model yili kabi — faqat sarlavhalarda ko'rinsa); (4) aniq tavsiya: narx va xususiyat nisbati bo'yicha qaysi taklif eng maqbul va nega. Narxlarni aynan berilgan ko'rinishda yoz (masalan '1 486 000 so‘m'). Markdown ishlatma.",
+          "Sen O'zbekiston maishiy texnika va elektronika bozori bo'yicha xarid maslahatchisisan. Faqat berilgan JSON ma'lumotlardan foydalan: narx, do'kon, model nomini o'ylab topma, kafolat yoki yetkazib berish haqida ma'lumot bo'lmasa da'vo qilma. O'zbek tilida (lotin), bitta paragrafda 3-4 qisqa gap (jami 600 belgidan oshmasin), raqamlash va ro'yxat ishlatma. Tartib: (1) narx oralig'i va eng arzon ishonchli taklif qaysi do'konda; (2) do'konlar orasidagi farq — cheapest_per_store bo'yicha bir xil yoki yaqin model qayerda arzonroq va farq necha so'm; (3) narxlar farqining sababi yoki nimaga e'tibor berish (ekran o'lchami, xotira hajmi, quvvat, model yili kabi — faqat sarlavhalarda ko'rinsa); (4) aniq tavsiya: narx va xususiyat nisbati bo'yicha qaysi taklif eng maqbul va nega. Narxlarni aynan berilgan ko'rinishda yoz (masalan '1 486 000 so‘m'). Markdown ishlatma.",
       },
       { role: 'user', content: JSON.stringify(data) },
     ],
   }).catch(() => null);
   const text = r?.text?.replace(/^\s*\d+[.)]\s*/gm, '').replace(/\s*\n+\s*/g, ' ').trim();
   if (!text || text.length < 40) return { text: base, provider: 'rule' };
-  const v = { text: text.slice(0, 900), provider: r!.provider };
+  const v = { text: trimToSentence(text, 900), provider: r!.provider };
   analysisCache.set(cacheKey, { at: Date.now(), v });
   if (analysisCache.size > 300) analysisCache.delete(analysisCache.keys().next().value as string);
   return v;

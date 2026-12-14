@@ -293,7 +293,7 @@ export default function ArzonOlingSearchPage() {
       const res = await fetch('/api/ai/agent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: q, turn_count: 2, region: selectedRegion || undefined })
+        body: JSON.stringify({ message: q, turn_count: 2, region: selectedRegion || undefined, defer_analysis: true })
       });
 
       if (res.ok) {
@@ -358,6 +358,34 @@ export default function ArzonOlingSearchPage() {
           dynamic_chips: chips
         };
         void loadExtraStores(q, cacheKey);
+
+        // AI xulosasi alohida so'raladi: takliflar darhol ko'rinadi, xulosa 1-3 soniyadan keyin yangilanadi
+        if (data.analysis_pending && prods.length > 0) {
+          void (async () => {
+            try {
+              const sres = await fetch('/api/ai/summary', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  query: q,
+                  understood: data.understood || null,
+                  alternatives: data.alternatives === true,
+                  products: prods.slice(0, 30).map(p => ({ title: p.title, source: p.source, priceNumber: p.priceNumber, warranty: p.warranty })),
+                }),
+              });
+              if (!sres.ok) return;
+              const sdata = await sres.json();
+              const text = typeof sdata?.text === 'string' ? sdata.text.trim() : '';
+              if (!text) return;
+              if (clientCache.current[cacheKey]) clientCache.current[cacheKey].ai_advice = text;
+              if (latestQueryRef.current !== cacheKey) return;
+              setAiAdvice(text);
+              setChatMessages(prev => prev.map(m => (m.id === 'init_advisor' ? { ...m, content: text } : m)));
+            } catch {
+              /* xulosa kelmasa, faktik qisqa xulosa ko'rinib turaveradi */
+            }
+          })();
+        }
 
         // Initialize Chat Message
         setChatMessages([

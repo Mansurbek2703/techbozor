@@ -1,4 +1,4 @@
-import { analyzeIntent, assessResults, enrichImages, writeAnalysis, factualSummary, alternativeIntent, pickAcrossStores, AssessedItem } from './search-quality';
+import { analyzeIntent, assessResults, enrichImages, writeAnalysis, factualSummary, alternativeIntent, pickAcrossStores, requestedSizes, AssessedItem } from './search-quality';
 import { recordPrices } from './storage';
 import { llmCompleteJson } from './llm';
 import { claudeText, hasAnthropic } from './anthropic';
@@ -156,6 +156,7 @@ export interface AgentPipelineResponse {
   expanded_serpapi_query: string | null;
   dynamic_facets: DynamicFilterFacet[];
   search_quality?: any;
+  analysis_pending?: boolean;
 }
 
 /**
@@ -500,7 +501,7 @@ export async function callOpenAIStructured(
 ): Promise<OpenWorldStructuredResponse | null> {
   let systemInstruction = SYSTEM_PROMPT_OPEN_WORLD;
   if (context) {
-    systemInstruction += `\n\n[Joriy Kontekst: Bosqich = ${context.turnCount || 1}, Hudud = ${context.region || 'Toshkent'}. Agar aniq tovar/brend so'ralgan bo'lsa yoki bosqich >= 2 bo'lsa, status: "READY_TO_SEARCH" qaytaring]`;
+    systemInstruction += `\n\n[Joriy Kontekst: Bosqich = ${context.turnCount || 1}, Hudud = ${context.region || 'Toshkent'}. Hudud allaqachon ma'lum — hudud yoki yetkazib berish manzilini SO'RAMANG. Agar aniq tovar/brend so'ralgan bo'lsa yoki bosqich >= 2 bo'lsa, status: "READY_TO_SEARCH" qaytaring]`;
   }
 
   // 1) Anthropic Claude — asosiy (JSON sxemasi tizim ko'rsatmasida beriladi)
@@ -599,7 +600,7 @@ export async function callGeminiStructured(
 
   let systemInstruction = SYSTEM_PROMPT_OPEN_WORLD;
   if (context) {
-    systemInstruction += `\n\n[Joriy Kontekst: Bosqich = ${context.turnCount || 1}, Hudud = ${context.region || 'Toshkent'}. Agar aniq tovar/brend so'ralgan bo'lsa yoki bosqich >= 2 bo'lsa, status: "READY_TO_SEARCH" qaytaring]`;
+    systemInstruction += `\n\n[Joriy Kontekst: Bosqich = ${context.turnCount || 1}, Hudud = ${context.region || 'Toshkent'}. Hudud allaqachon ma'lum — hudud yoki yetkazib berish manzilini SO'RAMANG. Agar aniq tovar/brend so'ralgan bo'lsa yoki bosqich >= 2 bo'lsa, status: "READY_TO_SEARCH" qaytaring]`;
   }
 
   const contents: any[] = [];
@@ -1445,6 +1446,8 @@ export async function runEcommerceAgentPipeline(
     feature?: string;
     turn_count?: number;
     clarification_payload?: Record<string, any>;
+    /** true: AI xulosasi kutilmaydi — takliflar darhol qaytadi, xulosa /api/ai/summary orqali alohida olinadi */
+    defer_analysis?: boolean;
   }
 ): Promise<AgentPipelineResponse> {
   const currentTurn = (params?.turn_count || 1);
@@ -1471,8 +1474,13 @@ export async function runEcommerceAgentPipeline(
     // maishiy texnikada esa faqat do'kon natijalari kam bo'lsa.
     const webFirst = intent.wantsAccessory || ['kiyim', 'poyabzal', 'aksessuar', 'boshqa'].includes(intent.categoryKey || 'boshqa');
     const excl = intent.wantsAccessory ? [] : intent.excludeTerms;
+    // Sekin do'kon butun qidiruvni ushlab turmasin: AI tahlilidan keyin eng ko'pi bilan 3,2 soniya kutiladi.
+    // Ulgurmagan qidiruv fonda tugaydi va keshga tushadi (keyingi so'rovda tayyor bo'ladi).
+    const SEARCH_BUDGET_MS = 3200;
+    const withinBudget = (p: Promise<SerpProductItem[]>) =>
+      Promise.race([p.catch(() => [] as SerpProductItem[]), new Promise<SerpProductItem[]>((r) => setTimeout(() => r([]), SEARCH_BUDGET_MS))]);
     const [batchResults, webFirstItems] = await Promise.all([
-      Promise.all([prefetch, ...queries.filter(q => !sameAsRaw(q)).map(q => searchLocalProducts(q, categoryKey, targetRegion, excl, { webFallback: false }))]),
+      Promise.all([prefetch, ...queries.filter(q => !sameAsRaw(q)).map(q => searchLocalProducts(q, categoryKey, targetRegion, excl, { webFallback: false }))].map(withinBudget)),
       webFirst ? searchWebStores(queries[0], categoryKey, targetRegion) : Promise.resolve([] as SerpProductItem[]),
     ]);
     let raw: SerpProductItem[] = [...batchResults.flat(), ...webFirstItems];
@@ -1503,9 +1511,13 @@ export async function runEcommerceAgentPipeline(
     let cleanProducts: SerpProductItem[] = pickAcrossStores(assessed.items, 24);
 
     // 4) Rasm + AI xulosa parallel
+    const deferAnalysis = params?.defer_analysis === true;
     const [imagesFound, analysis] = await Promise.all([
-      enrichImages(cleanProducts as AssessedItem[]),
-      writeAnalysis(searchQuery, intent, cleanProducts as AssessedItem[], { alternatives }),
+      // Rasm qidirish javobni 1,2 soniyadan ortiq ushlab turmaydi (topilmagani keyingi safar keshdan chiqadi)
+      Promise.race([enrichImages(cleanProducts as AssessedItem[]), new Promise<number>((r) => setTimeout(() => r(-1), 1200))]),
+      deferAnalysis
+        ? Promise.resolve({ text: factualSummary(searchQuery, cleanProducts as AssessedItem[]), provider: 'deferred' })
+        : writeAnalysis(searchQuery, intent, cleanProducts as AssessedItem[], { alternatives }),
     ]);
     console.log('[agent]', JSON.stringify({
       q: searchQuery, intent: intent.source, cat: intent.categoryKey, queries, web: webUsed, alternatives, raw: raw.length, kept: assessed.stats.kept,
@@ -1584,6 +1596,7 @@ export async function runEcommerceAgentPipeline(
         expanded_serpapi_query: searchQuery,
         dynamic_facets: generateAdaptiveFacets(cleanProducts),
         search_quality: { intent, alternatives, stats: assessed.stats, images_found: imagesFound, analysis_provider: analysis.provider },
+        analysis_pending: deferAnalysis,
       };
     }
 
@@ -1638,8 +1651,11 @@ export async function runEcommerceAgentPipeline(
     const isBrandOrModelQuery = /\b(lg|samsung|artel|apple|iphone|xiaomi|midea|gree|asus|lenovo|hp|acer|bosch|tefal|philips|tcl|honor|huawei|sony)\b/i.test(userMessage) &&
       /\b(konditsioner|telefon|smartfon|noutbuk|televizor|muzlatgich|kir\s*yuvish|choynak|changyutgich|planshet)\b/i.test(userMessage);
 
+    // Tovar turi + aniq o'lcham/hajm aytilgan bo'lsa ("televizor 55 dyuym", "kir yuvish mashinasi 7 kg") — qayta so'ralmaydi
+    const hasProductAndSize = requestedSizes(userMessage).length > 0 && stripRegionFromQuery(userMessage).replace(/[\d"]+/g, ' ').trim().length >= 4;
+
     let isReadyToSearch = structured.status === 'READY_TO_SEARCH';
-    if (!isReadyToSearch && (currentTurn >= 2 || isBrandOrModelQuery)) {
+    if (!isReadyToSearch && (currentTurn >= 2 || isBrandOrModelQuery || hasProductAndSize)) {
       isReadyToSearch = true;
       structured.status = 'READY_TO_SEARCH';
     }
@@ -1963,6 +1979,7 @@ export async function runEcommerceAgent(
     feature?: string; 
     turn_count?: number; 
     clarification_payload?: Record<string, any>;
+    defer_analysis?: boolean;
   }
 ) {
   return runEcommerceAgentPipeline(userMessage, history, params);
