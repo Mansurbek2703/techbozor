@@ -15,6 +15,9 @@ async function callClaudeWithHistory(systemPrompt: string, userPrompt: string, h
     const last = msgs[msgs.length - 1];
     if (!last || last.role !== 'user' || last.content !== userPrompt) msgs.push({ role: 'user', content: userPrompt });
     while (msgs.length && msgs[0].role !== 'user') msgs.shift();
+    // Avval tez model (1-2 soniya); u javob bermasa asosiy model
+    const fast = await claudeText({ system: systemPrompt, messages: msgs, json, fast: true, maxTokens: 2000, timeoutMs: 8000 }).catch(() => null);
+    if (fast) return fast;
     return await claudeText({ system: systemPrompt, messages: msgs, json, maxTokens: 3000, timeoutMs: 25_000 });
   } catch (err) {
     console.warn('[claude] xato:', (err as any)?.message || err);
@@ -1453,12 +1456,15 @@ export async function runEcommerceAgentPipeline(
     const t0 = Date.now();
 
     // 1) AI so'rovni tuzilgan niyatga aylantiradi (OpenAI asosiy); yiqilsa qoidaga asoslangan niyat
+    // AI so'rovni tahlil qilayotgan paytda do'konlar asl so'rov bo'yicha allaqachon qidirila boshlaydi (vaqt tejaladi)
+    const prefetch = searchLocalProducts(searchQuery, undefined, targetRegion, [], { webFallback: false }).catch(() => [] as SerpProductItem[]);
     const intent = await analyzeIntent(searchQuery);
     const categoryKey = detectCategoryKey(`${intent.product} ${searchQuery}`, intent.categoryKey);
     const isElectronic = ['konditsioner', 'televizor', 'muzlatgich', 'kir_yuvish', 'elektr_choynak', 'telefon', 'noutbuk'].includes(categoryKey);
 
     // 2) Niyatdagi qidiruv iboralari bo'yicha parallel qidiruv
     const tIntent = Date.now() - t0;
+    const sameAsRaw = (q: string) => q.trim().toLowerCase() === searchQuery.trim().toLowerCase();
     const queries = Array.from(new Set(intent.queries)).slice(0, 3);
     // Do'kon API'lari (Olcha, Asaxiy, MaxProfit, hamkorlar) — barcha iboralar bo'yicha, tez va bepul.
     // Ochiq web (SerpAPI, oyiga cheklangan) — faqat asosiy ibora bo'yicha: API'siz toifalarda (kiyim, aksessuar) darhol,
@@ -1466,7 +1472,7 @@ export async function runEcommerceAgentPipeline(
     const webFirst = intent.wantsAccessory || ['kiyim', 'poyabzal', 'aksessuar', 'boshqa'].includes(intent.categoryKey || 'boshqa');
     const excl = intent.wantsAccessory ? [] : intent.excludeTerms;
     const [batchResults, webFirstItems] = await Promise.all([
-      Promise.all(queries.map(q => searchLocalProducts(q, categoryKey, targetRegion, excl, { webFallback: false }))),
+      Promise.all([prefetch, ...queries.filter(q => !sameAsRaw(q)).map(q => searchLocalProducts(q, categoryKey, targetRegion, excl, { webFallback: false }))]),
       webFirst ? searchWebStores(queries[0], categoryKey, targetRegion) : Promise.resolve([] as SerpProductItem[]),
     ]);
     let raw: SerpProductItem[] = [...batchResults.flat(), ...webFirstItems];
@@ -1783,6 +1789,17 @@ export async function runEcommerceAgentPipeline(
   const rawProdName = intentResult.extracted_data?.product_name || intentResult.cleanQuery || userMessage;
   const searchQuery = stripRegionFromQuery(rawProdName);
   const categoryKey = intentResult.category_key || detectCategoryKey(searchQuery, intentResult.category);
+
+  // Qidiruv doim yangi, tekshiruvli yo'ldan o'tadi (o'lcham/model saqlanadi, aksessuar va noto'g'ri narxlar tashlanadi).
+  // Suhbatda yig'ilgan aniqliklar (masalan "55 dyuym") ham so'rovga qo'shiladi.
+  if (currentTurn < 2) {
+    const fullQuery = stripRegionFromQuery(intentResult.cleanQuery || '').trim();
+    const said = stripRegionFromQuery(userMessage).trim();
+    const pipelineQuery = fullQuery.length >= searchQuery.length ? fullQuery : searchQuery;
+    // Foydalanuvchi bitta xabarda hammasini yozgan bo'lsa — aynan o'sha matn eng to'liq so'rov
+    const best = (history?.length || 0) === 0 && said.length >= 3 ? said : pipelineQuery;
+    return runEcommerceAgentPipeline(best, history, { ...params, region: activeRegion, turn_count: 2 });
+  }
 
   // 3. AI AGENT YARATISH: AUTONOMOUS FUNCTION CALLING (OPENAI TOOLS - V16.0)
   // Birinchi marta topilmasa, o'zi kalit so'zni o'zgartirib qayta qidiradi!

@@ -88,9 +88,17 @@ test('llm: Claude (asosiy) ishlasa faqat Claude chaqiriladi', async () => {
   breaker.resetBreakers(); setKeys();
   const calls = mockFetch(() => claudeOk('salom'));
   const r = await llm.llmComplete({ messages: msgs });
-  assert.deepStrictEqual(r, { text: 'salom', provider: 'anthropic' });
+  // Zanjirda birinchi bo'lib tez Claude modeli chaqiriladi
+  assert.deepStrictEqual(r, { text: 'salom', provider: 'anthropic-fast' });
   assert.strictEqual(calls.length, 1);
   assert.ok(calls[0].includes('api.anthropic.com'));
+});
+test('llm: fast=false bo‘lsa tez model o‘tkazib yuboriladi, asosiy Claude chaqiriladi', async () => {
+  breaker.resetBreakers(); setKeys();
+  const calls = mockFetch(() => claudeOk('salom'));
+  const r = await llm.llmComplete({ messages: msgs, fast: false });
+  assert.deepStrictEqual(r, { text: 'salom', provider: 'anthropic' });
+  assert.strictEqual(calls.length, 1);
 });
 test('llm: Claude yiqilsa OpenAI ga o‘tadi', async () => {
   breaker.resetBreakers(); setKeys();

@@ -19,6 +19,11 @@ export function getAnthropicModel(): string {
   return (process.env.ANTHROPIC_MODEL || '').trim() || 'claude-opus-5-5';
 }
 
+/** Tez javob kerak bo'lgan joylar (so'rovni tushunish, qisqa xulosa) uchun yengil model */
+export function getAnthropicFastModel(): string {
+  return (process.env.ANTHROPIC_FAST_MODEL || '').trim() || 'claude-haiku-5-5';
+}
+
 function getClient(): Anthropic {
   // Zaxira provayderlar zanjiri bor, shuning uchun SDK qayta urinmaydi; fetch har chaqiruvda global'dan olinadi
   if (!client) client = new Anthropic({ apiKey: key(), maxRetries: 0, fetch: (...a: Parameters<typeof fetch>) => globalThis.fetch(...a) });
@@ -37,6 +42,8 @@ export interface ClaudeOptions {
   thinking?: boolean;
   /** JSON qaytarish so'raladi */
   json?: boolean;
+  /** Tez rejim: yengil model, fikrlashsiz — 1-2 soniyada javob (qidiruv yo'lidagi chaqiruvlar uchun) */
+  fast?: boolean;
 }
 
 /** Matn javobini qaytaradi; rad etilsa yoki bo'sh bo'lsa null */
@@ -65,12 +72,12 @@ export async function claudeText(opts: ClaudeOptions): Promise<string | null> {
     try {
       response = await getClient().beta.messages.create(
       {
-        model: getAnthropicModel(),
+        model: opts.fast ? getAnthropicFastModel() : getAnthropicModel(),
         max_tokens: opts.maxTokens ?? 4000,
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default',
+        // Yengil model server tomonidagi fallback'ni qabul qilmaydi (400) — faqat asosiy modelda yuboriladi
+        ...(opts.fast ? {} : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }),
         output_config: { effort: opts.effort ?? 'low' },
-        ...(opts.thinking ? { thinking: { type: 'adaptive' } } : {}),
+        ...(opts.fast ? { thinking: { type: 'disabled' } } : opts.thinking ? { thinking: { type: 'adaptive' } } : {}),
         ...(system ? { system } : {}),
         ...(tools.length ? { tools } : {}),
         messages,
@@ -79,7 +86,7 @@ export async function claudeText(opts: ClaudeOptions): Promise<string | null> {
       ) as Anthropic.Beta.Messages.BetaMessage;
     } catch (err: any) {
       // Xato sababi jurnalda ko'rinsin (breaker uni yutib yuboradi); kalit hech qachon chiqarilmaydi
-      console.error('[anthropic]', opts.webSearch ? 'web_search' : 'text', err?.status || '', String(err?.message || err).slice(0, 300));
+      console.error('[anthropic]', opts.fast ? 'fast' : opts.webSearch ? 'web_search' : 'text', err?.status || '', String(err?.message || err).slice(0, 300));
       throw err;
     }
     if (response.stop_reason === 'refusal') return null;

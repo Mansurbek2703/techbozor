@@ -19,6 +19,8 @@ export interface LlmOptions {
   maxTokens?: number;
   /** Har bir provayder uchun alohida timeout */
   timeoutMs?: number;
+  /** false bo'lsa tez (yengil) Claude modeli o'tkazib yuboriladi — sifat tezlikdan muhim bo'lgan joylar uchun */
+  fast?: boolean;
 }
 
 export interface LlmResult {
@@ -86,6 +88,22 @@ async function callOpenAI(opts: LlmOptions, timeoutMs: number): Promise<string |
   return typeof text === 'string' && text.trim() ? text.trim() : null;
 }
 
+function anthropicParts(opts: LlmOptions) {
+  const system = opts.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
+  const messages = opts.messages
+    .filter((m) => m.role !== 'system')
+    .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }));
+  return { system, messages };
+}
+
+/** Yengil Claude modeli: fikrlashsiz, qisqa timeout — qidiruv yo'lidagi tez chaqiruvlar uchun */
+async function callAnthropicFast(opts: LlmOptions, timeoutMs: number): Promise<string | null> {
+  if (!hasAnthropic()) return null;
+  const { system, messages } = anthropicParts(opts);
+  if (messages.length === 0) return null;
+  return claudeText({ system, messages, json: opts.json, fast: true, maxTokens: Math.max(600, opts.maxTokens ?? 800), timeoutMs: Math.min(Math.max(timeoutMs, 4000), 12_000) });
+}
+
 async function callAnthropic(opts: LlmOptions, timeoutMs: number): Promise<string | null> {
   if (!hasAnthropic()) return null;
   const system = opts.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
@@ -93,7 +111,8 @@ async function callAnthropic(opts: LlmOptions, timeoutMs: number): Promise<strin
     .filter((m) => m.role !== 'system')
     .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }));
   if (messages.length === 0) return null;
-  return claudeText({ system, messages, json: opts.json, maxTokens: Math.max(1500, opts.maxTokens ?? 1500), timeoutMs: Math.max(timeoutMs, 25_000) });
+  // Tez yo'ldagi chaqiruvlarda (fast !== false) zaxira sifatida ham uzoq kutilmaydi
+  return claudeText({ system, messages, json: opts.json, maxTokens: Math.max(1500, opts.maxTokens ?? 1500), timeoutMs: Math.max(timeoutMs, opts.fast === false ? 25_000 : 10_000) });
 }
 
 async function callGemini(opts: LlmOptions, timeoutMs: number): Promise<string | null> {
@@ -148,7 +167,8 @@ const PROVIDERS: Array<{
   hasKey: () => boolean;
   call: (opts: LlmOptions, timeoutMs: number) => Promise<string | null>;
 }> = [
-  // Anthropic Claude — asosiy; qolganlari zaxira
+  // Anthropic Claude — asosiy: avval tez model, u ishlamasa asosiy model; qolganlari zaxira
+  { name: 'anthropic-fast', hasKey: () => hasAnthropic(), call: callAnthropicFast },
   { name: 'anthropic', hasKey: () => hasAnthropic(), call: callAnthropic },
   { name: 'openai', hasKey: () => !!getOpenAIKey(), call: callOpenAI },
   { name: 'gemini', hasKey: () => getGeminiKeys().length > 0, call: callGemini },
@@ -161,6 +181,7 @@ export async function llmComplete(opts: LlmOptions): Promise<LlmResult | null> {
   const timeoutMs = opts.timeoutMs ?? 12_000;
   for (const provider of PROVIDERS) {
     if (!provider.hasKey()) continue;
+    if (provider.name === 'anthropic-fast' && opts.fast === false) continue;
     const text = await withBreaker(`llm:${provider.name}`, () => provider.call(opts, timeoutMs));
     if (text) return { text, provider: provider.name };
   }

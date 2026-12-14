@@ -161,6 +161,7 @@ ${found}` : ''}`;
       temperature: 0.6,
       maxTokens: 900,
       timeoutMs: 25_000,
+      fast: false,
     });
     if (chained) {
       return NextResponse.json({

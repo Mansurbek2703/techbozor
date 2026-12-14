@@ -1,6 +1,6 @@
 /**
  * Qidiruv sifati qatlami:
- *   1) analyzeIntent   — OpenAI (zanjir: OpenAI → Claude → Gemini) so'rovni tuzilgan niyatga aylantiradi
+ *   1) analyzeIntent   — Claude (zanjir: tez Claude → Claude → OpenAI → Gemini) so'rovni tuzilgan niyatga aylantiradi
  *   2) assessResults   — har natijani moslik / narx / sahifa turi / aksessuar bo'yicha baholaydi, ishonchsizini tashlaydi
  *   3) enrichImages    — rasmi yo'q natijalarga do'kon sahifasidagi og:image
  *   4) writeAnalysis   — faqat berilgan haqiqiy ma'lumotlardan qisqa xulosa (o'ylab topmaydi)
@@ -407,6 +407,23 @@ export function factualSummary(query: string, items: AssessedItem[]): string {
   return `${items.length} ta taklif (${stores} ta do‘kon): narxlar ${fmt(Math.min(...prices))} – ${fmt(Math.max(...prices))}, o‘rtacha ${fmt(median(prices))}. Eng arzon ishonchli taklif: ${c.title} — ${fmt(c.priceNumber as number)} (${c.source}).`;
 }
 
+const analysisCache = new Map<string, { at: number; v: { text: string; provider: string } }>();
+
+/** Har do'kondagi eng arzon taklif (AI do'konlarni solishtirishi uchun), arzonidan boshlab 8 tagacha */
+function cheapestPerStore(items: AssessedItem[]): Array<{ store: string; title: string; price: string; offers: number }> {
+  const by = new Map<string, { best: AssessedItem; n: number }>();
+  for (const i of items) {
+    const cur = by.get(i.source);
+    if (!cur) by.set(i.source, { best: i, n: 1 });
+    else { cur.n++; if ((i.priceNumber as number) < (cur.best.priceNumber as number)) cur.best = i; }
+  }
+  return Array.from(by.entries())
+    .map(([store, x]) => ({ store, title: x.best.title, price: fmt(x.best.priceNumber as number), offers: x.n, p: x.best.priceNumber as number }))
+    .sort((a, b) => a.p - b.p)
+    .slice(0, 8)
+    .map(({ p, ...rest }) => rest);
+}
+
 export async function writeAnalysis(query: string, intent: SearchIntent, items: AssessedItem[], opts: { alternatives?: boolean } = {}): Promise<{ text: string; provider: string }> {
   const base = opts.alternatives && items.length
     ? `“${query}” aynan topilmadi — do‘konlarda hozir mavjud o‘xshash ${intent.brand || ''} modellari: ${factualSummary(query, items)}`
@@ -421,12 +438,17 @@ export async function writeAnalysis(query: string, intent: SearchIntent, items: 
     price_min: fmt(Math.min(...prices)),
     price_median: fmt(median(prices)),
     price_max: fmt(Math.max(...prices)),
-    top_offers: items.slice(0, 8).map((i) => ({ title: i.title, price: fmt(i.priceNumber as number), store: i.source, warranty: i.warranty || null })),
+    cheapest_per_store: cheapestPerStore(items),
+    top_offers: items.slice(0, 12).map((i) => ({ title: i.title, price: fmt(i.priceNumber as number), store: i.source, warranty: i.warranty || null })),
   };
+  // Bir xil so'rov va bir xil takliflar uchun xulosa qayta yozilmaydi (15 daqiqa)
+  const cacheKey = `${opts.alternatives ? 'a' : 'n'}|${normText(query)}|${items.length}|${items.slice(0, 12).map((i) => `${i.source}:${i.priceNumber}`).join(',')}`;
+  const cached = analysisCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < 15 * 60e3) return cached.v;
   const r = await llmComplete({
     temperature: 0.2,
-    maxTokens: 200,
-    timeoutMs: 5000,
+    maxTokens: 400,
+    timeoutMs: 6000,
     messages: [
       {
         role: 'system',
@@ -434,12 +456,15 @@ export async function writeAnalysis(query: string, intent: SearchIntent, items: 
           (opts.alternatives
             ? "MUHIM: foydalanuvchi so'ragan aniq model do'konlarda topilmadi, quyidagilar o'sha brendning o'xshash modellari — buni birinchi gapda ochiq ayt. "
             : "Quyidagi takliflar foydalanuvchi so'raganiga mos keladi; 'topilmadi' yoki 'o'xshash' dema. ") +
-          "Sen O'zbekiston maishiy texnika va elektronika bozori bo'yicha xarid maslahatchisisan. Faqat berilgan JSON ma'lumotlardan foydalan: narx, do'kon, model nomini o'ylab topma, kafolat yoki yetkazib berish haqida ma'lumot bo'lmasa da'vo qilma. O'zbek tilida (lotin), bitta paragrafda 2-3 qisqa gap, raqamlash va ro'yxat ishlatma: narx oralig'i va eng arzon ishonchli taklif qaysi do'konda; narxlar farqi sababi yoki nimaga e'tibor berish (xotira hajmi, quvvat, model yili kabi — faqat sarlavhalarda ko'rinsa); qisqa tavsiya. Narxlarni aynan berilgan ko'rinishda yoz (masalan '1 486 000 so‘m'). Markdown ishlatma.",
+          "Sen O'zbekiston maishiy texnika va elektronika bozori bo'yicha xarid maslahatchisisan. Faqat berilgan JSON ma'lumotlardan foydalan: narx, do'kon, model nomini o'ylab topma, kafolat yoki yetkazib berish haqida ma'lumot bo'lmasa da'vo qilma. O'zbek tilida (lotin), bitta paragrafda 3-4 qisqa gap, raqamlash va ro'yxat ishlatma. Tartib: (1) narx oralig'i va eng arzon ishonchli taklif qaysi do'konda; (2) do'konlar orasidagi farq — cheapest_per_store bo'yicha bir xil yoki yaqin model qayerda arzonroq va farq necha so'm; (3) narxlar farqining sababi yoki nimaga e'tibor berish (ekran o'lchami, xotira hajmi, quvvat, model yili kabi — faqat sarlavhalarda ko'rinsa); (4) aniq tavsiya: narx va xususiyat nisbati bo'yicha qaysi taklif eng maqbul va nega. Narxlarni aynan berilgan ko'rinishda yoz (masalan '1 486 000 so‘m'). Markdown ishlatma.",
       },
       { role: 'user', content: JSON.stringify(data) },
     ],
   }).catch(() => null);
   const text = r?.text?.replace(/^\s*\d+[.)]\s*/gm, '').replace(/\s*\n+\s*/g, ' ').trim();
   if (!text || text.length < 40) return { text: base, provider: 'rule' };
-  return { text: text.slice(0, 700), provider: r!.provider };
+  const v = { text: text.slice(0, 900), provider: r!.provider };
+  analysisCache.set(cacheKey, { at: Date.now(), v });
+  if (analysisCache.size > 300) analysisCache.delete(analysisCache.keys().next().value as string);
+  return v;
 }
