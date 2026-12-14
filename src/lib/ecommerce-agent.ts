@@ -1474,13 +1474,35 @@ export async function runEcommerceAgentPipeline(
     // maishiy texnikada esa faqat do'kon natijalari kam bo'lsa.
     const webFirst = intent.wantsAccessory || ['kiyim', 'poyabzal', 'aksessuar', 'boshqa'].includes(intent.categoryKey || 'boshqa');
     const excl = intent.wantsAccessory ? [] : intent.excludeTerms;
-    // Sekin do'kon butun qidiruvni ushlab turmasin: AI tahlilidan keyin eng ko'pi bilan 3,2 soniya kutiladi.
-    // Ulgurmagan qidiruv fonda tugaydi va keshga tushadi (keyingi so'rovda tayyor bo'ladi).
-    const SEARCH_BUDGET_MS = 3200;
-    const withinBudget = (p: Promise<SerpProductItem[]>) =>
-      Promise.race([p.catch(() => [] as SerpProductItem[]), new Promise<SerpProductItem[]>((r) => setTimeout(() => r([]), SEARCH_BUDGET_MS))]);
+    // Sekin do'kon butun qidiruvni ushlab turmasin. Yetarli taklif (15+) yig'ilgan bo'lsa 3,2 soniyadan keyin kutilmaydi;
+    // kam bo'lsa qolgan do'konlar 6,5 soniyagacha kutiladi (oz natija bilan shoshilgandan ko'ra to'liq natija muhim).
+    // Ulgurmagan qidiruv fonda tugaydi va keshga tushadi.
+    const gatherWithinBudget = (tasks: Array<Promise<SerpProductItem[]>>, softMs = 3200, hardMs = 6500, enough = 15) =>
+      new Promise<SerpProductItem[][]>((resolve) => {
+        const started = Date.now();
+        const done: SerpProductItem[][] = [];
+        let finished = 0;
+        let settled = false;
+        const finish = () => { if (!settled) { settled = true; clearTimeout(softTimer); clearTimeout(hardTimer); resolve(done); } };
+        const check = () => {
+          if (finished === tasks.length) return finish();
+          const count = done.reduce((n, l) => n + l.length, 0);
+          if (Date.now() - started >= softMs && count >= enough) finish();
+        };
+        const softTimer = setTimeout(check, softMs);
+        const hardTimer = setTimeout(finish, hardMs);
+        for (const t of tasks) {
+          t.catch(() => [] as SerpProductItem[]).then((list) => {
+            if (settled) return;
+            if ((list as any).priceInsight || list.length) done.push(list);
+            finished++;
+            check();
+          });
+        }
+        if (tasks.length === 0) finish();
+      });
     const [batchResults, webFirstItems] = await Promise.all([
-      Promise.all([prefetch, ...queries.filter(q => !sameAsRaw(q)).map(q => searchLocalProducts(q, categoryKey, targetRegion, excl, { webFallback: false }))].map(withinBudget)),
+      gatherWithinBudget([prefetch, ...queries.filter(q => !sameAsRaw(q)).map(q => searchLocalProducts(q, categoryKey, targetRegion, excl, { webFallback: false }))]),
       webFirst ? searchWebStores(queries[0], categoryKey, targetRegion) : Promise.resolve([] as SerpProductItem[]),
     ]);
     let raw: SerpProductItem[] = [...batchResults.flat(), ...webFirstItems];
