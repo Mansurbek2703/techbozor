@@ -243,6 +243,21 @@ export default function AdminPage() {
     }
   };
 
+  const handleSetVerified = async (sellerId: string, verified: boolean) => {
+    try {
+      const res = await fetch('/api/admin/sellers', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({ sellerId, verified }),
+      });
+      const data = await res.json();
+      showToast(data.message || (data.success ? 'Yangilandi' : 'Xatolik'));
+      if (data.success) fetchAllData();
+    } catch {
+      showToast('Xatolik');
+    }
+  };
+
   const handleToggleBlock = async (sellerId: string) => {
     try {
       const res = await fetch('/api/admin/sellers', {
@@ -518,7 +533,11 @@ export default function AdminPage() {
                         <span className="text-[11px] font-extrabold text-[#64748B]">{r.id}</span>
                         {r.status === 'fulfilled' ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-extrabold">
-                            <CheckCircle2 className="w-3 h-3" /> Taklif yuborildi
+                            <CheckCircle2 className="w-3 h-3" /> {r.dealConfirmedAt ? 'Bitim tasdiqlandi' : 'Taklif yuborildi'}
+                          </span>
+                        ) : r.status === 'accepted' ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-yellow-100 text-yellow-800 text-[10px] font-extrabold">
+                            <CheckCircle2 className="w-3 h-3" /> Taklif tanlangan
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px] font-extrabold">
@@ -643,7 +662,9 @@ export default function AdminPage() {
                           </td>
                           <td className="py-3 px-4">
                             {r.status === 'fulfilled' ? (
-                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">Taklif yuborildi</span>
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">{r.dealConfirmedAt ? 'Bitim tasdiqlandi' : 'Taklif yuborildi'}</span>
+                            ) : r.status === 'accepted' ? (
+                              <span className="px-2 py-0.5 rounded-full bg-yellow-100 text-yellow-800 font-bold text-[10px]">Taklif tanlangan</span>
                             ) : (
                               <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">Kutilmoqda</span>
                             )}
@@ -716,10 +737,23 @@ export default function AdminPage() {
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${s.isBlocked ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-800'}`}>
                         {s.isBlocked ? 'Bloklangan' : 'Faol'}
                       </span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${s.isVerified ? 'bg-sky-100 text-sky-800' : 'bg-slate-100 text-slate-600'}`}>
+                        {s.isVerified ? '✓ Tekshirilgan' : 'Tekshirilmagan'}
+                      </span>
                     </div>
                     <div className="text-xs text-[#475569]">{s.ownerName} · <a href={`tel:${s.phone}`} className="font-mono font-bold text-[#4F46E5]">{s.phone}</a></div>
                     <div className="text-[11px] text-[#64748B]">Hududlar: {s.regions.join(', ')}</div>
                   </div>
+                  <div className="flex gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleSetVerified(s.id, !s.isVerified)}
+                    className={`px-3.5 py-2 rounded-xl font-bold text-xs ${
+                      s.isVerified ? 'bg-slate-50 text-slate-600 border border-slate-200' : 'bg-sky-600 text-white'
+                    }`}
+                  >
+                    {s.isVerified ? 'Belgini olish' : 'Tekshirildi'}
+                  </button>
                   <button
                     type="button"
                     onClick={() => handleToggleBlock(s.id)}
@@ -729,6 +763,7 @@ export default function AdminPage() {
                   >
                     {s.isBlocked ? 'Faollashtirish' : 'Bloklash'}
                   </button>
+                  </div>
                 </div>
               ))
             )}

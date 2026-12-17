@@ -359,11 +359,37 @@ async function pollUpdates() {
   }
 }
 
+/**
+ * Davriy ishlar: har 5 daqiqada ilovaning ichki /api/cron/tick manzili chaqiriladi
+ * (taklifsiz qolgan talablar haqida adminga xabar, bitimdan keyin xaridorga "Tovarni oldingizmi?" so'rovi).
+ * Kalit bot tokenidan hisoblanadi va faqat shu serverning o'zida ishlatiladi.
+ */
+const INTERNAL_APP_URL = (process.env.INTERNAL_APP_URL || `http://127.0.0.1:${process.env.IQ_PORT || process.env.PORT || 3000}`).replace(/\/+$/, '');
+function startCronTicker() {
+  const key = crypto.createHmac('sha256', 'arzon-oling-cron-v1').update(BOT_TOKEN).digest('hex');
+  const tick = async () => {
+    try {
+      const res = await fetch(`${INTERNAL_APP_URL}/api/cron/tick`, {
+        method: 'POST',
+        headers: { 'x-cron-key': key },
+        signal: AbortSignal.timeout(30000),
+      });
+      const j = await res.json().catch(() => null);
+      if (j && (j.unanswered || j.followups)) console.log('[cron]', JSON.stringify({ unanswered: j.unanswered, followups: j.followups }));
+    } catch (e) {
+      console.warn('[cron] tick bajarilmadi:', e.message);
+    }
+  };
+  setTimeout(tick, 60 * 1000);
+  setInterval(tick, 5 * 60 * 1000);
+}
+
 console.log('🚀 [Arzon oling Bot] Initializing @arzonoling_bot...');
 runMigrations()
   .then(() => setupBotMenu())
   .then(() => {
     console.log('⚡ [Arzon oling Bot] Long-polling loop started...');
+    startCronTicker();
     pollUpdates();
   })
   .catch((e) => {

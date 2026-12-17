@@ -58,6 +58,17 @@ function toRequest(r: any): PurchaseRequest {
     assignedSellerId: r.assigned_seller_id,
     assignedSellerName: r.assigned_seller_name,
     aiExtracted: r.ai_extracted,
+    acceptedOfferId: r.accepted_offer_id,
+    acceptedAt: r.accepted_at ? iso(r.accepted_at) : null,
+    dealCode: r.deal_code,
+    dealConfirmedAt: r.deal_confirmed_at ? iso(r.deal_confirmed_at) : null,
+    dealConfirmedBy: r.deal_confirmed_by,
+    buyerRating: r.buyer_rating,
+    buyerPriceKept: r.buyer_price_kept,
+    buyerReview: r.buyer_review,
+    deliveryAddress: r.delivery_address,
+    deliveryLat: r.delivery_lat,
+    deliveryLng: r.delivery_lng,
   };
   for (const [k, v] of Object.entries(opt)) if (v !== null && v !== undefined) out[k] = v;
   return out as PurchaseRequest;
@@ -82,6 +93,13 @@ function toOffer(r: any): Offer {
     status: r.status,
     createdAt: iso(r.created_at),
     ...(r.accepted_at ? { acceptedAt: iso(r.accepted_at) } : {}),
+    ...(r.warranty_months != null ? { warrantyMonths: Number(r.warranty_months) } : {}),
+    ...(r.delivery_days != null ? { deliveryDays: Number(r.delivery_days) } : {}),
+    ...(r.delivery_price != null ? { deliveryPrice: Number(r.delivery_price) } : {}),
+    ...(r.installment_months != null ? { installmentMonths: Number(r.installment_months) } : {}),
+    ...(r.installment_monthly != null ? { installmentMonthly: Number(r.installment_monthly) } : {}),
+    ...(r.exact_model ? { exactModel: true } : {}),
+    ...(r.cancelled_by ? { cancelledBy: r.cancelled_by } : {}),
   };
 }
 
@@ -273,8 +291,8 @@ export async function createRequest(
   const rows = await query(
     `INSERT INTO requests (id,buyer_name,buyer_phone,category,description,budget,region,district,specifications,duration_days,
        sms_consent,telegram_user_id,telegram_username,product_title,current_price,current_store,product_url,ai_extracted,
-       duration_hours,expires_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19, now() + make_interval(hours => $19::int))
+       duration_hours,expires_at,delivery_address,delivery_lat,delivery_lng)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19, now() + make_interval(hours => $19::int),$20,$21,$22)
      RETURNING *`,
     [
       newId('REQ'), reqData.buyerName || '', reqData.buyerPhone || '', reqData.category || 'other', reqData.description || '',
@@ -284,6 +302,9 @@ export async function createRequest(
       reqData.currentPrice || null, reqData.currentStore || null, reqData.productUrl || null,
       reqData.aiExtracted ? JSON.stringify(reqData.aiExtracted) : null,
       hours,
+      reqData.deliveryAddress || null,
+      Number.isFinite(reqData.deliveryLat as number) ? reqData.deliveryLat : null,
+      Number.isFinite(reqData.deliveryLng as number) ? reqData.deliveryLng : null,
     ]
   );
   return toRequest(rows[0]);
@@ -335,15 +356,46 @@ export async function createPendingOffer(
   await query(`DELETE FROM offers WHERE request_id=$1 AND seller_id=$2 AND status='pending'`, [data.requestId, data.sellerId]);
   const rows = await query(
     `INSERT INTO offers (id,request_id,seller_id,seller_name,seller_shop_name,seller_phone,seller_region,product_name,brand,model,price,condition,description,image_url,
-       status,confirm_code_hash,confirm_expires_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'pending',$15, now() + make_interval(mins => $16::int)) RETURNING *`,
+       status,confirm_code_hash,confirm_expires_at,warranty_months,delivery_days,delivery_price,installment_months,installment_monthly,exact_model)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'pending',$15, now() + make_interval(mins => $16::int),$17,$18,$19,$20,$21,$22) RETURNING *`,
     [
       newId('OFF'), data.requestId, data.sellerId, data.sellerName || '', data.sellerShopName || '', data.sellerPhone || '',
       data.sellerRegion || '', data.productName, data.brand || '', data.model || '', Math.round(Number(data.price) || 0),
-      data.condition || 'new', data.description || '', data.imageUrl || null, codeHash, ttlMinutes,
+      data.condition || 'new', data.description || '', data.imageUrl || null, codeHash, ttlMinutes, ...offerTermParams(data),
     ]
   );
   return toOffer(rows[0]);
+}
+
+function offerTermParams(data: Partial<Offer>): unknown[] {
+  const int = (v: unknown) => (v === undefined || v === null || !Number.isFinite(Number(v)) ? null : Math.max(0, Math.round(Number(v))));
+  return [int(data.warrantyMonths), int(data.deliveryDays), int(data.deliveryPrice), int(data.installmentMonths), int(data.installmentMonthly), Boolean(data.exactModel)];
+}
+
+/**
+ * Taklif darhol yuboriladi (Telegram Mini App ichida sotuvchi shaxsi Telegram imzosi bilan tasdiqlangan — kod shart emas).
+ * Bitta sotuvchi bitta talabga bitta faol taklif beradi.
+ */
+export async function createSentOffer(data: Omit<Offer, 'id' | 'createdAt' | 'status'>): Promise<{ ok: boolean; offer?: Offer; error?: string }> {
+  return tx(async (c) => {
+    const dup = await c.query(
+      `SELECT 1 FROM offers WHERE request_id=$1 AND seller_id=$2 AND status NOT IN ('pending') LIMIT 1`,
+      [data.requestId, data.sellerId]
+    );
+    if (dup.rows[0]) return { ok: false, error: 'Siz bu talabga allaqachon taklif yuborgansiz' };
+    await c.query(`DELETE FROM offers WHERE request_id=$1 AND seller_id=$2 AND status='pending'`, [data.requestId, data.sellerId]);
+    const r = await c.query(
+      `INSERT INTO offers (id,request_id,seller_id,seller_name,seller_shop_name,seller_phone,seller_region,product_name,brand,model,price,condition,description,image_url,
+         status,confirmed_at,warranty_months,delivery_days,delivery_price,installment_months,installment_monthly,exact_model)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'sent',now(),$15,$16,$17,$18,$19,$20) RETURNING *`,
+      [
+        newId('OFF'), data.requestId, data.sellerId, data.sellerName || '', data.sellerShopName || '', data.sellerPhone || '',
+        data.sellerRegion || '', data.productName, data.brand || '', data.model || '', Math.round(Number(data.price) || 0),
+        data.condition || 'new', data.description || '', data.imageUrl || null, ...offerTermParams(data),
+      ]
+    );
+    return { ok: true, offer: toOffer(r.rows[0]) };
+  });
 }
 
 export type ConfirmResult = { ok: boolean; offer?: Offer; error?: string };
@@ -376,13 +428,215 @@ export async function confirmPendingOffer(offerId: string, sellerId: string, cod
   });
 }
 
-/** Xaridor taklifni qabul qildi: sotuvchiga xaridor raqami shundan keyingina ko'rinadi */
-export async function acceptOffer(offerId: string): Promise<Offer | null> {
-  const rows = await query(
-    `UPDATE offers SET status='accepted', accepted_at=COALESCE(accepted_at, now()) WHERE id=$1 AND status <> 'pending' RETURNING *`,
-    [offerId]
+/**
+ * BITIM: xaridor taklifni qabul qildi. Shu paytda ikkala tomon raqami ochiladi, talab 'accepted' holatiga o'tadi
+ * (boshqa sotuvchilarga sariq ko'rinadi, yangi taklif qabul qilinmaydi) va xaridorga savdo kodi beriladi.
+ * Bitta talabda bir vaqtda faqat bitta qabul qilingan taklif bo'ladi.
+ */
+export async function acceptOffer(offerId: string, dealCode: string): Promise<{ ok: boolean; offer?: Offer; request?: PurchaseRequest; already?: boolean; error?: string }> {
+  return tx(async (c) => {
+    const o = await c.query(`SELECT * FROM offers WHERE id=$1 FOR UPDATE`, [offerId]);
+    const off = o.rows[0];
+    if (!off || off.status === 'pending') return { ok: false, error: 'Taklif topilmadi' };
+    const r = await c.query(`SELECT * FROM requests WHERE id=$1 FOR UPDATE`, [off.request_id]);
+    const req = r.rows[0];
+    if (!req) return { ok: false, error: 'Talab topilmadi' };
+    if (off.status === 'accepted' && req.accepted_offer_id === off.id) {
+      return { ok: true, already: true, offer: toOffer(off), request: toRequest(req) };
+    }
+    if (off.status === 'cancelled' || off.status === 'rejected') return { ok: false, error: 'Bu taklif bekor qilingan' };
+    if (req.status === 'fulfilled') return { ok: false, error: 'Bu talab bo‘yicha savdo allaqachon tasdiqlangan' };
+    if (req.accepted_offer_id && req.accepted_offer_id !== off.id) {
+      return { ok: false, error: 'Siz boshqa taklifni qabul qilgansiz. Avval uni bekor qiling.' };
+    }
+    const uo = await c.query(`UPDATE offers SET status='accepted', accepted_at=now() WHERE id=$1 RETURNING *`, [offerId]);
+    const ur = await c.query(
+      `UPDATE requests SET status='accepted', accepted_offer_id=$2, accepted_at=now(), deal_code=$3, deal_code_attempts=0,
+              followup_sent_at=NULL WHERE id=$1 RETURNING *`,
+      [req.id, offerId, dealCode]
+    );
+    return { ok: true, offer: toOffer(uo.rows[0]), request: toRequest(ur.rows[0]) };
+  });
+}
+
+/**
+ * Bitim buzildi (xaridor, sotuvchi yoki admin bekor qildi): taklif 'cancelled', talab muddati tugamagan bo'lsa yana
+ * 'active' bo'ladi va xaridor boshqa taklifni tanlay oladi. Muddati tugagan bo'lsa ham qolgan takliflar tanlanishi mumkin.
+ */
+export async function cancelAcceptedOffer(offerId: string, by: 'buyer' | 'seller' | 'admin'): Promise<{ ok: boolean; offer?: Offer; request?: PurchaseRequest; error?: string }> {
+  return tx(async (c) => {
+    const o = await c.query(`SELECT * FROM offers WHERE id=$1 FOR UPDATE`, [offerId]);
+    const off = o.rows[0];
+    if (!off || off.status !== 'accepted') return { ok: false, error: 'Qabul qilingan taklif topilmadi' };
+    const r = await c.query(`SELECT * FROM requests WHERE id=$1 FOR UPDATE`, [off.request_id]);
+    const req = r.rows[0];
+    if (!req) return { ok: false, error: 'Talab topilmadi' };
+    if (req.status === 'fulfilled') return { ok: false, error: 'Savdo tasdiqlangan, bekor qilib bo‘lmaydi' };
+    const uo = await c.query(`UPDATE offers SET status='cancelled', cancelled_by=$2, cancelled_at=now() WHERE id=$1 RETURNING *`, [offerId, by]);
+    const ur = await c.query(
+      `UPDATE requests SET status = CASE WHEN expires_at > now() THEN 'active' ELSE 'expired' END,
+              accepted_offer_id=NULL, accepted_at=NULL, deal_code=NULL, deal_code_attempts=0 WHERE id=$1 RETURNING *`,
+      [req.id]
+    );
+    return { ok: true, offer: toOffer(uo.rows[0]), request: toRequest(ur.rows[0]) };
+  });
+}
+
+/** Sotuvchi xaridor aytgan savdo kodini kiritadi (5 ta urinish) — savdo tasdiqlanadi */
+export async function confirmDealByCode(requestId: string, sellerId: string, code: string): Promise<{ ok: boolean; request?: PurchaseRequest; error?: string }> {
+  return tx(async (c) => {
+    const r = await c.query(`SELECT * FROM requests WHERE id=$1 FOR UPDATE`, [requestId]);
+    const req = r.rows[0];
+    if (!req || !req.accepted_offer_id) return { ok: false, error: 'Bitim topilmadi' };
+    const o = await c.query(`SELECT seller_id FROM offers WHERE id=$1 AND status='accepted'`, [req.accepted_offer_id]);
+    if (!o.rows[0] || o.rows[0].seller_id !== sellerId) return { ok: false, error: 'Bu bitim sizga tegishli emas' };
+    if (req.deal_confirmed_at) return { ok: true, request: toRequest(req) };
+    if (req.deal_code_attempts >= 5) return { ok: false, error: 'Urinishlar soni tugadi. Xaridordan savdoni o‘zi tasdiqlashini so‘rang.' };
+    if (!req.deal_code || String(req.deal_code) !== String(code)) {
+      await c.query(`UPDATE requests SET deal_code_attempts = deal_code_attempts + 1 WHERE id=$1`, [requestId]);
+      return { ok: false, error: `Kod noto‘g‘ri. Qolgan urinishlar: ${Math.max(0, 4 - req.deal_code_attempts)}` };
+    }
+    const u = await c.query(
+      `UPDATE requests SET status='fulfilled', deal_confirmed_at=now(), deal_confirmed_by='seller_code' WHERE id=$1 RETURNING *`,
+      [requestId]
+    );
+    return { ok: true, request: toRequest(u.rows[0]) };
+  });
+}
+
+/** Xaridor tovarni olganini tasdiqlaydi va sotuvchini baholaydi (baho keyinroq ham qo'shilishi mumkin) */
+export async function confirmDealByBuyer(
+  requestId: string,
+  input: { received: boolean; rating?: number; priceKept?: boolean; review?: string }
+): Promise<{ ok: boolean; request?: PurchaseRequest; error?: string }> {
+  return tx(async (c) => {
+    const r = await c.query(`SELECT * FROM requests WHERE id=$1 FOR UPDATE`, [requestId]);
+    const req = r.rows[0];
+    if (!req || !req.accepted_offer_id) return { ok: false, error: 'Bitim topilmadi' };
+    if (!input.received) return { ok: false, error: 'Tovar olinmagan bo‘lsa, bitimni bekor qiling' };
+    const rating = Number.isInteger(input.rating) && (input.rating as number) >= 1 && (input.rating as number) <= 5 ? input.rating : null;
+    const u = await c.query(
+      `UPDATE requests SET status='fulfilled',
+              deal_confirmed_at = COALESCE(deal_confirmed_at, now()),
+              deal_confirmed_by = COALESCE(deal_confirmed_by, 'buyer'),
+              buyer_rating = COALESCE($2, buyer_rating),
+              buyer_price_kept = COALESCE($3, buyer_price_kept),
+              buyer_review = COALESCE($4, buyer_review)
+        WHERE id=$1 RETURNING *`,
+      [requestId, rating, typeof input.priceKept === 'boolean' ? input.priceKept : null, input.review ? String(input.review).slice(0, 500) : null]
+    );
+    return { ok: true, request: toRequest(u.rows[0]) };
+  });
+}
+
+// ---------- TALAB ↔ SOTUVCHI (yuborilgan talablar, "menda yo'q", ko'rsatkichlar) ----------
+export async function markRequestNotified(requestId: string, sellerIds: string[]): Promise<void> {
+  if (!sellerIds.length) return;
+  await query(
+    `INSERT INTO request_sellers (request_id, seller_id) SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING`,
+    [requestId, sellerIds]
   );
-  return rows[0] ? toOffer(rows[0]) : null;
+}
+
+export async function declineRequest(requestId: string, sellerId: string): Promise<void> {
+  await query(
+    `INSERT INTO request_sellers (request_id, seller_id, declined_at) VALUES ($1,$2,now())
+     ON CONFLICT (request_id, seller_id) DO UPDATE SET declined_at = COALESCE(request_sellers.declined_at, now())`,
+    [requestId, sellerId]
+  );
+}
+
+export async function getDeclinedRequestIds(sellerId: string): Promise<Set<string>> {
+  const rows = await query(`SELECT request_id FROM request_sellers WHERE seller_id=$1 AND declined_at IS NOT NULL`, [sellerId]);
+  return new Set(rows.map((r: any) => r.request_id));
+}
+
+/** Bir nechta sotuvchi uchun ko'rsatkichlar (xaridorga taklif yonida va sotuvchi kabinetida ko'rsatiladi) */
+export async function getSellerStats(sellerIds: string[]): Promise<Map<string, import('@/types').SellerActivityStats>> {
+  const out = new Map<string, import('@/types').SellerActivityStats>();
+  const ids = Array.from(new Set(sellerIds)).filter(Boolean);
+  if (!ids.length) return out;
+  const rows = await query(
+    `SELECT s.id, s.is_verified,
+            (SELECT count(*) FROM request_sellers rs WHERE rs.seller_id = s.id) AS received,
+            (SELECT count(*) FROM request_sellers rs WHERE rs.seller_id = s.id AND rs.declined_at IS NOT NULL) AS declined,
+            (SELECT count(*) FROM request_sellers rs JOIN requests r ON r.id = rs.request_id
+              WHERE rs.seller_id = s.id AND rs.declined_at IS NULL AND r.status <> 'active'
+                AND NOT EXISTS (SELECT 1 FROM offers o WHERE o.request_id = rs.request_id AND o.seller_id = s.id AND o.status <> 'pending')) AS unanswered,
+            (SELECT count(*) FROM offers o WHERE o.seller_id = s.id AND o.status <> 'pending') AS offered,
+            (SELECT count(*) FROM offers o WHERE o.seller_id = s.id AND o.status = 'accepted') AS accepted,
+            (SELECT count(*) FROM offers o WHERE o.seller_id = s.id AND o.status = 'cancelled' AND o.cancelled_by = 'seller') AS cancelled_by_seller,
+            (SELECT count(*) FROM requests r JOIN offers o ON o.id = r.accepted_offer_id
+              WHERE o.seller_id = s.id AND r.deal_confirmed_at IS NOT NULL) AS deals,
+            (SELECT avg(r.buyer_rating)::float FROM requests r JOIN offers o ON o.id = r.accepted_offer_id
+              WHERE o.seller_id = s.id AND r.buyer_rating IS NOT NULL) AS rating,
+            (SELECT count(*) FROM requests r JOIN offers o ON o.id = r.accepted_offer_id
+              WHERE o.seller_id = s.id AND r.buyer_rating IS NOT NULL) AS ratings,
+            (SELECT avg(EXTRACT(EPOCH FROM (o.created_at - rs.notified_at)) / 60)::float
+               FROM offers o JOIN request_sellers rs ON rs.request_id = o.request_id AND rs.seller_id = o.seller_id
+              WHERE o.seller_id = s.id AND o.status <> 'pending' AND o.created_at >= rs.notified_at) AS avg_response
+       FROM sellers s WHERE s.id = ANY($1::text[])`,
+    [ids]
+  );
+  for (const r of rows as any[]) {
+    out.set(r.id, {
+      verified: Boolean(r.is_verified),
+      deals: Number(r.deals) || 0,
+      rating: r.rating == null ? null : Math.round(Number(r.rating) * 10) / 10,
+      ratings: Number(r.ratings) || 0,
+      avgResponseMinutes: r.avg_response == null ? null : Math.max(1, Math.round(Number(r.avg_response))),
+      received: Number(r.received) || 0,
+      offered: Number(r.offered) || 0,
+      declined: Number(r.declined) || 0,
+      unanswered: Number(r.unanswered) || 0,
+      accepted: Number(r.accepted) || 0,
+      cancelledBySeller: Number(r.cancelled_by_seller) || 0,
+    });
+  }
+  return out;
+}
+
+/** Xaridorning hozir ochiq (faol yoki bitim bosqichidagi) talablari soni */
+export async function countOpenRequestsOfBuyer(telegramUserId: string): Promise<number> {
+  await expireOldRequests();
+  const rows = await query(`SELECT count(*)::int AS n FROM requests WHERE telegram_user_id=$1 AND status IN ('active','accepted')`, [telegramUserId]);
+  return rows[0]?.n || 0;
+}
+
+/** Sotuvchi taklif bergan, lekin xaridor boshqa taklifni tanlagan talablar (sariq holat) */
+export async function getRequestStatusMap(requestIds: string[]): Promise<Map<string, { status: string; acceptedOfferId: string | null; productTitle: string | null }>> {
+  const out = new Map<string, { status: string; acceptedOfferId: string | null; productTitle: string | null }>();
+  const ids = Array.from(new Set(requestIds));
+  if (!ids.length) return out;
+  const rows = await query(`SELECT id, status, accepted_offer_id, product_title FROM requests WHERE id = ANY($1::text[])`, [ids]);
+  for (const r of rows as any[]) out.set(r.id, { status: r.status, acceptedOfferId: r.accepted_offer_id, productTitle: r.product_title });
+  return out;
+}
+
+// ---------- Davriy ishlar (bot har 5 daqiqada chaqiradi) ----------
+/** 2 soatdan beri bitta ham taklif olmagan faol talablar (adminga bir marta xabar beriladi) */
+export async function claimUnansweredRequests(minutes = 120): Promise<PurchaseRequest[]> {
+  const rows = await query(
+    `UPDATE requests r SET admin_alert_sent_at = now()
+      WHERE r.status='active' AND r.admin_alert_sent_at IS NULL AND r.expires_at > now()
+        AND r.created_at < now() - make_interval(mins => $1::int)
+        AND NOT EXISTS (SELECT 1 FROM offers o WHERE o.request_id = r.id AND o.status <> 'pending')
+      RETURNING r.*`,
+    [minutes]
+  );
+  return rows.map(toRequest);
+}
+
+/** Bitimdan 2 kun o'tgan, hali tasdiqlanmagan talablar (xaridorga bir marta "Tovarni oldingizmi?" so'rovi) */
+export async function claimDealFollowups(hours = 48): Promise<PurchaseRequest[]> {
+  const rows = await query(
+    `UPDATE requests SET followup_sent_at = now()
+      WHERE status='accepted' AND followup_sent_at IS NULL AND accepted_at < now() - make_interval(hours => $1::int)
+        AND telegram_user_id IS NOT NULL
+      RETURNING *`,
+    [hours]
+  );
+  return rows.map(toRequest);
 }
 
 export async function sellerHasAcceptedOffer(requestId: string, sellerId: string): Promise<boolean> {
@@ -394,7 +648,7 @@ export async function sellerHasAcceptedOffer(requestId: string, sellerId: string
 export async function getAcceptedRequestsForSeller(sellerId: string): Promise<Array<{ request: PurchaseRequest; offer: Offer }>> {
   const rows = await query(
     `SELECT row_to_json(r.*) AS req, row_to_json(o.*) AS off
-       FROM offers o JOIN requests r ON r.id = o.request_id
+       FROM offers o JOIN requests r ON r.id = o.request_id AND r.accepted_offer_id = o.id
       WHERE o.seller_id=$1 AND o.status='accepted' ORDER BY o.accepted_at DESC NULLS LAST LIMIT 200`,
     [sellerId]
   );
@@ -520,6 +774,14 @@ export async function updateSellerProfile(
 
 export async function toggleSellerBlock(sellerId: string): Promise<boolean> {
   const rows = await query('UPDATE sellers SET is_blocked = NOT is_blocked WHERE id=$1 RETURNING id', [sellerId]);
+  return rows.length > 0;
+}
+
+export async function setSellerVerified(sellerId: string, verified: boolean): Promise<boolean> {
+  const rows = await query(
+    'UPDATE sellers SET is_verified=$2, verified_at = CASE WHEN $2 THEN now() ELSE NULL END WHERE id=$1 RETURNING id',
+    [sellerId, verified]
+  );
   return rows.length > 0;
 }
 

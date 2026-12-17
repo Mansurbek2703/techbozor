@@ -1,5 +1,5 @@
 import { PurchaseRequest, Offer } from '@/types';
-import { addSMSLog, getMatchingSellersForRequest } from './storage';
+import { addSMSLog, getMatchingSellersForRequest, markRequestNotified } from './storage';
 import { sendTelegramMessage, escapeHtml, getAppUrl } from './config';
 
 export const APP_BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://savdo.mcode.uz';
@@ -13,6 +13,8 @@ export const APP_BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://savdo.mc
  */
 export async function notifySellersAboutNewRequest(request: PurchaseRequest): Promise<{ notifiedCount: number; sellers: string[] }> {
   const matchingSellers = await getMatchingSellersForRequest(request);
+  // Talab kimga yuborilgani yozib qo'yiladi (javob berish hisobi va "menda yo'q" uchun)
+  await markRequestNotified(request.id, matchingSellers.map((s) => s.id)).catch((e) => console.warn('[request_sellers]', e?.message));
   const notifiedNames: string[] = [];
   const link = `${getAppUrl()}/seller/dashboard?req=${encodeURIComponent(request.id)}`;
   const text =
@@ -20,7 +22,7 @@ export async function notifySellersAboutNewRequest(request: PurchaseRequest): Pr
     `📦 <b>${escapeHtml(request.productTitle || request.description)}</b>\n` +
     (request.currentPrice ? `💰 Do‘kondagi narx: ${escapeHtml(request.currentPrice)}\n` : '') +
     `📍 ${escapeHtml(request.region)}${request.district ? `, ${escapeHtml(request.district)}` : ''}\n` +
-    `⏳ Talab 14 soat amal qiladi.\n\nArzonroq taklifingiz bo‘lsa, kabinet orqali yuboring.`;
+    `⏳ Talab 14 soat amal qiladi.\n\nXaridor aynan shu modelni so‘ragan. Arzonroq taklifingiz bo‘lsa yuboring, bu tovar sizda bo‘lmasa «Menda yo‘q» tugmasini bosing.`;
 
   await Promise.allSettled(
     matchingSellers.map(async (seller) => {
@@ -32,7 +34,8 @@ export async function notifySellersAboutNewRequest(request: PurchaseRequest): Pr
     })
   );
 
-  return { notifiedCount: notifiedNames.length, sellers: notifiedNames };
+  // Telegram xabari yetmasa ham talab mos sotuvchining kabinetida ko'rinadi, shuning uchun mos sotuvchilar soni qaytariladi
+  return { notifiedCount: matchingSellers.length, sellers: notifiedNames };
 }
 
 /**

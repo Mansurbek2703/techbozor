@@ -67,7 +67,8 @@ export async function sellerFetch(url: string, init: RequestInit = {}): Promise<
   const s = loadSellerSession();
   const res = await fetch(url, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...(init.headers || {}), ...(s ? { 'x-seller-token': s.token } : {}) },
+    // Mini App ichida Telegram imzosi ham yuboriladi: server sotuvchi o'z akkauntidan ishlayotganini shundan biladi
+    headers: { 'Content-Type': 'application/json', ...telegramHeaders(), ...(init.headers || {}), ...(s ? { 'x-seller-token': s.token } : {}) },
   });
   if (res.status === 401) clearSellerSession();
   return res;

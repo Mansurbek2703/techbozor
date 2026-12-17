@@ -9,7 +9,7 @@ import { productUrl } from './model-key';
 import { UZBEKISTAN_REGIONS } from '@/types';
 import { REGION_DISTRICTS } from '@/lib/districts';
 import { telegramHeaders } from '@/lib/seller-client';
-import { fetchMyTelegramPhone, requestTelegramPhone, isInsideTelegram } from '@/lib/tg-client';
+import { fetchMyTelegramPhone, requestTelegramPhone, isInsideTelegram, requestLocation } from '@/lib/tg-client';
 
 const overlay = 'fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4';
 const panel = 'bg-white w-full rounded-t-3xl sm:rounded-3xl shadow-2xl border border-[#E7E9F2] max-h-[92vh] overflow-y-auto';
@@ -294,6 +294,10 @@ export function CheaperRequestModal({
   const [region, setRegion] = useState((UZBEKISTAN_REGIONS as string[]).includes(defaultRegion) ? defaultRegion : '');
   const [district, setDistrict] = useState('');
   const [note, setNote] = useState('');
+  const [address, setAddress] = useState('');
+  const [geo, setGeo] = useState<{ lat: number; lng: number } | null>(null);
+  const [geoBusy, setGeoBusy] = useState(false);
+  const [geoNote, setGeoNote] = useState<string | null>(null);
   const [phone, setPhone] = useState<string | null>(null);
   const [phoneBusy, setPhoneBusy] = useState(false);
   const [sending, setSending] = useState(false);
@@ -321,11 +325,21 @@ export function CheaperRequestModal({
     else setError('Raqam olinmadi. Telegram oynasida «Ulashish» tugmasini bosing.');
   };
 
+  const pickLocation = async () => {
+    setGeoBusy(true);
+    setGeoNote(null);
+    const loc = await requestLocation();
+    setGeoBusy(false);
+    if (loc) setGeo(loc);
+    else setGeoNote('Joylashuv olinmadi. Manzilni quyiga yozib qoldirsangiz ham bo‘ladi.');
+  };
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     if (!region) return setError('Viloyatni tanlang');
     if (!district) return setError('Tumanni tanlang');
+    if (!geo && address.trim().length < 5) return setError('Yetkazish joyini belgilang: joylashuvni yuboring yoki manzilni yozing');
     if (!phone) return setError('Telegram raqamingizni ulang');
     setSending(true);
     try {
@@ -343,6 +357,9 @@ export function CheaperRequestModal({
           category: item.category || 'other',
           description: note.trim() ? `${item.title} — ${note.trim()}` : `${item.title} (${item.price}) uchun arzonroq taklif so‘rovi`,
           budget: item.priceNumber || 0,
+          deliveryAddress: address.trim() || undefined,
+          deliveryLat: geo?.lat,
+          deliveryLng: geo?.lng,
         }),
       });
       const data = await res.json();
@@ -410,6 +427,30 @@ export function CheaperRequestModal({
                 </button>
               )}
               <p className="text-[10px] text-[#94A3B8]">Raqam faqat siz ishlayotgan Telegram akkauntdan olinadi va dastlab sotuvchilarga ko‘rinmaydi.</p>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-bold text-[#334155] flex items-center gap-1"><MapPin className="w-3 h-3" /> Yetkazish joyi</span>
+              {geo ? (
+                <div className="px-3 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 flex items-center justify-between gap-2">
+                  <span>✅ Joylashuv belgilandi</span>
+                  <button type="button" onClick={() => setGeo(null)} className="text-[11px] underline text-emerald-700">O‘chirish</button>
+                </div>
+              ) : (
+                <button type="button" onClick={pickLocation} disabled={geoBusy} className="w-full py-2.5 rounded-xl bg-white border border-[#C7CEFA] text-[#4338CA] text-xs font-extrabold flex items-center justify-center gap-2 disabled:opacity-60">
+                  {geoBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <MapPin className="w-4 h-4" />} Joylashuvimni yuborish
+                </button>
+              )}
+              {geoNote && <p className="text-[10px] text-amber-700">{geoNote}</p>}
+              <input
+                type="text"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                maxLength={200}
+                placeholder={geo ? 'Manzil (ixtiyoriy): mahalla, ko‘cha, uy' : 'Yoki manzilni yozing: mahalla, ko‘cha, uy'}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#DDE2FB] text-xs"
+              />
+              <p className="text-[10px] text-[#94A3B8]">Manzil faqat siz taklifini qabul qilgan sotuvchiga ko‘rsatiladi.</p>
             </div>
 
             <input

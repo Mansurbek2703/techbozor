@@ -79,8 +79,21 @@ export interface PurchaseRequest {
   durationHours?: number;
   createdAt: string; // ISO
   expiresAt: string; // ISO
-  status: 'active' | 'closed' | 'expired' | 'fulfilled';
+  /** accepted — xaridor taklifni tanladi (bitim); fulfilled — savdo tasdiqlandi */
+  status: 'active' | 'accepted' | 'closed' | 'expired' | 'fulfilled';
   smsConsent: boolean;
+  acceptedOfferId?: string;
+  acceptedAt?: string;
+  /** Savdo kodi: faqat talab egasiga (va adminga) ko'rinadi; tovar topshirilganda sotuvchiga aytiladi */
+  dealCode?: string;
+  dealConfirmedAt?: string;
+  dealConfirmedBy?: 'seller_code' | 'buyer' | 'admin';
+  buyerRating?: number;
+  buyerPriceKept?: boolean;
+  buyerReview?: string;
+  deliveryAddress?: string;
+  deliveryLat?: number;
+  deliveryLng?: number;
   telegramUserId?: string;
   telegramUsername?: string;
   productTitle?: string;
@@ -112,10 +125,44 @@ export interface Offer {
   condition: 'new' | 'ideal' | 'used';
   description: string;
   imageUrl?: string;
+  /** Kafolat muddati (oy) */
+  warrantyMonths?: number;
+  /** Yetkazib berish muddati (kun; 0 — bugun) va narxi (so'm; 0 — bepul) */
+  deliveryDays?: number;
+  deliveryPrice?: number;
+  /** Muddatli to'lov: necha oyga va oyiga qancha */
+  installmentMonths?: number;
+  installmentMonthly?: number;
+  /** Sotuvchi aynan so'ralgan modelni taklif qilayotganini tasdiqladi */
+  exactModel?: boolean;
+  cancelledBy?: 'buyer' | 'seller' | 'admin';
+  /** Xaridorga ko'rsatiladigan sotuvchi ko'rsatkichlari */
+  sellerStats?: SellerPublicStats;
   /** pending — sotuvchi Telegram kodini hali kiritmagan (xaridorga ko'rinmaydi) */
-  status: 'pending' | 'sent' | 'viewed' | 'interested' | 'accepted' | 'rejected' | 'expired';
+  status: 'pending' | 'sent' | 'viewed' | 'interested' | 'accepted' | 'rejected' | 'expired' | 'cancelled';
   createdAt: string;
   acceptedAt?: string;
+}
+
+export interface SellerPublicStats {
+  verified: boolean;
+  /** Tasdiqlangan savdolar soni */
+  deals: number;
+  /** Xaridorlar bahosi (1-5) va baholar soni; baho yo'q bo'lsa null */
+  rating: number | null;
+  ratings: number;
+  /** Talabga o'rtacha javob vaqti (daqiqa); ma'lumot yo'q bo'lsa null */
+  avgResponseMinutes: number | null;
+}
+
+export interface SellerActivityStats extends SellerPublicStats {
+  /** Yuborilgan talablar, taklif berilganlari, "menda yo'q" deyilganlari va javobsiz qolganlari */
+  received: number;
+  offered: number;
+  declined: number;
+  unanswered: number;
+  accepted: number;
+  cancelledBySeller: number;
 }
 
 export interface Seller {

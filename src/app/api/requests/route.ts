@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server';
-import { getRequests, createRequest, deleteRequestById, getTgUser, getExtraAdminChatIds, REQUEST_TTL_HOURS } from '@/lib/storage';
+import { getRequests, createRequest, deleteRequestById, getTgUser, getExtraAdminChatIds, countOpenRequestsOfBuyer, REQUEST_TTL_HOURS } from '@/lib/storage';
+
+/** Bitta xaridor bir vaqtda ochiq tuta oladigan talablar soni (soxta talablardan himoya) */
+const MAX_OPEN_REQUESTS = 3;
 import { notifySellersAboutNewRequest } from '@/lib/sms';
 import { verifyAdminRequest } from '@/lib/admin-auth';
 import { telegramApiUrl, getAdminTelegramIds, getAppUrl, escapeHtml } from '@/lib/config';
@@ -21,6 +24,8 @@ async function notifyAdminsTelegram(req: any) {
       (req.currentStore ? `🏪 <b>Joriy do‘kon:</b> ${escapeHtml(req.currentStore)}\n` : '') +
       (req.currentPrice ? `💰 <b>Joriy narx:</b> ${escapeHtml(req.currentPrice)}\n` : '') +
       `📍 <b>Hudud:</b> ${escapeHtml(req.region)}${req.district ? `, ${escapeHtml(req.district)}` : ''}\n` +
+      (req.deliveryAddress ? `🏠 <b>Manzil:</b> ${escapeHtml(req.deliveryAddress)}\n` : '') +
+      (req.deliveryLat != null && req.deliveryLng != null ? `🗺 <a href="https://maps.google.com/?q=${req.deliveryLat},${req.deliveryLng}">Xaritada ko‘rish</a>\n` : '') +
       `👤 <b>Mijoz:</b> ${escapeHtml(req.buyerName)}${req.telegramUsername ? ` (@${escapeHtml(req.telegramUsername)})` : ''}\n` +
       `📞 <b>Tel (Telegram akkaunt raqami):</b> ${escapeHtml(req.buyerPhone)}\n` +
       `🏪 <b>Mos sotuvchilarga yuborildi:</b> ${req.__notifiedCount ?? 0} ta\n\n` +
@@ -103,6 +108,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: 'Tumanni tanlang' }, { status: 400 });
     }
 
+    if ((await countOpenRequestsOfBuyer(tgUser.userId)) >= MAX_OPEN_REQUESTS) {
+      return NextResponse.json(
+        { success: false, code: 'TOO_MANY_OPEN', error: `Sizda ${MAX_OPEN_REQUESTS} ta ochiq talab bor. Yangisini qoldirish uchun avval bittasini yoping yoki yakunlang.` },
+        { status: 429 }
+      );
+    }
+    const lat = Number(body.deliveryLat);
+    const lng = Number(body.deliveryLng);
+    // O'zbekiston hududidan tashqaridagi koordinata qabul qilinmaydi
+    const hasGeo = Number.isFinite(lat) && Number.isFinite(lng) && lat >= 37 && lat <= 46 && lng >= 55.9 && lng <= 73.2;
+
     const newReq = await createRequest({
       buyerName: String(tgUser.firstName || tgProfile.firstName || 'Telegram mijoz').slice(0, 80),
       buyerPhone: tgProfile.phone,
@@ -121,6 +137,8 @@ export async function POST(request: Request) {
       currentStore: body.currentStore ? String(body.currentStore).slice(0, 80) : undefined,
       productUrl: /^https?:\/\//.test(String(body.productUrl || '')) ? String(body.productUrl).slice(0, 1000) : undefined,
       aiExtracted: body.aiExtracted,
+      deliveryAddress: body.deliveryAddress ? String(body.deliveryAddress).trim().slice(0, 300) || undefined : undefined,
+      ...(hasGeo ? { deliveryLat: lat, deliveryLng: lng } : {}),
     });
 
     // Avval mos sotuvchilarga (faqat yo'nalishi va hududi mos keladiganlarga), keyin adminga va xaridorga
@@ -135,7 +153,9 @@ export async function POST(request: Request) {
           text:
             `✅ <b>Talabingiz (${newReq.id}) qabul qilindi!</b>\n\n📦 <b>Mahsulot:</b> ${escapeHtml(newReq.productTitle || newReq.description)}\n` +
             `📍 ${escapeHtml(newReq.region)}, ${escapeHtml(newReq.district || '')}\n` +
-            `⏳ <b>Talab ${REQUEST_TTL_HOURS} soat amal qiladi.</b> Sotuvchilar takliflarini shu botga yuboradi.`,
+            (notificationResult.notifiedCount > 0
+              ? `⏳ <b>Talab ${REQUEST_TTL_HOURS} soat amal qiladi.</b> ${notificationResult.notifiedCount} ta sotuvchiga yuborildi, takliflar kelishi bilan shu botga xabar keladi.`
+              : `⏳ <b>Talab ${REQUEST_TTL_HOURS} soat amal qiladi.</b> Hozircha tumaningizda bu yo‘nalishda ro‘yxatdan o‘tgan sotuvchi yo‘q. Talabingiz administratorga yuborildi, u sotuvchi topishga harakat qiladi.`),
           parse_mode: 'HTML',
           reply_markup: { inline_keyboard: [[{ text: 'Talabni kuzatish', web_app: { url: `${getAppUrl()}/request/${newReq.id}` } }]] },
         }),
@@ -146,7 +166,10 @@ export async function POST(request: Request) {
       success: true,
       data: { id: newReq.id, expiresAt: newReq.expiresAt, region: newReq.region, district: newReq.district },
       notifiedCount: notificationResult.notifiedCount,
-      message: `Talabingiz qabul qilindi! ${REQUEST_TTL_HOURS} soat davomida mos sotuvchilar takliflarini Telegram bot orqali yuboradi.`,
+      message:
+        notificationResult.notifiedCount > 0
+          ? `Talabingiz ${notificationResult.notifiedCount} ta sotuvchiga yuborildi. ${REQUEST_TTL_HOURS} soat ichida kelgan takliflar haqida Telegram bot xabar beradi.`
+          : `Talabingiz qabul qilindi. Hozircha tumaningizda bu yo‘nalishda sotuvchi yo‘q, shuning uchun talab administratorga yuborildi.`,
     });
   } catch (error) {
     console.error('Error creating request:', error);
