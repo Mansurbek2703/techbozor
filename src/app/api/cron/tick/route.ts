@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { claimUnansweredRequests, claimDealFollowups, getExtraAdminChatIds, getOfferById } from '@/lib/storage';
+import { adminPanelButton } from '@/lib/admin-auth';
 import { getBotToken, hasBotToken, getAdminTelegramIds, sendTelegramMessage, escapeHtml, getAppUrl } from '@/lib/config';
 
 export const dynamic = 'force-dynamic';
@@ -34,7 +35,7 @@ export async function POST(request: Request) {
           `📍 ${escapeHtml(r.region)}${r.district ? `, ${escapeHtml(r.district)}` : ''}\n` +
           `👤 ${escapeHtml(r.buyerName)} · 📞 ${escapeHtml(r.buyerPhone)}\n\nSotuvchi topib, taklif yuboring yoki talabni sotuvchiga biriktiring.`;
         await Promise.allSettled(
-          adminIds.map((id) => sendTelegramMessage(id, text, { reply_markup: { inline_keyboard: [[{ text: 'Admin panel', url: `${getAppUrl()}/admin` }]] } }))
+          adminIds.map((id) => sendTelegramMessage(id, text, { reply_markup: { inline_keyboard: [[adminPanelButton(id, { requestId: r.id })]] } }))
         );
       }
     }

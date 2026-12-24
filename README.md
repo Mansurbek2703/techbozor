@@ -13,19 +13,24 @@
    - **«Solishtirish»** — tanlangan modellarni xususiyatlari bo‘yicha yonma-yon jadvalda solishtirish;
    - **«N ta do‘konda»** — bir xil model turli do‘konlarda bo‘lsa, narxlarini yonma-yon ko‘rish.
 3. Talab yuborishda: **viloyat → tuman** tanlanadi, telefon raqami **faqat Telegram akkauntdan** olinadi (qo‘lda yozib bo‘lmaydi).
-4. Talab **14 soat** amal qiladi. Sotuvchi takliflari botga keladi; xaridor **«Qabul qilish»**ni bosgandagina sotuvchiga uning raqami ko‘rinadi.
+4. **«So‘rovlarim»** (bosh sahifa va botdagi tugma) — yuborilgan talablar, holati va kelgan takliflar soni.
+5. Talab **14 soat** amal qiladi. Sotuvchi takliflari botga keladi; xaridor **«Qabul qilish»**ni bosgandagina sotuvchiga uning raqami ko‘rinadi.
 
 ### Sotuvchi
 1. Botda «Sotuvchi sifatida ro‘yxatdan o‘tish» → Telegram raqamini ulash → Mini App forma:
    - korxona nomi **yoki** ism (bitta maydon);
    - viloyatlar (**«Hammasini belgilash»** bor) va ixtiyoriy tumanlar;
-   - qabul qilinadigan talab yo‘nalishlari: **113 ta tayyor variant** (toifa, brend, brend+toifa) + o‘zi qo‘shadigan variant;
+   - qabul qilinadigan talab yo‘nalishlari: **177 ta tayyor variant**, texnika guruhlariga bo‘lingan (yirik maishiy, iqlim, oshxona, uy, elektronika), so‘ng brend va brend+toifa; + o‘zi qo‘shadigan variant;
    - platforma shartlariga rozilik (javobgarlik sotuvchida).
 2. Sotuvchi **tovar qo‘shmaydi**. Unga faqat hududi va yo‘nalishiga **mos** talablar keladi (masalan, faqat gaz plita tanlagan sotuvchiga televizor talabi bormaydi).
 3. Taklif yuborishda Telegram botga **6 xonali kod** keladi — kod kiritilmaguncha taklif xaridorga ko‘rinmaydi.
 
 ### Admin
 `/admin` — talablar, sotuvchilar (bloklash), takliflar va statistika. Kirish faqat `ADMIN_TELEGRAM_IDS` dagi Telegram akkauntlar uchun.
+
+Panel faqat bot ichida (Mini App) ochiladi: botdagi «Admin Panel» tugmasi, `/admin` buyrug‘i yoki yangi talab haqidagi xabar ostidagi «Taklif yuborish» tugmasi. Oddiy havola (`savdo.mcode.uz/admin`) Telegram imzosisiz ochiladi va botga yo‘naltiradi. Yangi admin qo‘shish: uning Telegram ID sini (botga `/admin` yozsa ko‘rsatiladi) serverdagi `ADMIN_TELEGRAM_IDS` ga qo‘shib, `iq-web` va `iq-bot` ni qayta ishga tushiring.
+
+Admin taklifi oddiy sotuvchi taklifi kabi ishlaydi: talab ochiq qoladi, xaridor «Qabul qilaman» bossagina bitim tuziladi va adminga xaridor raqami bilan xabar keladi.
 
 ## Texnologiyalar
 - Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS

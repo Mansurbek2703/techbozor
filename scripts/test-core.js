@@ -233,6 +233,53 @@ test('auth: ADMIN_TELEGRAM_IDS bo‘sh bo‘lsa hech kim admin emas', () => {
   process.env.ADMIN_TELEGRAM_ID = '';
   assert.strictEqual(auth.verifyTelegramWebAppInitData(makeInitData({ id: 222 })).ok, false);
 });
+test('auth: admin xabaridagi tugma — adminga imzolangan Mini App, boshqa chatga bot havolasi', () => {
+  setAuthEnv();
+  const btn = auth.adminPanelButton('111', { requestId: 'REQ-1' });
+  assert.ok(btn.web_app && !btn.url, 'adminga web_app tugmasi');
+  const u = new URL(btn.web_app.url);
+  assert.strictEqual(u.pathname, '/admin');
+  assert.strictEqual(u.searchParams.get('req'), 'REQ-1');
+  assert.strictEqual(auth.verifySignedAdminToken(u.searchParams.get('tgAuth')).ok, true);
+  // Guruh yoki admin bo'lmagan chat: web_app tugmasi yuborilmaydi (Telegram rad etadi), token ham berilmaydi
+  const other = auth.adminPanelButton('-100123');
+  assert.ok(other.url && !other.web_app);
+  assert.ok(other.url.endsWith('?start=admin') && !other.url.includes('tgAuth'));
+});
+test('auth: eskirgan initData + yaroqli token — kirish mumkin; ikkalasi yaroqsiz bo‘lsa rad', () => {
+  setAuthEnv();
+  const stale = makeInitData({ id: 222 }, { authDate: Math.floor(Date.now() / 1000) - 25 * 3600 });
+  assert.strictEqual(auth.verifyAdminCredentials(stale, auth.signAdminToken('222')).ok, true);
+  assert.strictEqual(auth.verifyAdminCredentials(stale, '').ok, false);
+  assert.strictEqual(auth.verifyAdminCredentials('', '').ok, false);
+  assert.strictEqual(auth.verifyAdminCredentials(makeInitData({ id: 555 }), auth.signAdminToken('555')).ok, false);
+});
+
+const spec = require(path.join(out, 'specialties.js'));
+test('toifalar: har bir yo‘nalish guruhga tegishli, xaridor katalogidagi har bir toifani sotuvchi tanlay oladi', () => {
+  const titles = new Set(spec.SPECIALTY_GROUPS.map((g) => g.title));
+  for (const o of spec.SPECIALTY_OPTIONS) assert.ok(titles.has(o.group), `guruhsiz yo‘nalish: ${o.id} (${o.group})`);
+  for (const g of spec.CATALOG_TREE) {
+    for (const it of g.items) assert.ok(spec.getSpecialtyById(`cat:${it.key}`), `sotuvchida yo‘q toifa: ${it.key}`);
+  }
+  assert.ok(spec.CATALOG_TREE.some((g) => g.items.some((it) => it.key === 'smartphone')));
+});
+test('toifalar: elektronika talablari mos sotuvchiga boradi, o‘xshash so‘zlar adashtirmaydi', () => {
+  const m = spec.specialtyMatches;
+  assert.strictEqual(m('cat:smartphone', 'Apple iPhone 15 128GB'), true);
+  assert.strictEqual(m('brand:apple', 'iPhone 15 128GB'), true);
+  assert.strictEqual(m('combo:samsung:smartphone', 'iPhone 15 128GB'), false);
+  assert.strictEqual(m('cat:laptop', 'MacBook Air M2'), true);
+  assert.strictEqual(m('cat:console', 'PlayStation 5'), true);
+  assert.strictEqual(m('cat:tablet', 'idish yuvish mashinasi uchun tabletka'), false);
+  assert.strictEqual(m('cat:headphones', 'gaz kolonka Artel'), false);
+  assert.strictEqual(m('cat:camera', 'muzlatkich kamera'), false);
+  assert.strictEqual(m('cat:tv', 'iPhone 15'), false);
+  // Avvalgi yo'nalishlar o'zgarmagan
+  assert.strictEqual(m('cat:heater', 'Elektr isitgich 2000W'), true);
+  assert.strictEqual(m('cat:gas_stove', 'Samsung televizor 55'), false);
+  assert.strictEqual(spec.sanitizeSpecialties(spec.SPECIALTY_OPTIONS.map((o) => o.id)).length, spec.SPECIALTY_OPTIONS.length);
+});
 
 (async () => {
   let failed = 0;

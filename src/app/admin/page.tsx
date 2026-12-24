@@ -23,9 +23,18 @@ import {
 } from 'lucide-react';
 import { Seller, PurchaseRequest, SMSLog, CategoryInfo } from '@/types';
 
+/** Bitim tuzilmagan talab holati: muddati tugagan / xaridor yopgan / admin taklifiga javob kutilmoqda / taklif kutilmoqda */
+function requestStateLabel(r: PurchaseRequest): string {
+  if (r.status === 'expired') return 'Muddati tugagan';
+  if (r.status === 'closed') return 'Xaridor yopgan';
+  return r.adminOfferNote ? 'Xaridor javobi kutilmoqda' : 'Kutilmoqda';
+}
+
 export default function AdminPage() {
   const [authState, setAuthState] = useState<'checking' | 'authorized' | 'denied'>('checking');
   const [authError, setAuthError] = useState('');
+  /** Sahifa Telegram'dan tashqarida (oddiy havola bilan) ochilgan: imzo ham, token ham yo'q */
+  const [outsideTelegram, setOutsideTelegram] = useState(false);
   const [adminUser, setAdminUser] = useState<{ id: string; firstName: string; username?: string } | null>(null);
   const [tgInitData, setTgInitData] = useState('');
   const [tgAuthToken, setTgAuthToken] = useState('');
@@ -46,7 +55,7 @@ export default function AdminPage() {
   const [offerModalReq, setOfferModalReq] = useState<PurchaseRequest | null>(null);
   const [adminOfferPrice, setAdminOfferPrice] = useState('');
   const [adminOfferMsg, setAdminOfferMsg] = useState('');
-  const [adminPhoneInput, setAdminPhoneInput] = useState('+998901234567');
+  const [adminPhoneInput, setAdminPhoneInput] = useState('');
   const [isSendingOffer, setIsSendingOffer] = useState(false);
 
   // Assign Seller modal
@@ -105,11 +114,13 @@ export default function AdminPage() {
       if (reqJson.success) setRequests(reqJson.data);
       if (smsJson.success) setSmsData(smsJson.data);
       if (catJson.success) setCategories(catJson.data);
+      return reqJson.success ? (reqJson.data as PurchaseRequest[]) : [];
     } catch (err) {
       console.error(err);
     } finally {
       setLoading(false);
     }
+    return [];
   };
 
   useEffect(() => {
@@ -140,8 +151,14 @@ export default function AdminPage() {
           setTgAuthToken(urlToken);
           setAdminUser(data.admin);
           setAuthState('authorized');
-          await fetchAllData(initData, urlToken);
+          try { setAdminPhoneInput(localStorage.getItem('ao_admin_phone') || ''); } catch {}
+          const list = await fetchAllData(initData, urlToken);
+          // Bot xabaridagi «Taklif yuborish» tugmasi: ?req=<talab ID> — shu talabning taklif formasi darhol ochiladi
+          const wanted = params.get('req');
+          const target = wanted ? list?.find((r) => r.id === wanted) : null;
+          if (target) setOfferModalReq(target);
         } else {
+          setOutsideTelegram(data.code === 'NO_TELEGRAM');
           setAuthError(data.error || 'Kirish taqiqlangan! Faqat ruxsat etilgan Adminlar kira oladi.');
           setAuthState('denied');
           setLoading(false);
@@ -175,6 +192,7 @@ export default function AdminPage() {
       });
       const data = await res.json();
       if (data.success) {
+        try { localStorage.setItem('ao_admin_phone', adminPhoneInput.trim()); } catch {}
         showToast(data.message);
         setOfferModalReq(null);
         setAdminOfferPrice('');
@@ -346,13 +364,27 @@ export default function AdminPage() {
           <div className="w-14 h-14 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
             <AlertCircle className="w-8 h-8" />
           </div>
-          <h1 className="text-lg font-black text-[#0F172A]">⛔ Kirish taqiqlangan</h1>
+          <h1 className="text-lg font-black text-[#0F172A]">
+            {outsideTelegram ? 'Admin panel Telegram bot ichida ochiladi' : '⛔ Kirish taqiqlangan'}
+          </h1>
           <p className="text-xs text-[#475569] leading-relaxed">
-            {authError || 'Admin panelga faqat oldindan belgilangan administrator Telegram ID lari kira oladi.'}
+            {outsideTelegram
+              ? 'Bu sahifa oddiy havola orqali ochildi, shuning uchun Telegram akkauntingizni tekshirib bo‘lmadi. Pastdagi tugma botni ochadi — u yerda «Admin panelni ochish» tugmasini bosing.'
+              : authError || 'Admin panelga faqat oldindan belgilangan administrator Telegram ID lari kira oladi.'}
           </p>
+          {outsideTelegram && (
+            <a
+              href="https://t.me/arzonoling_bot?start=admin"
+              className="inline-flex items-center justify-center w-full py-3 rounded-2xl bg-[#2AABEE] hover:bg-[#1E96D1] text-white font-extrabold text-sm transition"
+            >
+              @arzonoling_bot orqali ochish
+            </a>
+          )}
           <Link
             href="/"
-            className="inline-flex items-center justify-center w-full py-3 rounded-2xl bg-[#6366F1] hover:bg-[#4F46E5] text-white font-extrabold text-sm transition"
+            className={`inline-flex items-center justify-center w-full py-3 rounded-2xl font-extrabold text-sm transition ${
+              outsideTelegram ? 'bg-[#F1F3FB] text-[#334155] hover:bg-[#E7E9F2]' : 'bg-[#6366F1] hover:bg-[#4F46E5] text-white'
+            }`}
           >
             Bozorga qaytish
           </Link>
@@ -361,10 +393,13 @@ export default function AdminPage() {
     );
   }
 
-  const pendingCount = requests.filter(r => r.status !== 'fulfilled').length;
+  // «Kutilmoqda»: hali admin taklifi yuborilmagan ochiq talablar. «Yuborilgan»: taklif yuborilgan yoki bitim bosqichidagilar.
+  const needsOffer = (r: PurchaseRequest) => r.status === 'active' && !r.adminOfferNote;
+  const handled = (r: PurchaseRequest) => Boolean(r.adminOfferNote) || r.status === 'accepted' || r.status === 'fulfilled';
+  const pendingCount = requests.filter(needsOffer).length;
   const filteredRequests = requests.filter((r) => {
-    if (reqFilter === 'active' && r.status === 'fulfilled') return false;
-    if (reqFilter === 'fulfilled' && r.status !== 'fulfilled') return false;
+    if (reqFilter === 'active' && !needsOffer(r)) return false;
+    if (reqFilter === 'fulfilled' && !handled(r)) return false;
     if (reqSearch.trim()) {
       const s = reqSearch.toLowerCase();
       const hay = `${r.productTitle || ''} ${r.description || ''} ${r.buyerName || ''} ${r.buyerPhone || ''} ${r.region || ''}`.toLowerCase();
@@ -541,7 +576,7 @@ export default function AdminPage() {
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px] font-extrabold">
-                            <Clock className="w-3 h-3" /> Kutilmoqda
+                            <Clock className="w-3 h-3" /> {requestStateLabel(r)}
                           </span>
                         )}
                       </div>
@@ -666,7 +701,7 @@ export default function AdminPage() {
                             ) : r.status === 'accepted' ? (
                               <span className="px-2 py-0.5 rounded-full bg-yellow-100 text-yellow-800 font-bold text-[10px]">Taklif tanlangan</span>
                             ) : (
-                              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">Kutilmoqda</span>
+                              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">{requestStateLabel(r)}</span>
                             )}
                           </td>
                           <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
@@ -855,6 +890,7 @@ export default function AdminPage() {
                 <label className="block text-xs font-bold text-[#334155] mb-1">Sizning arzon narxingiz (so‘m)</label>
                 <input
                   type="text"
+                  inputMode="numeric"
                   required
                   value={adminOfferPrice}
                   onChange={(e) => setAdminOfferPrice(e.target.value)}
@@ -875,11 +911,14 @@ export default function AdminPage() {
               <div>
                 <label className="block text-xs font-bold text-[#334155] mb-1">Aloqa raqamingiz</label>
                 <input
-                  type="text"
+                  type="tel"
+                  required
                   value={adminPhoneInput}
                   onChange={(e) => setAdminPhoneInput(e.target.value)}
+                  placeholder="+998 90 123 45 67"
                   className="w-full px-3.5 py-2 rounded-xl border border-[#DDE2FB] text-xs font-mono outline-none focus:border-[#6366F1]"
                 />
+                <p className="text-[11px] text-[#64748B] mt-1">Xaridor taklifni qabul qilgach, unga shu raqam ko‘rsatiladi.</p>
               </div>
               <button
                 type="submit"

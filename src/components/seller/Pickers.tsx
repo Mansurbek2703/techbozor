@@ -4,7 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Plus, Search, X } from 'lucide-react';
 import { UZBEKISTAN_REGIONS } from '@/types';
 import { REGION_DISTRICTS, districtKey } from '@/lib/districts';
-import { SPECIALTY_OPTIONS, makeCustomSpecialty, specialtyLabel } from '@/lib/specialties';
+import { SPECIALTY_OPTIONS, SPECIALTY_GROUPS, makeCustomSpecialty, specialtyLabel, normalizeText } from '@/lib/specialties';
 
 const chip = (on: boolean) =>
   `px-3 py-2 rounded-xl text-xs font-bold border transition text-left ${
@@ -139,16 +139,26 @@ export function RegionDistrictPicker({
   );
 }
 
-/** 110+ tayyor yo'nalish (toifa, brend, brend+toifa) + sotuvchi o'zi qo'shadigan yo'nalish */
+/**
+ * Tayyor yo'nalishlar texnika guruhlariga bo'lingan (yirik maishiy, iqlim, oshxona, uy, elektronika), so'ng brendlar.
+ * Har bir guruh yig'iladi/ochiladi va «Hammasini belgilash» tugmasiga ega; ro'yxatda yo'g'ini sotuvchi o'zi qo'shadi.
+ */
 export function SpecialtyPicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   const [q, setQ] = useState('');
   const [custom, setCustom] = useState('');
+  const [openGroup, setOpenGroup] = useState<string | null>(SPECIALTY_GROUPS[0]?.title || null);
+  const searching = q.trim().length > 0;
   const groups = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    const filtered = SPECIALTY_OPTIONS.filter((o) => !needle || o.label.toLowerCase().includes(needle));
+    const needle = normalizeText(q).trim();
+    const filtered = SPECIALTY_OPTIONS.filter((o) => !needle || normalizeText(o.label).includes(needle));
     const map = new Map<string, typeof filtered>();
     for (const o of filtered) map.set(o.group, [...(map.get(o.group) || []), o]);
-    return Array.from(map.entries());
+    // Belgilangan tartibda: avval texnika guruhlari, keyin brendlar; ro'yxatda yo'q guruh bo'lsa oxirida
+    const known = SPECIALTY_GROUPS.filter((g) => map.has(g.title)).map((g) => ({ ...g, list: map.get(g.title)! }));
+    const rest = Array.from(map.entries())
+      .filter(([title]) => !SPECIALTY_GROUPS.some((g) => g.title === title))
+      .map(([title, list]) => ({ title, icon: '📦', kind: list[0].kind, list }));
+    return [...known, ...rest];
   }, [q]);
   const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
   const addCustom = () => {
@@ -181,25 +191,54 @@ export function SpecialtyPicker({ value, onChange }: { value: string[]; onChange
           className="w-full bg-slate-50 border border-slate-300 rounded-xl pl-9 pr-3 py-2.5 text-sm outline-none focus:border-brand-500 focus:bg-white"
         />
       </div>
-      <div className="max-h-80 overflow-y-auto space-y-3 pr-1">
-        {groups.map(([g, list]) => (
-          <div key={g} className="space-y-1.5">
-            <p className="text-[11px] font-extrabold uppercase tracking-wide text-slate-500">{g}</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-              {list.map((o) => {
-                const on = value.includes(o.id);
-                return (
-                  <button key={o.id} type="button" onClick={() => toggle(o.id)} className={chip(on) + ' flex items-center gap-2'}>
-                    <span className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${on ? 'bg-brand-600 border-brand-600' : 'border-slate-300'}`}>
-                      {on && <Check className="w-3 h-3 text-white" />}
-                    </span>
-                    {o.label}
+      <div className="space-y-2">
+        {groups.map((g) => {
+          const ids = g.list.map((o) => o.id);
+          const picked = ids.filter((id) => value.includes(id)).length;
+          const allOn = picked === ids.length;
+          const isOpen = searching || openGroup === g.title;
+          return (
+            <div key={g.title} className="border border-slate-200 rounded-xl bg-white">
+              <button
+                type="button"
+                onClick={() => setOpenGroup(openGroup === g.title ? null : g.title)}
+                aria-expanded={isOpen}
+                className="w-full flex items-center gap-2 px-3 py-3 text-left"
+              >
+                <span className="text-base shrink-0">{g.icon}</span>
+                <span className="flex-1 text-[13px] font-extrabold text-slate-800 leading-snug">{g.title}</span>
+                <span className={`text-[11px] font-bold shrink-0 ${picked > 0 ? 'text-brand-700' : 'text-slate-400'}`}>
+                  {picked}/{ids.length}
+                </span>
+                {isOpen ? <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" /> : <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />}
+              </button>
+              {isOpen && (
+                <div className="px-3 pb-3 space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => onChange(allOn ? value.filter((v) => !ids.includes(v)) : Array.from(new Set([...value, ...ids])))}
+                    className="text-[11px] font-bold text-brand-700 underline"
+                  >
+                    {allOn ? 'Guruhdan hammasini olib tashlash' : '✓ Guruhdagi hammasini belgilash'}
                   </button>
-                );
-              })}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {g.list.map((o) => {
+                      const on = value.includes(o.id);
+                      return (
+                        <button key={o.id} type="button" onClick={() => toggle(o.id)} className={chip(on) + ' flex items-center gap-2'}>
+                          <span className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${on ? 'bg-brand-600 border-brand-600' : 'border-slate-300'}`}>
+                            {on && <Check className="w-3 h-3 text-white" />}
+                          </span>
+                          {o.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
-          </div>
-        ))}
+          );
+        })}
         {groups.length === 0 && <p className="text-xs text-slate-500">Topilmadi — pastda o‘zingiz qo‘shing.</p>}
       </div>
       <div className="border-t border-slate-100 pt-3 space-y-1.5">

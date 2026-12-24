@@ -209,7 +209,9 @@ export default function RequestDetailPage({ params }: { params: { id: string } }
     ...sortOffers(offers.filter((o) => o.id !== acceptedOffer?.id && o.status !== 'cancelled'), sortKey),
     ...offers.filter((o) => o.status === 'cancelled'),
   ];
-  const canChoose = isOwner && !acceptedOffer && ['active', 'expired'].includes(requestItem.status);
+  // Eski admin takliflari talabni 'fulfilled' qilib qo'ygan (savdo tasdig'isiz) — bunday talabda ham taklifni tanlash mumkin
+  const legacyOpen = requestItem.status === 'fulfilled' && !requestItem.dealConfirmedAt && !requestItem.acceptedOfferId;
+  const canChoose = isOwner && !acceptedOffer && (['active', 'expired'].includes(requestItem.status) || legacyOpen);
   const expiresDate = new Date(requestItem.expiresAt);
   const now = new Date();
   const msLeft = expiresDate.getTime() - now.getTime();
@@ -274,6 +276,10 @@ export default function RequestDetailPage({ params }: { params: { id: string } }
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-yellow-100 text-yellow-800 text-xs font-bold border border-yellow-300">
                 <CheckCircle2 className="w-4 h-4" />
                 Taklif tanlangan
+              </span>
+            ) : requestItem.status === 'fulfilled' && !requestItem.dealConfirmedAt && !requestItem.acceptedOfferId ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-brand-50 text-brand-700 text-xs font-bold border border-brand-200">
+                Taklif kelgan
               </span>
             ) : requestItem.status === 'fulfilled' ? (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold border border-emerald-300">

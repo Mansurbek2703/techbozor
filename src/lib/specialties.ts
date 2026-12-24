@@ -54,6 +54,17 @@ const CATS: CatDef[] = [
   { key: 'hair', label: 'Fen, ustara va go‘zallik texnikasi', keywords: ['fen', 'фен', 'ustara', 'бритв', 'trimmer', 'триммер', 'epilyator', 'эпилятор'] },
   { key: 'water_dispenser', label: 'Suv dispenserlari (kuler)', keywords: ['kuler', 'кулер', 'dispenser', 'диспенсер'] },
   { key: 'sewing', label: 'Tikuv mashinalari', keywords: ['tikuv mashina', 'швейн', 'sewing'] },
+  // Elektronika va gadjetlar
+  { key: 'smartphone', label: 'Smartfonlar', keywords: ['smartfon', 'smartphone', 'смартфон', 'telefon', 'телефон', 'iphone', 'айфон', 'galaxy', 'redmi', 'poco'] },
+  { key: 'laptop', label: 'Noutbuklar', keywords: ['noutbuk', 'ноутбук', 'laptop', 'notebook', 'macbook', 'макбук', 'ultrabuk'] },
+  { key: 'computer', label: 'Kompyuter va monobloklar', keywords: ['kompyuter', 'компьютер', 'monoblok', 'моноблок', 'sistemnik', 'системный блок', 'desktop'] },
+  { key: 'tablet', label: 'Planshetlar', keywords: ['planshet', 'планшет', 'ipad', 'айпад', 'galaxy tab'] },
+  { key: 'watch', label: 'Aqlli soat va fitnes brasletlar', keywords: ['smart soat', 'aqlli soat', 'smartwatch', 'smart watch', 'смарт часы', 'смарт-часы', 'умные часы', 'apple watch', 'fitnes braslet', 'фитнес браслет'] },
+  { key: 'headphones', label: 'Quloqchin va kolonkalar', keywords: ['quloqchin', 'naushnik', 'наушник', 'airpods', 'headphone', 'earbuds', 'bluetooth kolonka', 'portativ kolonka', 'портативная колонка', 'speaker', 'saundbar', 'саундбар'] },
+  { key: 'console', label: 'O‘yin pristavkalari', keywords: ['pristavka', 'приставк', 'playstation', 'ps5', 'ps4', 'xbox', 'nintendo', 'konsol'] },
+  { key: 'monitor', label: 'Monitorlar', keywords: ['monitor', 'монитор'] },
+  { key: 'printer', label: 'Printer va MFU', keywords: ['printer', 'принтер', 'mfu', 'мфу', 'skaner', 'сканер'] },
+  { key: 'camera', label: 'Foto va videokameralar', keywords: ['fotoapparat', 'фотоаппарат', 'fotokamera', 'фотокамер', 'videokamera', 'видеокамер', 'gopro'] },
 ];
 
 const BRANDS: BrandDef[] = [
@@ -81,6 +92,23 @@ const BRANDS: BrandDef[] = [
   { key: 'ferre', label: 'Ferre', keywords: ['ferre', 'ферре'] },
   { key: 'vesta', label: 'Vesta', keywords: ['vesta', 'веста'] },
   { key: 'electrolux', label: 'Electrolux', keywords: ['electrolux', 'электролюкс'] },
+  // Elektronika brendlari
+  { key: 'apple', label: 'Apple', keywords: ['apple', 'iphone', 'айфон', 'ipad', 'macbook', 'airpods', 'эпл'] },
+  { key: 'honor', label: 'Honor', keywords: ['honor', 'хонор'] },
+  { key: 'huawei', label: 'Huawei', keywords: ['huawei', 'хуавей'] },
+  { key: 'tecno', label: 'Tecno', keywords: ['tecno', 'техно'] },
+  { key: 'infinix', label: 'Infinix', keywords: ['infinix', 'инфиникс'] },
+  { key: 'vivo', label: 'Vivo', keywords: ['vivo', 'виво'] },
+  { key: 'oppo', label: 'Oppo', keywords: ['oppo', 'оппо'] },
+  { key: 'lenovo', label: 'Lenovo', keywords: ['lenovo', 'леново'] },
+  { key: 'hp', label: 'HP', keywords: ['hp', 'hewlett'] },
+  { key: 'asus', label: 'Asus', keywords: ['asus', 'асус'] },
+  { key: 'acer', label: 'Acer', keywords: ['acer', 'асер'] },
+  { key: 'dell', label: 'Dell', keywords: ['dell', 'делл'] },
+  { key: 'msi', label: 'MSI', keywords: ['msi'] },
+  { key: 'jbl', label: 'JBL', keywords: ['jbl'] },
+  { key: 'canon', label: 'Canon', keywords: ['canon', 'кэнон'] },
+  { key: 'epson', label: 'Epson', keywords: ['epson', 'эпсон'] },
 ];
 
 /** Brend + toifa juftliklari (bozorda eng ko‘p uchraydiganlari) */
@@ -95,15 +123,55 @@ const COMBOS: Array<[string, string]> = [
   ['artel', 'microwave'], ['samsung', 'microwave'], ['lg', 'microwave'], ['midea', 'microwave'],
   ['artel', 'water_heater'], ['ferre', 'water_heater'], ['electrolux', 'water_heater'],
   ['tefal', 'iron'], ['philips', 'iron'], ['tefal', 'multicooker'], ['philips', 'kettle'], ['bosch', 'dishwasher'], ['midea', 'dishwasher'],
+  ['apple', 'smartphone'], ['samsung', 'smartphone'], ['xiaomi', 'smartphone'], ['honor', 'smartphone'], ['tecno', 'smartphone'], ['infinix', 'smartphone'], ['vivo', 'smartphone'], ['oppo', 'smartphone'], ['huawei', 'smartphone'],
+  ['lenovo', 'laptop'], ['hp', 'laptop'], ['asus', 'laptop'], ['acer', 'laptop'], ['apple', 'laptop'], ['dell', 'laptop'], ['msi', 'laptop'],
+  ['samsung', 'tablet'], ['apple', 'tablet'], ['xiaomi', 'tablet'], ['lenovo', 'tablet'], ['huawei', 'tablet'],
+  ['apple', 'watch'], ['samsung', 'watch'], ['xiaomi', 'watch'], ['huawei', 'watch'],
+  ['apple', 'headphones'], ['samsung', 'headphones'], ['jbl', 'headphones'], ['sony', 'headphones'], ['xiaomi', 'headphones'],
+  ['sony', 'console'],
+  ['samsung', 'monitor'], ['lg', 'monitor'], ['asus', 'monitor'], ['xiaomi', 'monitor'],
+  ['hp', 'printer'], ['canon', 'printer'], ['epson', 'printer'],
+];
+
+/**
+ * Texnika guruhlari — xaridor katalogi ham, sotuvchi yo‘nalishlari ham shu bitta ro‘yxatdan tuziladi,
+ * shuning uchun xaridor ko‘radigan har bir toifani sotuvchi ham tanlay oladi.
+ */
+const GROUP_DEFS: Array<{ id: string; title: string; icon: string; keys: string[] }> = [
+  { id: 'large', title: 'Yirik maishiy texnika', icon: '🏠', keys: ['fridge', 'freezer', 'washing', 'dryer', 'dishwasher', 'tv'] },
+  { id: 'climate', title: 'Iqlim va isitish texnikasi', icon: '🌡️', keys: ['ac', 'heater', 'water_heater', 'boiler', 'fan', 'air_purifier'] },
+  { id: 'kitchen_big', title: 'Oshxona: plita va pechlar', icon: '🍳', keys: ['gas_stove', 'electric_stove', 'oven', 'microwave', 'hood'] },
+  { id: 'kitchen_small', title: 'Oshxona: kichik texnika', icon: '☕', keys: ['kettle', 'multicooker', 'blender', 'meat_grinder', 'coffee', 'air_fryer', 'toaster', 'water_dispenser'] },
+  { id: 'home', title: 'Uy va shaxsiy parvarish', icon: '🧹', keys: ['vacuum', 'robot_vacuum', 'iron', 'hair', 'sewing'] },
+  { id: 'electronics', title: 'Elektronika va gadjetlar', icon: '📱', keys: ['smartphone', 'laptop', 'computer', 'tablet', 'watch', 'headphones', 'console', 'monitor', 'printer', 'camera'] },
+];
+
+export const BRAND_GROUP = 'Brend bo‘yicha (barcha toifalar)';
+export const COMBO_GROUP = 'Faqat ma’lum brend va toifa';
+/** Sotuvchi formasidagi bo‘limlar tartibi: avval texnika guruhlari, keyin brendlar */
+export const SPECIALTY_GROUPS: Array<{ title: string; icon: string; kind: SpecialtyOption['kind'] }> = [
+  ...GROUP_DEFS.map((g) => ({ title: g.title, icon: g.icon, kind: 'category' as const })),
+  { title: BRAND_GROUP, icon: '🏷️', kind: 'brand' as const },
+  { title: COMBO_GROUP, icon: '🎯', kind: 'combo' as const },
 ];
 
 function build(): SpecialtyOption[] {
   const out: SpecialtyOption[] = [];
+  // Toifalar texnika guruhlari bo‘yicha (guruhga kirmay qolgan toifa bo‘lsa — «Boshqa texnika»)
+  const grouped = new Set<string>();
+  for (const g of GROUP_DEFS) {
+    for (const key of g.keys) {
+      const c = CATS.find((x) => x.key === key);
+      if (!c) continue;
+      grouped.add(key);
+      out.push({ id: `cat:${c.key}`, label: c.label, group: g.title, kind: 'category', categoryKeywords: c.keywords });
+    }
+  }
   for (const c of CATS) {
-    out.push({ id: `cat:${c.key}`, label: c.label, group: 'Toifa bo‘yicha (barcha brendlar)', kind: 'category', categoryKeywords: c.keywords });
+    if (!grouped.has(c.key)) out.push({ id: `cat:${c.key}`, label: c.label, group: 'Boshqa texnika', kind: 'category', categoryKeywords: c.keywords });
   }
   for (const b of BRANDS) {
-    out.push({ id: `brand:${b.key}`, label: `${b.label} — barcha mahsulotlari`, group: 'Brend bo‘yicha (barcha toifalar)', kind: 'brand', brandKeywords: b.keywords });
+    out.push({ id: `brand:${b.key}`, label: `${b.label} — barcha mahsulotlari`, group: BRAND_GROUP, kind: 'brand', brandKeywords: b.keywords });
   }
   for (const [bk, ck] of COMBOS) {
     const b = BRANDS.find((x) => x.key === bk)!;
@@ -111,7 +179,7 @@ function build(): SpecialtyOption[] {
     out.push({
       id: `combo:${bk}:${ck}`,
       label: `${b.label} — ${c.label.toLowerCase()}`,
-      group: 'Faqat ma’lum brend va toifa',
+      group: COMBO_GROUP,
       kind: 'combo',
       brandKeywords: b.keywords,
       categoryKeywords: c.keywords,
@@ -181,7 +249,7 @@ export function sellerMatchesRequestText(specialties: string[], requestText: str
 export function sanitizeSpecialties(list: unknown): string[] {
   if (!Array.isArray(list)) return [];
   const out = new Set<string>();
-  for (const raw of list.slice(0, 120)) {
+  for (const raw of list.slice(0, 250)) {
     const s = String(raw || '');
     if (BY_ID.has(s)) out.add(s);
     else if (s.startsWith('custom:')) {
@@ -236,40 +304,48 @@ const CAT_META: Record<string, { icon: string; query: string }> = {
   air_fryer: { icon: '🍟', query: 'aerogril' },
   toaster: { icon: '🍞', query: 'toster' },
   hair: { icon: '💇', query: 'fen' },
+  smartphone: { icon: '📱', query: 'smartfon' },
+  laptop: { icon: '💻', query: 'noutbuk' },
+  computer: { icon: '🖥️', query: 'kompyuter monoblok' },
+  tablet: { icon: '📲', query: 'planshet' },
+  watch: { icon: '⌚', query: 'smart soat' },
+  headphones: { icon: '🎧', query: 'quloqchin' },
+  console: { icon: '🎮', query: 'o‘yin pristavkasi' },
+  monitor: { icon: '🖥️', query: 'monitor' },
+  printer: { icon: '🖨️', query: 'printer' },
+  camera: { icon: '📷', query: 'fotoapparat' },
   water_dispenser: { icon: '🚰', query: 'kuler suv dispenser' },
   sewing: { icon: '🧵', query: 'tikuv mashinasi' },
 };
 
-const GROUP_DEFS: Array<{ id: string; title: string; icon: string; keys: string[] }> = [
-  { id: 'large', title: 'Yirik maishiy texnika', icon: '🏠', keys: ['fridge', 'freezer', 'washing', 'dryer', 'dishwasher', 'tv'] },
-  { id: 'climate', title: 'Iqlim va isitish texnikasi', icon: '🌡️', keys: ['ac', 'heater', 'water_heater', 'boiler', 'fan', 'air_purifier'] },
-  { id: 'kitchen_big', title: 'Oshxona: plita va pechlar', icon: '🍳', keys: ['gas_stove', 'electric_stove', 'oven', 'microwave', 'hood'] },
-  { id: 'kitchen_small', title: 'Oshxona: kichik texnika', icon: '☕', keys: ['kettle', 'multicooker', 'blender', 'meat_grinder', 'coffee', 'air_fryer', 'toaster', 'water_dispenser'] },
-  { id: 'home', title: 'Uy va shaxsiy parvarish', icon: '🧹', keys: ['vacuum', 'robot_vacuum', 'iron', 'hair', 'sewing'] },
-];
-
-const ELECTRONICS: CatalogItem[] = [
-  { key: 'smartphone', label: 'Smartfonlar', icon: '📱', query: 'smartfon', brands: ['Samsung', 'Apple iPhone', 'Xiaomi', 'Honor', 'Tecno', 'Infinix', 'Vivo', 'Oppo'] },
-  { key: 'laptop', label: 'Noutbuklar', icon: '💻', query: 'noutbuk', brands: ['Lenovo', 'HP', 'Asus', 'Acer', 'Apple MacBook', 'Dell', 'MSI'] },
-  { key: 'tablet', label: 'Planshetlar', icon: '📲', query: 'planshet', brands: ['Samsung', 'Apple iPad', 'Xiaomi', 'Lenovo', 'Huawei'] },
-  { key: 'watch', label: 'Aqlli soatlar', icon: '⌚', query: 'smart soat', brands: ['Apple Watch', 'Samsung', 'Xiaomi', 'Huawei', 'Amazfit'] },
-  { key: 'headphones', label: 'Quloqchinlar', icon: '🎧', query: 'quloqchin', brands: ['Apple AirPods', 'Samsung', 'JBL', 'Sony', 'Xiaomi'] },
-  { key: 'console', label: 'O‘yin pristavkalari', icon: '🎮', query: 'o‘yin pristavkasi', brands: ['PlayStation 5', 'Xbox', 'Nintendo Switch'] },
-  { key: 'monitor', label: 'Monitorlar', icon: '🖥️', query: 'monitor', brands: ['Samsung', 'LG', 'Asus', 'AOC', 'Xiaomi'] },
-  { key: 'printer', label: 'Printerlar', icon: '🖨️', query: 'printer', brands: ['HP', 'Canon', 'Epson', 'Pantum'] },
-];
+/** Elektronikada brend tugmalari qidiruvga qulay nom bilan chiqadi (masalan "Apple iPhone") */
+const BRAND_LABEL_OVERRIDE: Record<string, Record<string, string>> = {
+  smartphone: { apple: 'Apple iPhone' },
+  laptop: { apple: 'Apple MacBook' },
+  tablet: { apple: 'Apple iPad' },
+  watch: { apple: 'Apple Watch' },
+  headphones: { apple: 'Apple AirPods' },
+  console: { sony: 'PlayStation 5' },
+};
+const EXTRA_BRANDS: Record<string, string[]> = {
+  console: ['Xbox', 'Nintendo Switch'],
+  watch: ['Amazfit'],
+  monitor: ['AOC'],
+  printer: ['Pantum'],
+  camera: ['Canon', 'Sony', 'GoPro'],
+};
 
 /** Yo‘nalishlar ro‘yxati (CATS/BRANDS/COMBOS) asosida tuzilgan tartibli katalog. */
-export const CATALOG_TREE: CatalogGroup[] = [
-  ...GROUP_DEFS.map((g) => ({
-    id: g.id,
-    title: g.title,
-    icon: g.icon,
-    items: g.keys.map((k) => {
-      const c = CATS.find((x) => x.key === k)!;
-      const brands = COMBOS.filter(([, ck]) => ck === k).map(([bk]) => BRANDS.find((b) => b.key === bk)!.label);
-      return { key: k, label: c.label, icon: CAT_META[k]?.icon || '📦', query: CAT_META[k]?.query || c.label, brands };
-    }),
-  })),
-  { id: 'electronics', title: 'Elektronika va gadjetlar', icon: '📱', items: ELECTRONICS },
-];
+export const CATALOG_TREE: CatalogGroup[] = GROUP_DEFS.map((g) => ({
+  id: g.id,
+  title: g.title,
+  icon: g.icon,
+  items: g.keys.map((k) => {
+    const c = CATS.find((x) => x.key === k)!;
+    const brands = [
+      ...COMBOS.filter(([, ck]) => ck === k).map(([bk]) => BRAND_LABEL_OVERRIDE[k]?.[bk] || BRANDS.find((b) => b.key === bk)!.label),
+      ...(EXTRA_BRANDS[k] || []),
+    ];
+    return { key: k, label: c.label, icon: CAT_META[k]?.icon || '📦', query: CAT_META[k]?.query || c.label, brands };
+  }),
+}));

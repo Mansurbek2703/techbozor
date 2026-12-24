@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
-import { getRequests, createRequest, deleteRequestById, getTgUser, getExtraAdminChatIds, countOpenRequestsOfBuyer, REQUEST_TTL_HOURS } from '@/lib/storage';
+import { getRequests, getRequestsOfBuyer, createRequest, deleteRequestById, getTgUser, getExtraAdminChatIds, countOpenRequestsOfBuyer, REQUEST_TTL_HOURS } from '@/lib/storage';
 
 /** Bitta xaridor bir vaqtda ochiq tuta oladigan talablar soni (soxta talablardan himoya) */
 const MAX_OPEN_REQUESTS = 3;
 import { notifySellersAboutNewRequest } from '@/lib/sms';
-import { verifyAdminRequest } from '@/lib/admin-auth';
-import { telegramApiUrl, getAdminTelegramIds, getAppUrl, escapeHtml } from '@/lib/config';
+import { verifyAdminRequest, adminPanelButton } from '@/lib/admin-auth';
+import { telegramApiUrl, getAdminTelegramIds, getAppUrl, escapeHtml, sendTelegramMessage } from '@/lib/config';
 import { getTelegramUserFromRequest } from '@/lib/seller-auth';
 import { UZBEKISTAN_REGIONS } from '@/types';
 import { isValidDistrict } from '@/lib/districts';
@@ -28,20 +28,14 @@ async function notifyAdminsTelegram(req: any) {
       (req.deliveryLat != null && req.deliveryLng != null ? `🗺 <a href="https://maps.google.com/?q=${req.deliveryLat},${req.deliveryLng}">Xaritada ko‘rish</a>\n` : '') +
       `👤 <b>Mijoz:</b> ${escapeHtml(req.buyerName)}${req.telegramUsername ? ` (@${escapeHtml(req.telegramUsername)})` : ''}\n` +
       `📞 <b>Tel (Telegram akkaunt raqami):</b> ${escapeHtml(req.buyerPhone)}\n` +
-      `🏪 <b>Mos sotuvchilarga yuborildi:</b> ${req.__notifiedCount ?? 0} ta\n\n` +
-      `👉 <a href="${getAppUrl()}/admin">Admin panelda taklif yuborish</a>`;
+      `🏪 <b>Mos sotuvchilarga yuborildi:</b> ${req.__notifiedCount ?? 0} ta`;
 
+    // Tugma Mini App sifatida ochiladi (oddiy havola Telegram imzosisiz ochilib, panel kirishni rad etardi)
     await Promise.allSettled(
       adminIds.map((chatId) =>
-        fetch(telegramApiUrl('sendMessage'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            chat_id: chatId,
-            text,
-            parse_mode: 'HTML',
-            disable_web_page_preview: true,
-          }),
+        sendTelegramMessage(chatId, text, {
+          disable_web_page_preview: true,
+          reply_markup: { inline_keyboard: [[adminPanelButton(chatId, { requestId: req.id, text: '📲 Taklif yuborish (Admin panel)' })]] },
         })
       )
     );
@@ -54,6 +48,37 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
+    const { searchParams: sp } = new URL(request.url);
+    // «So'rovlarim»: xaridor faqat O'Z talablarini ko'radi (Telegram ID imzolangan initData dan olinadi)
+    if (sp.get('mine') === '1') {
+      const tgUser = getTelegramUserFromRequest(request);
+      if (!tgUser) {
+        return NextResponse.json(
+          { success: false, code: 'NO_TELEGRAM', error: 'So‘rovlaringizni ko‘rish uchun ilovani Telegram bot orqali oching.' },
+          { status: 401 }
+        );
+      }
+      const list = await getRequestsOfBuyer(tgUser.userId);
+      return NextResponse.json({
+        success: true,
+        data: list.map(({ request: r, offersCount, bestPrice }) => ({
+          id: r.id,
+          productTitle: r.productTitle || r.description,
+          currentPrice: r.currentPrice || null,
+          currentStore: r.currentStore || null,
+          budget: r.budget,
+          region: r.region,
+          district: r.district,
+          status: r.status,
+          createdAt: r.createdAt,
+          expiresAt: r.expiresAt,
+          dealConfirmed: Boolean(r.dealConfirmedAt),
+          offersCount,
+          bestPrice,
+        })),
+      });
+    }
+
     // Faqat Adminlar xaridorlarning "Yanada arzonroq" talablarini ko'ra oladi
     const auth = verifyAdminRequest(request);
     if (!auth.ok) {

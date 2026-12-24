@@ -33,7 +33,8 @@ import {
   ChevronDown,
   RefreshCw,
   MapPin,
-  Scale
+  Scale,
+  ClipboardList
 } from 'lucide-react';
 import { 
   SerpProductItem, 
@@ -752,6 +753,14 @@ export default function ArzonOlingSearchPage() {
               </button>
 
               <Link
+                href="/my-requests"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-[#334155] hover:text-[#6366F1] border border-[#E7E9F2] rounded-xl hover:bg-white transition"
+              >
+                <ClipboardList className="w-3.5 h-3.5" />
+                <span>So‘rovlarim</span>
+              </Link>
+
+              <Link
                 href="/seller/dashboard"
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-[#334155] hover:text-[#6366F1] border border-[#E7E9F2] rounded-xl hover:bg-white transition"
               >
@@ -802,6 +811,15 @@ export default function ArzonOlingSearchPage() {
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                 </button>
+
+                <Link
+                  href="/my-requests"
+                  className="p-1.5 text-[#64748B] hover:text-[#0F172A] rounded-lg bg-white border border-[#E7E9F2]"
+                  title="So‘rovlarim"
+                  aria-label="So‘rovlarim"
+                >
+                  <ClipboardList className="w-3.5 h-3.5" />
+                </Link>
 
                 <button
                   type="button"
@@ -968,6 +986,21 @@ export default function ArzonOlingSearchPage() {
                 </div>
               </div>
             </div>
+
+            {/* Xaridor kabineti: yuborilgan talablar va ularga kelgan takliflar */}
+            <Link
+              href="/my-requests"
+              className="mt-4 flex items-center gap-3 bg-white border border-[#E7E9F2] hover:border-[#6366F1] rounded-2xl px-4 py-3.5 transition"
+            >
+              <span className="w-10 h-10 rounded-xl bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center shrink-0">
+                <ClipboardList className="w-5 h-5" />
+              </span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-sm font-extrabold text-[#0F172A]">So‘rovlarim</span>
+                <span className="block text-xs text-[#64748B]">Yuborgan talablaringiz va sotuvchilar takliflari</span>
+              </span>
+              <ChevronRight className="w-5 h-5 text-[#94A3B8] shrink-0" />
+            </Link>
 
             {/* Tartibli katalog: guruh → toifa → brend */}
             <CatalogTree onSearch={(q) => { setSearchQuery(q); executeSearch(q); }} />

@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 
-import { getBotToken, isAdminTelegramId } from './config';
+import { getBotToken, isAdminTelegramId, getAppUrl, getBotUsername } from './config';
 
 /** initData imzosi shu muddatdan eski bo'lsa rad etiladi (replay himoyasi) */
 const INIT_DATA_MAX_AGE_SEC = 24 * 60 * 60;
@@ -11,6 +11,31 @@ export interface AdminAuthResult {
   firstName?: string;
   username?: string;
   error?: string;
+}
+
+/** Bot ham xuddi shu formatda imzolaydi: `adminId.expMs.hmac` (telegram_bot.js -> makeAdminWebAppUrl) */
+const ADMIN_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function signAdminToken(adminId: string | number, now = Date.now()): string {
+  const payload = `${adminId}.${now + ADMIN_TOKEN_TTL_MS}`;
+  const sig = crypto.createHmac('sha256', getBotToken()).update(payload).digest('hex');
+  return `${payload}.${sig}`;
+}
+
+/**
+ * Admin xabarlaridagi «Admin panel» tugmasi.
+ * Oddiy havola (url) Telegram ichki brauzerida ochiladi va unda Telegram imzosi bo'lmaydi — panel "Kirish taqiqlangan" deydi.
+ * Shu sababli adminning shaxsiy chatiga Mini App (web_app) tugmasi yuboriladi; guruh/kanal kabi boshqa chatlarga
+ * web_app tugmasi yuborib bo'lmaydi, ularga bot orqali ochadigan havola beriladi.
+ */
+export function adminPanelButton(chatId: string | number, opts: { requestId?: string; text?: string } = {}): Record<string, unknown> {
+  const text = opts.text || '👑 Admin panelni ochish';
+  if (isAdminTelegramId(String(chatId))) {
+    const q = new URLSearchParams({ tgAuth: signAdminToken(chatId) });
+    if (opts.requestId) q.set('req', opts.requestId);
+    return { text, web_app: { url: `${getAppUrl()}/admin?${q.toString()}` } };
+  }
+  return { text, url: `https://t.me/${getBotUsername()}?start=admin` };
 }
 
 export function verifySignedAdminToken(token: string): AdminAuthResult {
@@ -138,16 +163,23 @@ export function verifyTelegramWebAppInitData(initData: string): AdminAuthResult 
   };
 }
 
+/**
+ * Admin tekshiruvi: Telegram initData YOKI bot imzolagan token. Ikkalasi ham kelgan bo'lsa bittasi yaroqli bo'lishi kifoya
+ * (masalan, Mini App uzoq ochiq turib initData eskirgan, lekin tugmadagi token hali amal qiladi).
+ */
+export function verifyAdminCredentials(initData: string, adminToken: string): AdminAuthResult {
+  if (!initData && !adminToken) {
+    return { ok: false, error: 'Telegram autentifikatsiyasi topilmadi. Faqat @arzonoling_bot orqali kiring.' };
+  }
+  const byInit = initData ? verifyTelegramWebAppInitData(initData) : null;
+  if (byInit?.ok) return byInit;
+  const byToken = adminToken ? verifySignedAdminToken(adminToken) : null;
+  if (byToken?.ok) return byToken;
+  return (byInit || byToken)!;
+}
+
 export function verifyAdminRequest(request: Request): AdminAuthResult {
-  const initData = request.headers.get('x-telegram-init-data') || '';
-  if (initData) {
-    return verifyTelegramWebAppInitData(initData);
-  }
-  const adminToken = request.headers.get('x-admin-token') || '';
-  if (adminToken) {
-    return verifySignedAdminToken(adminToken);
-  }
-  return { ok: false, error: 'Telegram autentifikatsiyasi topilmadi. Faqat @arzonoling_bot orqali kiring.' };
+  return verifyAdminCredentials(request.headers.get('x-telegram-init-data') || '', request.headers.get('x-admin-token') || '');
 }
 
 /**

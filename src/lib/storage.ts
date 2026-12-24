@@ -234,6 +234,29 @@ export async function getRequests(filter: { category?: string; region?: string; 
   return rows.map(toRequest);
 }
 
+/** Xaridorning o'z talablari (yangisi yuqorida) va har biriga kelgan takliflar soni / eng arzon narx */
+export async function getRequestsOfBuyer(
+  telegramUserId: string,
+  limit = 50
+): Promise<Array<{ request: PurchaseRequest; offersCount: number; bestPrice: number | null }>> {
+  await expireOldRequests();
+  const rows = await query(
+    `SELECT r.*,
+            (SELECT count(*)::int FROM offers o WHERE o.request_id = r.id AND o.status NOT IN ('pending','cancelled','rejected')) AS offers_count,
+            (SELECT min(o.price) FROM offers o WHERE o.request_id = r.id AND o.status NOT IN ('pending','cancelled','rejected') AND o.price > 0) AS best_price
+       FROM requests r
+      WHERE r.telegram_user_id = $1
+      ORDER BY r.created_at DESC
+      LIMIT $2`,
+    [String(telegramUserId), limit]
+  );
+  return rows.map((r: any) => ({
+    request: toRequest(r),
+    offersCount: Number(r.offers_count) || 0,
+    bestPrice: r.best_price == null ? null : Number(r.best_price),
+  }));
+}
+
 export async function getRequestById(id: string): Promise<PurchaseRequest | null> {
   await query(`UPDATE requests SET status='expired' WHERE id=$1 AND status='active' AND expires_at < now()`, [id]);
   const rows = await query('SELECT * FROM requests WHERE id=$1', [id]);
@@ -445,7 +468,8 @@ export async function acceptOffer(offerId: string, dealCode: string): Promise<{ 
       return { ok: true, already: true, offer: toOffer(off), request: toRequest(req) };
     }
     if (off.status === 'cancelled' || off.status === 'rejected') return { ok: false, error: 'Bu taklif bekor qilingan' };
-    if (req.status === 'fulfilled') return { ok: false, error: 'Bu talab bo‘yicha savdo allaqachon tasdiqlangan' };
+    // 'fulfilled' + tasdiqsiz — eski admin takliflari shunday qolgan; ularni xaridor hali qabul qila oladi
+    if (req.status === 'fulfilled' && req.deal_confirmed_at) return { ok: false, error: 'Bu talab bo‘yicha savdo allaqachon tasdiqlangan' };
     if (req.accepted_offer_id && req.accepted_offer_id !== off.id) {
       return { ok: false, error: 'Siz boshqa taklifni qabul qilgansiz. Avval uni bekor qiling.' };
     }
@@ -673,28 +697,50 @@ export async function createOffer(data: Omit<Offer, 'id' | 'createdAt' | 'status
   return toOffer(rows[0]);
 }
 
-/** Admin taklifi: taklif yaratish va talabni yopish bitta tranzaksiyada */
+/** Admin taklifi sotuvchi identifikatori (sellers jadvalida bunday yozuv yo'q) */
+export const ADMIN_SELLER_ID = 'ADMIN';
+
+/**
+ * Admin taklifi — oddiy sotuvchi taklifi kabi 'sent' holatida saqlanadi va talab OCHIQ qoladi:
+ * xaridor uni boshqa takliflar qatorida ko'radi va «Qabul qilaman» bilan bitim tuzadi.
+ * (Avval talab shu zahoti 'fulfilled' qilinardi — xaridor taklifni qabul qila olmasdi.)
+ * Muddati tugagan talab qayta ochiladi; adminning shu talabga avvalgi (qabul qilinmagan) taklifi yangisi bilan almashtiriladi.
+ */
 export async function createAdminOffer(
   requestId: string,
   data: Omit<Offer, 'id' | 'createdAt' | 'status' | 'requestId'>,
   adminNote: string
-): Promise<{ offer: Offer; request: PurchaseRequest } | null> {
+): Promise<{ ok: boolean; offer?: Offer; request?: PurchaseRequest; error?: string; notFound?: boolean }> {
   return tx(async (c) => {
+    const cur = (await c.query(`SELECT * FROM requests WHERE id=$1 FOR UPDATE`, [requestId])).rows[0];
+    if (!cur) return { ok: false, notFound: true, error: 'Talab topilmadi' };
+    if (cur.status === 'fulfilled' && cur.deal_confirmed_at) return { ok: false, error: 'Bu talab bo‘yicha savdo allaqachon tasdiqlangan' };
+    if (cur.status === 'accepted' || cur.accepted_offer_id) {
+      return { ok: false, error: 'Xaridor boshqa taklifni qabul qilgan. Bitim bekor qilinmaguncha yangi taklif yuborib bo‘lmaydi.' };
+    }
+    if (cur.status === 'closed') return { ok: false, error: 'Xaridor bu talabni yopgan' };
     const req = await c.query(
-      `UPDATE requests SET status='fulfilled', admin_offer_note=$2 WHERE id=$1 RETURNING *`,
-      [requestId, adminNote]
+      `UPDATE requests SET status='active', admin_offer_note=$2,
+              expires_at = GREATEST(expires_at, now() + make_interval(hours => $3::int))
+        WHERE id=$1 RETURNING *`,
+      [requestId, adminNote, REQUEST_TTL_HOURS]
     );
-    if (!req.rows[0]) return null;
+    await c.query(
+      `UPDATE offers SET status='cancelled', cancelled_by='admin', cancelled_at=now()
+        WHERE request_id=$1 AND seller_id=$2 AND status IN ('sent','viewed','interested')`,
+      [requestId, data.sellerId]
+    );
     const off = await c.query(
-      `INSERT INTO offers (id,request_id,seller_id,seller_name,seller_shop_name,seller_phone,seller_region,product_name,brand,model,price,condition,description,image_url)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+      `INSERT INTO offers (id,request_id,seller_id,seller_name,seller_shop_name,seller_phone,seller_region,product_name,brand,model,price,condition,description,image_url,
+         status,confirmed_at,warranty_months,delivery_days,delivery_price,installment_months,installment_monthly,exact_model)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'sent',now(),$15,$16,$17,$18,$19,$20) RETURNING *`,
       [
         newId('OFF'), requestId, data.sellerId, data.sellerName, data.sellerShopName, data.sellerPhone, data.sellerRegion,
         data.productName, data.brand || '', data.model || '', Math.round(Number(data.price) || 0), data.condition || 'new',
-        data.description || '', data.imageUrl || null,
+        data.description || '', data.imageUrl || null, ...offerTermParams(data),
       ]
     );
-    return { offer: toOffer(off.rows[0]), request: toRequest(req.rows[0]) };
+    return { ok: true, offer: toOffer(off.rows[0]), request: toRequest(req.rows[0]) };
   });
 }
 

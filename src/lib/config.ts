@@ -46,6 +46,11 @@ export function getAppUrl(): string {
   return (read('NEXT_PUBLIC_APP_URL') || 'https://savdo.mcode.uz').replace(/\/+$/, '');
 }
 
+/** Bot foydalanuvchi nomi (@ belgisisiz) — t.me havolalari uchun */
+export function getBotUsername(): string {
+  return (read('TELEGRAM_BOT_USERNAME') || 'arzonoling_bot').replace(/^@/, '');
+}
+
 export function telegramApiUrl(method: string): string {
   // TELEGRAM_API_BASE — faqat test/lokal muhit uchun (soxta Telegram server)
   const base = (read('TELEGRAM_API_BASE') || 'https://api.telegram.org').replace(/\/+$/, '');

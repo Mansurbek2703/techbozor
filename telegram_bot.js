@@ -148,11 +148,14 @@ async function handleMessage(msg) {
   const isAdmin = ADMIN_TELEGRAM_IDS.includes(String(chatId));
 
   // 0. /admin komandasi — faqat ruxsat etilgan Admin ID lar uchun!
-  if (text.startsWith('/admin')) {
+  // "/start admin" — admin panel sahifasi yoki guruhdagi xabar tugmasidan kelgan deep-link
+  if (text.startsWith('/admin') || /^\/start(@\w+)?\s+admin\b/.test(text)) {
     if (!isAdmin) {
       await sendTelegramApi('sendMessage', {
         chat_id: chatId,
-        text: `⛔ <b>Kirish taqiqlangan!</b>\n\nAdmin panel faqat tizim administratorlari uchun mo‘ljallangan.`,
+        text:
+          `⛔ <b>Kirish taqiqlangan!</b>\n\nAdmin panel faqat tizim administratorlari uchun mo‘ljallangan.\n\n` +
+          `Sizning Telegram ID: <code>${chatId}</code>\nAdmin bo‘lishingiz kerak bo‘lsa, shu raqamni tizim egasiga yuboring — u serverdagi adminlar ro‘yxatiga (ADMIN_TELEGRAM_IDS) qo‘shadi.`,
         parse_mode: 'HTML'
       });
       return;
@@ -192,6 +195,7 @@ async function handleMessage(msg) {
 
     const inlineKeyboard = [
       [{ text: '🛍️ Bozorga kirish (Mini App)', web_app: { url: WEBAPP_URL } }],
+      [{ text: '📋 So‘rovlarim', web_app: { url: `${WEBAPP_URL}/my-requests` } }],
       [{ text: '👔 Sotuvchi sifatida ro‘yxatdan o‘tish', callback_data: 'reg_seller_start' }]
     ];
     if (isAdmin) {

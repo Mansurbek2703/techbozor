@@ -12,10 +12,12 @@ import {
   sellerMatchesRequest,
   sellerHasConfirmedOffer,
   getSellerById,
+  ADMIN_SELLER_ID,
 } from '@/lib/storage';
 import { notifyBuyerAboutNewOffer } from '@/lib/sms';
 import { verifySellerRequest, getTelegramUserFromRequest, isAdmin, offerCodeHash } from '@/lib/seller-auth';
-import { sendTelegramMessage, escapeHtml, getAppUrl } from '@/lib/config';
+import { sendTelegramMessage, escapeHtml, getAppUrl, getAdminTelegramIds } from '@/lib/config';
+import { adminPanelButton } from '@/lib/admin-auth';
 import { Offer, PurchaseRequest, Seller } from '@/types';
 
 export const dynamic = 'force-dynamic';
@@ -42,6 +44,18 @@ async function notifyBuyer(offer: Offer, reqItem: PurchaseRequest, seller: Selle
       (terms ? `📋 ${escapeHtml(terms)}\n` : '') +
       `\nTaklif ma’qul bo‘lsa «Qabul qilaman» tugmasini bosing — shu zahoti sotuvchi bilan raqamlaringiz bir-biringizga ochiladi.`,
     { reply_markup: { inline_keyboard: [[{ text: 'Taklifni ko‘rish', web_app: { url: `${getAppUrl()}/request/${reqItem.id}` } }]] } }
+  );
+}
+
+/** Admin taklifi bo'yicha voqealar barcha adminlarga (shaxsiy chatiga) yuboriladi */
+async function notifyAdmins(text: string, requestId: string) {
+  await Promise.allSettled(
+    getAdminTelegramIds().map((id) =>
+      sendTelegramMessage(id, text, {
+        disable_web_page_preview: true,
+        reply_markup: { inline_keyboard: [[adminPanelButton(id, { requestId })]] },
+      })
+    )
   );
 }
 
@@ -221,6 +235,9 @@ export async function PATCH(request: Request) {
       if (!res.ok) return NextResponse.json({ success: false, error: res.error }, { status: 400 });
       const seller = await getSellerById(offer.sellerId);
       const title = escapeHtml(offer.productName);
+      if (by === 'buyer' && offer.sellerId === ADMIN_SELLER_ID) {
+        await notifyAdmins(`↩️ <b>Xaridor admin taklifi bo‘yicha bitimni bekor qildi</b>\n\n📦 ${title} — ${fmt(offer.price)} so‘m\n🧾 Talab: ${escapeHtml(offer.requestId)}`, offer.requestId);
+      }
       if (by !== 'seller' && seller?.telegramId) {
         await sendTelegramMessage(seller.telegramId, `↩️ <b>Xaridor bitimni bekor qildi</b>\n\n📦 ${title} — ${fmt(offer.price)} so‘m\n🧾 Talab: ${escapeHtml(offer.requestId)}`).catch(() => false);
       }
@@ -255,6 +272,15 @@ export async function PATCH(request: Request) {
               `Iltimos, xaridor bilan tezroq bog‘laning. Tovarni topshirganda xaridordan 4 xonali savdo kodini so‘rang va kabinetga kiriting.`,
             { disable_web_page_preview: true, reply_markup: { inline_keyboard: [[{ text: 'Sotuvchi kabineti', web_app: { url: `${getAppUrl()}/seller/dashboard` } }]] } }
           ).catch(() => false);
+        }
+        if (offer.sellerId === ADMIN_SELLER_ID) {
+          // Admin taklifi: sotuvchi yozuvi yo'q, shuning uchun xaridor ma'lumoti adminlarga yuboriladi
+          await notifyAdmins(
+            `✅ <b>Xaridor admin taklifini qabul qildi!</b>\n\n📦 ${escapeHtml(offer.productName)} — ${fmt(offer.price)} so‘m\n` +
+              `👤 Xaridor: ${escapeHtml(r.buyerName)}\n📞 Telefon: <b>${escapeHtml(r.buyerPhone)}</b>\n📍 ${where}${map}\n🧾 Talab: ${escapeHtml(r.id)}\n\n` +
+              `Iltimos, xaridor bilan tezroq bog‘laning.`,
+            r.id
+          );
         }
         if (r.telegramUserId) {
           await sendTelegramMessage(

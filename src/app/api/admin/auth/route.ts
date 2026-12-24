@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { verifyTelegramWebAppInitData, verifySignedAdminToken } from '@/lib/admin-auth';
+import { verifyAdminCredentials } from '@/lib/admin-auth';
 
 export async function POST(request: Request) {
   try {
@@ -7,9 +7,11 @@ export async function POST(request: Request) {
     const initData = body.initData || request.headers.get('x-telegram-init-data') || '';
     const tgAuth = body.tgAuth || request.headers.get('x-admin-token') || '';
 
-    const check = initData
-      ? verifyTelegramWebAppInitData(initData)
-      : verifySignedAdminToken(tgAuth);
+    if (!initData && !tgAuth) {
+      // Sahifa Telegram'dan tashqarida (oddiy havola orqali) ochilgan
+      return NextResponse.json({ authorized: false, code: 'NO_TELEGRAM', error: 'Admin panel faqat Telegram bot ichida ochiladi.' }, { status: 403 });
+    }
+    const check = verifyAdminCredentials(String(initData), String(tgAuth));
 
     if (!check.ok) {
       return NextResponse.json({
