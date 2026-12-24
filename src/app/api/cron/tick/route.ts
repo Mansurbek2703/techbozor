@@ -1,15 +1,9 @@
 import { NextResponse } from 'next/server';
-import crypto from 'crypto';
 import { claimUnansweredRequests, claimDealFollowups, getExtraAdminChatIds, getOfferById } from '@/lib/storage';
 import { adminPanelButton } from '@/lib/admin-auth';
-import { getBotToken, hasBotToken, getAdminTelegramIds, sendTelegramMessage, escapeHtml, getAppUrl } from '@/lib/config';
+import { getAdminTelegramIds, sendTelegramMessage, escapeHtml, getAppUrl, hasInternalKey } from '@/lib/config';
 
 export const dynamic = 'force-dynamic';
-
-/** Davriy ishlar kaliti: bot jarayoni ham shu tokendan bir xil kalitni hisoblaydi (kalit hech qayerga yozilmaydi) */
-function cronKey(): string {
-  return crypto.createHmac('sha256', 'arzon-oling-cron-v1').update(getBotToken()).digest('hex');
-}
 
 /**
  * Bot jarayoni har 5 daqiqada chaqiradi (faqat ichki tarmoqdan, kalit bilan):
@@ -17,11 +11,7 @@ function cronKey(): string {
  *  2) bitimdan 2 kun o'tib, savdo hali tasdiqlanmagan bo'lsa — xaridorga "Tovarni oldingizmi?" so'rovi (bir marta).
  */
 export async function POST(request: Request) {
-  const given = request.headers.get('x-cron-key') || '';
-  if (!hasBotToken() || given.length !== 64) return NextResponse.json({ success: false }, { status: 403 });
-  const a = Buffer.from(given, 'hex');
-  const b = Buffer.from(cronKey(), 'hex');
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return NextResponse.json({ success: false }, { status: 403 });
+  if (!hasInternalKey(request)) return NextResponse.json({ success: false }, { status: 403 });
 
   try {
     const [unanswered, followups] = await Promise.all([claimUnansweredRequests(120), claimDealFollowups(48)]);

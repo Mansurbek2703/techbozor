@@ -48,6 +48,9 @@ export async function POST(request: Request) {
         ? { product: (agentResult as any).search_quality.intent.product, brand: (agentResult as any).search_quality.intent.brand, model: (agentResult as any).search_quality.intent.model }
         : null,
       alternatives: (agentResult as any).search_quality?.alternatives === true,
+      clarify: agentResult.clarify || null,
+      budget_max: agentResult.budget_max || null,
+      over_budget: agentResult.over_budget === true,
       price_insight: agentResult.price_insight,
       best_banner: agentResult.best_banner,
       total_results_count: agentResult.total_results_count,

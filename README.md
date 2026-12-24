@@ -40,6 +40,19 @@ Admin taklifi oddiy sotuvchi taklifi kabi ishlaydi: talab ochiq qoladi, xaridor 
 - Qidiruv: to‘g‘ridan-to‘g‘ri do‘kon parserlari + SerpAPI (faqat `.uz` do‘konlar)
 - PM2 + `deploy_vm.py` (uzilishsiz deploy, avtomatik rollback)
 
+## Bozor bazasi (katalog)
+Qidiruv jonli do‘kon natijalariga qo‘shimcha ravishda oldindan yig‘ilgan bazadan ham foydalanadi (`catalog_models`, `catalog_offers`): ko‘proq variant, keng so‘rovda brend / o‘lcham / byudjet bo‘yicha aniqlashtirish, "5 mln gacha" kabi byudjetli so‘rovlar.
+
+Bazani yig‘ish (ilova ishlab turgan serverda):
+```bash
+node scripts/collect-catalog.js --hours 2 --budget 40   # 2 soat, AI xarajati 40 USD dan oshmaydi
+node scripts/collect-catalog.js --status                # sarf, navbat va bazadagi sonlar
+node scripts/collect-catalog.js --stop
+```
+- **AI (Claude web qidiruvi):** har toifadagi brendlar, har brendning modellari, xususiyatlari va do‘konlardagi narxlari. Sarf har chaqiruvdan keyin hisoblanadi; byudjet tugasa AI vazifalari to‘xtaydi.
+- **Do‘kon parserlari (bepul):** topilgan har model va brend bo‘yicha Olcha, Asaxiy, Glotr, Alif va MaxProfit'dan haqiqiy takliflar.
+- AI ko‘rgan narxlar «AI topdi · narxni do‘konda tekshiring» belgisi bilan, 21 kundan eski narxlar qidiruvda ko‘rsatilmaydi. Bazani yangilab turish uchun yig‘ishni vaqti-vaqti bilan qayta ishga tushiring.
+
 ## Ishga tushirish
 ```bash
 npm install

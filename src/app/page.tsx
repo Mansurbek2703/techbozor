@@ -78,6 +78,9 @@ export default function ArzonOlingSearchPage() {
   const [totalResultsCount, setTotalResultsCount] = useState<number>(0);
   const [aiAdvice, setAiAdvice] = useState<string>('');
   const [dynamicChips, setDynamicChips] = useState<string[]>([]);
+  // Keng so'rov uchun aniqlashtirish variantlari (brend / o'lcham / byudjet) va so'rovdagi byudjet
+  const [clarify, setClarify] = useState<{ question: string; market: string | null; groups: Array<{ id: string; label: string; options: Array<{ label: string; query: string }> }> } | null>(null);
+  const [budgetNote, setBudgetNote] = useState<{ max: number; over: boolean } | null>(null);
 
   // 3. Filters & Sorting
   const [selectedStore, setSelectedStore] = useState<string>('all');
@@ -283,12 +286,16 @@ export default function ArzonOlingSearchPage() {
       setTotalResultsCount(cached.total_results_count);
       setAiAdvice(cached.ai_advice);
       if (cached.dynamic_chips) setDynamicChips(cached.dynamic_chips);
+      setClarify(cached.clarify || null);
+      setBudgetNote(cached.budget_note || null);
       setIsLoading(false);
       void loadExtraStores(q, cacheKey);
       return;
     }
 
     setIsLoading(true);
+    setClarify(null);
+    setBudgetNote(null);
 
     try {
       const res = await fetch('/api/ai/agent', {
@@ -348,6 +355,10 @@ export default function ArzonOlingSearchPage() {
         setAiAdvice(advice);
         const chips = Array.isArray(data.dynamic_chips) ? data.dynamic_chips : [];
         setDynamicChips(chips);
+        const clarifyData = data.clarify && Array.isArray(data.clarify.groups) && data.clarify.groups.length > 0 ? data.clarify : null;
+        setClarify(clarifyData);
+        const budgetInfo = data.budget_max ? { max: Number(data.budget_max), over: data.over_budget === true } : null;
+        setBudgetNote(budgetInfo);
 
         // Save in client cache for sub-millisecond reuse
         clientCache.current[cacheKey] = {
@@ -356,7 +367,9 @@ export default function ArzonOlingSearchPage() {
           best_banner: computedBb,
           total_results_count: count,
           ai_advice: advice,
-          dynamic_chips: chips
+          dynamic_chips: chips,
+          clarify: clarifyData,
+          budget_note: budgetInfo
         };
         void loadExtraStores(q, cacheKey);
 
@@ -1062,6 +1075,45 @@ export default function ArzonOlingSearchPage() {
               <div className="my-6 p-6 rounded-2xl bg-white border border-[#E7E9F2] shadow-sm flex items-center justify-center gap-3">
                 <div className="w-5 h-5 border-2 border-[#6366F1] border-t-transparent rounded-full animate-spin"></div>
                 <span className="text-sm font-bold text-[#6366F1]">O‘zbekiston rasmiy do‘konlaridan narxlar saralanmoqda...</span>
+              </div>
+            )}
+
+            {/* Aniqlashtirish: keng so'rovda brend / o'lcham / byudjet — bosilsa qidiruv shu variant bilan qayta bajariladi */}
+            {clarify && !isLoading && (
+              <div className="my-3 rounded-2xl bg-white border border-[#DDE2FB] p-3.5 sm:p-4 space-y-3">
+                <div>
+                  <div className="text-sm font-extrabold text-[#0F172A]">{clarify.question}</div>
+                  {clarify.market && <div className="text-[11px] text-[#64748B] mt-0.5">{clarify.market}</div>}
+                </div>
+                {clarify.groups.map((g) => (
+                  <div key={g.id} className="space-y-1.5">
+                    <div className="text-[11px] font-extrabold uppercase tracking-wide text-[#64748B]">{g.label}</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {g.options.map((o) => (
+                        <button
+                          key={o.query}
+                          type="button"
+                          onClick={() => {
+                            setSearchQuery(o.query);
+                            executeSearch(o.query);
+                            window.scrollTo({ top: 0 });
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-[#F7F8FC] hover:bg-[#EEF0FF] border border-[#E7E9F2] hover:border-[#6366F1] text-xs font-bold text-[#334155] hover:text-[#4338CA] transition cursor-pointer"
+                        >
+                          {o.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {budgetNote && !isLoading && products.length > 0 && (
+              <div className={`my-3 rounded-xl px-3.5 py-2.5 text-xs font-semibold border ${budgetNote.over ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800'}`}>
+                {budgetNote.over
+                  ? `${budgetNote.max.toLocaleString('ru-RU')} so‘mgacha taklif topilmadi — eng yaqin (qimmatroq) variantlar ko‘rsatilmoqda.`
+                  : `Faqat ${budgetNote.max.toLocaleString('ru-RU')} so‘mgacha bo‘lgan takliflar ko‘rsatilmoqda.`}
               </div>
             )}
 

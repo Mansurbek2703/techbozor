@@ -19,7 +19,7 @@ const out = fs.mkdtempSync(path.join(root, '.test-build', 'core-'));
 const tsc = path.join(root, 'node_modules', 'typescript', 'bin', 'tsc');
 execFileSync(process.execPath, [
   tsc,
-  ...['config', 'circuit-breaker', 'llm', 'admin-auth', 'specialties', 'districts'].map((f) => path.join(root, 'src', 'lib', `${f}.ts`)),
+  ...['config', 'circuit-breaker', 'llm', 'admin-auth', 'specialties', 'districts', 'search-quality', 'catalog'].map((f) => path.join(root, 'src', 'lib', `${f}.ts`)),
   '--outDir', out, '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--esModuleInterop',
 ], { stdio: 'inherit' });
 
@@ -279,6 +279,32 @@ test('toifalar: elektronika talablari mos sotuvchiga boradi, o‘xshash so‘zla
   assert.strictEqual(m('cat:heater', 'Elektr isitgich 2000W'), true);
   assert.strictEqual(m('cat:gas_stove', 'Samsung televizor 55'), false);
   assert.strictEqual(spec.sanitizeSpecialties(spec.SPECIALTY_OPTIONS.map((o) => o.id)).length, spec.SPECIALTY_OPTIONS.length);
+});
+
+const sq = require(path.join(out, 'search-quality.js'));
+const catalog = require(path.join(out, 'catalog.js'));
+test('qidiruv: byudjet so‘rovdan ajratiladi, o‘lcham va model raqamlari byudjet deb olinmaydi', () => {
+  assert.deepStrictEqual(sq.extractBudget('televizor 5 mln gacha'), { maxSom: 5000000, query: 'televizor' });
+  assert.deepStrictEqual(sq.extractBudget("samsung muzlatgich 3,5 million so'mgacha"), { maxSom: 3500000, query: 'samsung muzlatgich' });
+  assert.deepStrictEqual(sq.extractBudget('телевизор до 5 млн сум'), { maxSom: 5000000, query: 'телевизор' });
+  assert.deepStrictEqual(sq.extractBudget('kir yuvish mashinasi 4000000 gacha'), { maxSom: 4000000, query: 'kir yuvish mashinasi' });
+  assert.strictEqual(sq.extractBudget('iphone 15 128gb').maxSom, null);
+  assert.strictEqual(sq.extractBudget('televizor 55 dyuym').maxSom, null);
+  assert.strictEqual(sq.extractBudget('5 mln').maxSom, null);
+});
+test('katalog: so‘rov so‘zlari (kirill/lotin, ko‘plik, o‘lchov so‘zlari) bazadagi matnga moslanadi', () => {
+  assert.deepStrictEqual(catalog.catalogTokens('Samsung televizorlar 55 dyuym'), ['samsung', 'televizor', '55']);
+  assert.deepStrictEqual(catalog.catalogTokens('arzon konditsioner 12'), ['konditsioner', '12']);
+  assert.deepStrictEqual(catalog.catalogTokens('холодильник артель'), ['xolodilnik', 'artel']);
+  assert.deepStrictEqual(catalog.catalogTokens('uchun eng arzon'), []);
+  assert.strictEqual(catalog.normKey('UE 55-DU7100 UXCE'), 'ue55du7100uxce');
+});
+test('katalog: so‘rov toifasi aniqlanadi (aniqroq toifa ustun), har toifaning qidiruv so‘zi bor', () => {
+  assert.strictEqual(spec.detectMarketCategory('samsung televizor 55').key, 'tv');
+  assert.strictEqual(spec.detectMarketCategory('robot changyutkich xiaomi').key, 'robot_vacuum');
+  assert.strictEqual(spec.detectMarketCategory('холодильник артель').key, 'fridge');
+  assert.strictEqual(spec.detectMarketCategory('divan'), null);
+  for (const c of spec.MARKET_CATEGORIES) assert.ok(c.query && c.keywords.length > 0, c.key);
 });
 
 (async () => {

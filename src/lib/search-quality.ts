@@ -82,7 +82,7 @@ const LISTING_URL_RE =
   /\/(category|categories|catalog|katalog|kategoriya|brand|brands|collections?|search|poisk)(\/|\?|$)|\/products\/category|catalog--|\/c\/\d+/i;
 const LISTING_TITLE_RE =
   /(otzyv|sotib oling|sotib olish|narxlari|so'mdan|marketpleys|internet[- ]?do'kon|internet[- ]?magazin|kupit v|ceny na|tseny na|yandex market$|katalog|mavjud yo'q|eksklyuziv tovarlar|muddatli to'lovga sotib|arzon narxlardagi)/;
-const DIRECT_PROVIDERS = new Set(['local_sellers', 'olcha', 'asaxiy', 'maxprofit', 'glotr', 'alif']);
+const DIRECT_PROVIDERS = new Set(['local_sellers', 'olcha', 'asaxiy', 'maxprofit', 'glotr', 'alif', 'catalog']);
 
 function isListingPage(item: SerpProductItem): boolean {
   const link = String(item.link || '');
@@ -241,6 +241,33 @@ export function requestedSizes(rawQuery: string): string[] {
   const re = /(\d{1,4})\s*(?:dyuym\w*|duym\w*|inch\w*|дюйм[а-яё]*|"|''|″|kg|кг|gb|гб|tb|тб|litr\w*|литр[а-яё]*)(?![a-zа-яё0-9])/gi;
   for (let m = re.exec(q); m; m = re.exec(q)) out.add(m[1]);
   return Array.from(out).slice(0, 3);
+}
+
+/**
+ * So'rovdagi byudjet: "5 mln gacha", "3,5 million so'mgacha", "до 7 млн", "4000000 gacha".
+ * Byudjet so'rovdan olib tashlanadi (do'kon qidiruviga yuborilmaydi) va natijalar shu narxdan oshmaydiganlarga saralanadi.
+ */
+export function extractBudget(rawQuery: string): { maxSom: number | null; query: string } {
+  const q = String(rawQuery || '');
+  const unit = "(?:mln|million|млн|миллион)[a-zа-яё]*";
+  const som = "(?:\\s*(?:so['‘’ʻ`]?m|sum|сум)[a-zа-яё]*)?";
+  const tail = "(?:\\s*(?:gacha|гача|ichida|dan\\s+arzon|dan\\s+oshmasin))?";
+  const patterns: Array<[RegExp, (m: RegExpMatchArray) => number]> = [
+    [new RegExp(`(?:до\\s+)?(\\d{1,3}(?:[.,]\\d{1,2})?)\\s*${unit}${som}${tail}`, 'i'), (m) => Number(m[1].replace(',', '.')) * 1e6],
+    [new RegExp(`(?:до\\s+)?(\\d{1,3}(?:[ .]\\d{3}){2})${som}\\s*(?:gacha|гача|ichida)`, 'i'), (m) => Number(m[1].replace(/[ .]/g, ''))],
+    [new RegExp(`(?:до\\s+)?(\\d{6,9})${som}\\s*(?:gacha|гача|ichida)`, 'i'), (m) => Number(m[1])],
+  ];
+  for (const [re, val] of patterns) {
+    const m = q.match(re);
+    if (!m) continue;
+    const maxSom = Math.round(val(m));
+    if (!Number.isFinite(maxSom) || maxSom < 50_000 || maxSom > 2_000_000_000) continue;
+    const rest = q.replace(m[0], ' ').replace(/\s+/g, ' ').trim();
+    // So'rov faqat byudjetdan iborat bo'lsa (mahsulot nomi yo'q) — byudjet deb olinmaydi
+    if (rest.length < 2) continue;
+    return { maxSom, query: rest };
+  }
+  return { maxSom: null, query: q.trim() };
 }
 
 export function assessResults(items: SerpProductItem[], intent: SearchIntent, rawQuery = ''): { items: AssessedItem[]; stats: AssessmentStats } {
