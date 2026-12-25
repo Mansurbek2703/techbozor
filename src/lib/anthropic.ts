@@ -38,6 +38,8 @@ export interface ClaudeOptions {
   timeoutMs?: number;
   /** Jonli web qidiruv (faqat ruxsat etilgan domenlarda) */
   webSearch?: { allowedDomains?: string[]; maxUses?: number };
+  /** Web qidiruv haqiqatan qaytargan sahifalar (javobdagi manba shu ro'yxatga solishtiriladi) */
+  onSources?: (urls: string[]) => void;
   /** Murakkab tahlil uchun moslashuvchan fikrlash (adaptive thinking) */
   thinking?: boolean;
   /** JSON qaytarish so'raladi */
@@ -88,6 +90,10 @@ export async function claudeText(opts: ClaudeOptions): Promise<string | null> {
       // Xato sababi jurnalda ko'rinsin (breaker uni yutib yuboradi); kalit hech qachon chiqarilmaydi
       console.error('[anthropic]', opts.fast ? 'fast' : opts.webSearch ? 'web_search' : 'text', err?.status || '', String(err?.message || err).slice(0, 300));
       throw err;
+    }
+    if (opts.onSources) {
+      const urls = response.content.flatMap((b) => (b.type === 'web_search_tool_result' && Array.isArray(b.content) ? b.content.map((r) => r.url) : []));
+      if (urls.length) opts.onSources(urls);
     }
     if (response.stop_reason === 'refusal') return null;
     if (response.stop_reason === 'pause_turn') {

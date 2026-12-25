@@ -4,6 +4,7 @@ import { parseJsonLoose } from '@/lib/llm';
 import { withBreaker } from '@/lib/circuit-breaker';
 import { rateLimit } from '@/lib/rate-limit';
 import { generateUniqueId, type SerpProductItem } from '@/lib/serpapi';
+import { classifyTitle, correctQuery, getAppliance, parseQueryType, typeAccepts } from '@/lib/appliances';
 import { RELIABILITY_RULES } from '@/lib/uz-market';
 
 export const dynamic = 'force-dynamic';
@@ -54,7 +55,10 @@ function storeFor(url: string): { name: string; href: string } | null {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const query = String(body.query || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    const query = correctQuery(String(body.query || '').replace(/\s+/g, ' ').trim().slice(0, 120)).query;
+    const asked = parseQueryType(query);
+    // Tur so'zi yozilmagan bo'lsa ("rb37a5200") asosiy qidiruv aniqlagan tur ishlatiladi
+    const wanted = asked.accessory ? null : asked.type || getAppliance(String(body.appliance || ''));
     const region = String(body.region || '').slice(0, 40);
     if (query.length < 2) return NextResponse.json({ success: false, items: [] }, { status: 400 });
     const key = query.toLowerCase();
@@ -87,6 +91,11 @@ export async function POST(request: Request) {
       const store = storeFor(String(raw?.url || ''));
       // Faqat ruxsat etilgan do'kon manzili, aniq narx va nomi bor takliflar qabul qilinadi
       if (!store || title.length < 4 || !Number.isFinite(priceNum) || priceNum < 10000 || priceNum > 2_000_000_000) continue;
+      // Asosiy qidiruvdagi qoida: faqat so'ralgan texnikaning o'zi (kimyo, ehtiyot qism va boshqa tur emas)
+      const cls = classifyTitle(title);
+      if (!asked.accessory && cls.kind === 'accessory') continue;
+      if (wanted && cls.type && !typeAccepts(wanted.key, cls.type.key)) continue;
+      if (wanted?.household && priceNum < wanted.minPrice) continue;
       const k = `${store.name}|${title.toLowerCase()}`;
       if (seen.has(k)) continue;
       seen.add(k);
@@ -109,6 +118,7 @@ export async function POST(request: Request) {
         keySpecs: [],
         badges: [],
         provider: 'claude-web',
+        ...(wanted ? { category: cls.type?.key || wanted.key } : {}),
       } as SerpProductItem);
       if (items.length >= 14) break;
     }

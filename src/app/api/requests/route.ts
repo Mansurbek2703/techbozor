@@ -1,3 +1,4 @@
+import { canAskCheaper } from '@/lib/appliances';
 import { NextResponse } from 'next/server';
 import { getRequests, getRequestsOfBuyer, createRequest, deleteRequestById, getTgUser, getExtraAdminChatIds, countOpenRequestsOfBuyer, REQUEST_TTL_HOURS } from '@/lib/storage';
 
@@ -123,6 +124,10 @@ export async function POST(request: Request) {
     }
     if (!body.description && !body.productTitle) {
       return NextResponse.json({ success: false, error: 'Mahsulot nomi kiritilishi shart' }, { status: 400 });
+    }
+    // Tugma yashirilgan tovarga so'rov to'g'ridan-to'g'ri API orqali ham yuborilmaydi
+    if (!canAskCheaper({ title: String(body.productTitle || body.description || ''), category: String(body.category || '') })) {
+      return NextResponse.json({ success: false, code: 'NOT_APPLIANCE', error: 'Hozircha arzonroq taklif so‘rovi faqat maishiy texnika uchun qabul qilinadi.' }, { status: 400 });
     }
     const region = (UZBEKISTAN_REGIONS as string[]).includes(body.region) ? body.region : null;
     if (!region) {

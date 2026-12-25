@@ -1,3 +1,5 @@
+import { classifyTitle, parseQueryType, typeAccepts } from './appliances';
+import { latin } from './text-normalize';
 import { withBreaker } from './circuit-breaker';
 export interface PriceInsightData {
   level: string;
@@ -378,6 +380,15 @@ export const CATEGORY_RULES: Record<string, CategoryRule> = {
  * So'rovdan kategoriya kalitini aniqlash
  */
 export function detectCategoryKey(query?: string, categoryHint?: string | null): string {
+  // Avval texnika turi: "samsung muzlatgich" brend tufayli telefon deb topilmasin
+  const byType = parseQueryType(query || '').type;
+  if (byType) {
+    const legacy: Record<string, string> = {
+      fridge: 'muzlatgich', freezer: 'muzlatgich', washing: 'kir_yuvish', tv: 'televizor', ac: 'konditsioner',
+      kettle: 'elektr_choynak', smartphone: 'telefon', laptop: 'noutbuk', computer: 'noutbuk',
+    };
+    return legacy[byType.key] || 'boshqa';
+  }
   const text = `${query || ''} ${categoryHint || ''}`.toLowerCase();
   if (/\b(telefon|smartfon|iphone|samsung|galaxy|redmi|xiaomi|honor|vivo|oppo|realme|pixel)\b/i.test(text)) {
     return 'telefon';
@@ -895,11 +906,8 @@ function extractKeySpecs(title: string, snippet?: string, category?: string): st
   // Quvvat / Inverter / No Frost
   if (/inverter|инвертор/i.test(text)) specs.push('Tejamkor Inverter tizimi');
   if (/no frost|ноу фрост/i.test(text)) specs.push('No Frost avto-eritish');
-  if (/smart tv|4k|uhd/i.test(text)) specs.push('Smart TV 4K UltraHD');
-
-  if (specs.length === 0) {
-    specs.push('Rasmiy O‘zbekiston kafolati', 'Yetkazib berish xizmati mavjud');
-  }
+  if (/smart\s*tv/i.test(text)) specs.push('Smart TV');
+  if (/4k|uhd/i.test(text)) specs.push('4K UltraHD');
 
   return specs.slice(0, 3);
 }
@@ -1407,10 +1415,31 @@ function stemUzToken(tok: string): string {
   return tok;
 }
 
+const QUERY_BRANDS = /^(samsung|artel|lg|shivaki|hofmann|hisense|haier|midea|gree|beko|bosch|indesit|electrolux|philips|tefal|xiaomi|premier|avalon|ziffler|goodwell|immer|royal|ferre|vesta|tcl|sony|braun|dyson|polaris|kitfort|vitek|redmond|ariston|gorenje|gefest|roison|moonx)$/;
+
 /**
  * 🔍 Sarlavha qidiruv so'ziga mosligini tekshirish (o'zbekcha apostrof, qo'shimcha va aksessuarlarni aqlli tahlil)
  */
 function isRelevantDirectMatch(title: string, query: string, catKey: string): boolean {
+  // Maishiy texnika so'ralganda: sarlavha aynan shu texnika bo'lishi shart (u uchun kimyo/ehtiyot qism emas),
+  // brend va model so'zlari esa sarlavhada bo'lishi kerak. Til (o'zbek/rus) va so'z shakli ahamiyatsiz.
+  const wanted = parseQueryType(query);
+  if (wanted.type?.household) {
+    const found = classifyTitle(title);
+    if (found.kind === 'accessory') return false;
+    if (found.type) {
+      if (!typeAccepts(wanted.type.key, found.type.key)) return false;
+      const lt = latin(title);
+      const flat = lt.replace(/[^a-z0-9]/g, '');
+      return wanted.rest.every((w, i) => {
+        const next = wanted.rest[i + 1] || '';
+        const isSize = /^\d+(\.\d+)?$/.test(w) && /^(kg|l|litr|dyuym|duym|gb|sm|vt|kvt|btu|m2|kv)/.test(next);
+        const isCode = /\d/.test(w) && !isSize && !/^\d+(kg|l|litr|gb|sm|vt|btu)$/.test(w);
+        const isBrand = QUERY_BRANDS.test(w);
+        return (!isCode && !isBrand) || flat.includes(w.replace(/[^a-z0-9]/g, ''));
+      });
+    }
+  }
   const t = normalizeUzText(title);
   const q = normalizeUzText(query);
   const rawTokens = q.split(/\s+/).filter(w => w.length >= 2);
@@ -1634,6 +1663,11 @@ const UZ_RU_PRODUCT_WORDS: Array<[RegExp, string]> = [
 
 /** O'zbekcha tovar so'zlarini ruschaga o'giradi (brend va model lotinda qoladi). O'zgarmasa null. */
 export function toRussianQuery(query: string): string | null {
+  const parsed = parseQueryType(query);
+  if (parsed.type) {
+    if (/[а-яё]/i.test(query)) return null;
+    return [parsed.type.ru, ...parsed.rest].join(' ');
+  }
   const q = normalizeUzText(query);
   let out = q;
   for (const [re, ru] of UZ_RU_PRODUCT_WORDS) out = out.replace(re, ru);

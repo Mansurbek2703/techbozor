@@ -39,7 +39,6 @@ import {
 import { 
   SerpProductItem, 
   PriceInsightData, 
-  BestBannerData,
   isDishwareQuery,
   detectCategoryKey
 } from '@/lib/serpapi';
@@ -49,6 +48,11 @@ import ProductImage from '@/components/product/ProductImage';
 import MarketSummary from '@/components/product/MarketSummary';
 import { detectBrand } from '@/components/product/brand';
 import { SpecsModal, CompareModal, SameModelModal, CheaperRequestModal, StoreLink } from '@/components/product/ProductModals';
+import SmartFilters from '@/components/product/SmartFilters';
+import { useSmartFilters } from '@/components/product/useSmartFilters';
+import CheaperButton from '@/components/product/CheaperButton';
+import { factsFromTitle } from '@/lib/title-facts';
+import { canAskCheaper } from '@/lib/appliances';
 import { groupSameModel, modelKey } from '@/components/product/model-key';
 import { telegramHeaders } from '@/lib/seller-client';
 
@@ -73,18 +77,20 @@ export default function ArzonOlingSearchPage() {
 
   // 2. Results Data
   const [products, setProducts] = useState<SerpProductItem[]>([]);
-  const [bestBanner, setBestBanner] = useState<BestBannerData | null>(null);
   const [priceInsight, setPriceInsight] = useState<PriceInsightData | null>(null);
-  const [totalResultsCount, setTotalResultsCount] = useState<number>(0);
   const [aiAdvice, setAiAdvice] = useState<string>('');
   const [dynamicChips, setDynamicChips] = useState<string[]>([]);
 
   // 3. Filters & Sorting
-  const [selectedStore, setSelectedStore] = useState<string>('all');
   const [minPrice, setMinPrice] = useState<string>('');
   const [maxPrice, setMaxPrice] = useState<string>('');
   const [sortBy, setSortBy] = useState<'cheap' | 'exp' | 'disc' | 'brand' | 'store'>('cheap');
-  const [selectedBrand, setSelectedBrand] = useState<string>('all');
+  const priceOf = (v: string) => parseInt(v.replace(/\D/g, ''), 10) || 0;
+  const smart = useSmartFilters(products, priceOf(minPrice), priceOf(maxPrice));
+  const [correctedQuery, setCorrectedQuery] = useState<string | null>(null);
+  const [searchFailed, setSearchFailed] = useState(false);
+  const [refining, setRefining] = useState(false);
+  const [refinedFor, setRefinedFor] = useState('');
   // Qo'shimcha do'konlar (Texnomart, Mediapark, Uzum, Idea...) AI qidiruvi orqali fon rejimida qo'shiladi
   const [extraStatus, setExtraStatus] = useState<'idle' | 'loading' | 'done'>('idle');
   const [extraFound, setExtraFound] = useState(0);
@@ -164,15 +170,15 @@ export default function ArzonOlingSearchPage() {
    * To'liq parametrlar /api/specs orqali rasmiy brend saytidan olinadi.
    */
   const getProductSpecs = (item: SerpProductItem): Array<{ label: string; value: string }> => {
-    const rows: Array<{ label: string; value: string }> = [];
+    const rows = factsFromTitle(item.title, item.category);
     const loose: string[] = [];
     for (const spec of item.keySpecs || []) {
       const [k, ...rest] = String(spec).split(':');
-      if (rest.length) rows.push({ label: k.trim(), value: rest.join(':').trim() });
+      if (rest.length) { if (!rows.some((r) => r.label === k.trim())) rows.push({ label: k.trim(), value: rest.join(':').trim() }); }
       else if (String(spec).trim()) loose.push(String(spec).trim());
     }
     if (loose.length) rows.push({ label: 'Asosiy xususiyatlar', value: loose.join(', ') });
-    if (item.brand) rows.push({ label: 'Brend', value: item.brand });
+    if (item.brand && !rows.some((r) => r.label === 'Brend')) rows.push({ label: 'Brend', value: item.brand });
     if (item.warranty) rows.push({ label: 'Kafolat', value: item.warranty });
     if (item.installment) rows.push({ label: 'Muddatli to‘lov', value: item.installment });
     if (item.deliveryInfo) rows.push({ label: 'Yetkazib berish', value: item.deliveryInfo });
@@ -222,7 +228,7 @@ export default function ArzonOlingSearchPage() {
   };
 
   // Perform Search
-  const loadExtraStores = async (q: string, cacheKey: string) => {
+  const loadExtraStores = async (q: string, cacheKey: string, appliance?: string | null) => {
     const cached = clientCache.current[cacheKey];
     if (cached?.extra_done) {
       setExtraStatus('done');
@@ -234,7 +240,7 @@ export default function ArzonOlingSearchPage() {
       const res = await fetch('/api/search/more', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: q, region: selectedRegion || undefined }),
+        body: JSON.stringify({ query: q, region: selectedRegion || undefined, appliance: appliance || undefined }),
       });
       const data = await res.json().catch(() => null);
       const extra: SerpProductItem[] = Array.isArray(data?.items) ? data.items : [];
@@ -245,13 +251,11 @@ export default function ArzonOlingSearchPage() {
       if (clientCache.current[cacheKey]) {
         clientCache.current[cacheKey].products = merge(clientCache.current[cacheKey].products);
         clientCache.current[cacheKey].extra_done = true;
-        clientCache.current[cacheKey].total_results_count = clientCache.current[cacheKey].products.length;
       }
       if (latestQueryRef.current === cacheKey) {
         setProducts((prev) => {
           const merged = merge(prev);
           setExtraFound(merged.length - prev.length);
-          setTotalResultsCount(merged.length);
           return merged;
         });
       }
@@ -267,8 +271,16 @@ export default function ArzonOlingSearchPage() {
     if (!q) return;
 
     setActiveQuery(q);
-    setSelectedBrand('all');
-    setSelectedStore('all');
+    // Yangi qidiruv — oldingi filtr va natijalar tozalanadi (eski tovarlar yangi so'z ostida ko'rinib qolmasin)
+    smart.reset();
+    setMinPrice('');
+    setMaxPrice('');
+    setProducts([]);
+    setAiAdvice('');
+    setPriceInsight(null);
+    setDynamicChips([]);
+    setCorrectedQuery(null);
+    setSearchFailed(false);
 
     // Ultra-fast client-side cache hit (0ms instant response)
     const cacheKey = `${q.toLowerCase()}__${selectedRegion || ''}`;
@@ -279,12 +291,11 @@ export default function ArzonOlingSearchPage() {
       const cached = clientCache.current[cacheKey];
       setProducts(cached.products);
       if (cached.price_insight) setPriceInsight(cached.price_insight);
-      if (cached.best_banner) setBestBanner(cached.best_banner);
-      setTotalResultsCount(cached.total_results_count);
       setAiAdvice(cached.ai_advice);
       if (cached.dynamic_chips) setDynamicChips(cached.dynamic_chips);
+      setCorrectedQuery(cached.corrected_query || null);
       setIsLoading(false);
-      void loadExtraStores(q, cacheKey);
+      void loadExtraStores(cached.corrected_query || q, cacheKey, cached.appliance_key);
       return;
     }
 
@@ -299,6 +310,9 @@ export default function ArzonOlingSearchPage() {
 
       if (res.ok) {
         const data = await res.json();
+        // Shu orada boshqa narsa qidirilgan bo'lsa, kechikkan javob ekranga chiqmaydi
+        if (latestQueryRef.current !== cacheKey) return;
+        setCorrectedQuery(data.corrected_query || null);
         const prods: SerpProductItem[] = data.products || data.data?.products || [];
         setProducts(prods);
 
@@ -325,24 +339,6 @@ export default function ArzonOlingSearchPage() {
         }
         if (computedPi) setPriceInsight(computedPi);
 
-        // Best Banner
-        let computedBb = data.best_banner || data.data?.best_banner;
-        if ((!computedBb || !computedBb.title) && prods.length > 0) {
-          const cheapest = prods[0];
-          computedBb = {
-            title: cheapest.title,
-            image: cheapest.thumbnail,
-            store: cheapest.source,
-            price: cheapest.price,
-            link: cheapest.link
-          };
-        }
-        if (computedBb) setBestBanner(computedBb);
-
-        // Total Count
-        const count = data.total_results_count || prods.length;
-        setTotalResultsCount(count);
-
         // AI Advice
         const advice = data.ai_reply || data.message || '';
         setAiAdvice(advice);
@@ -353,12 +349,12 @@ export default function ArzonOlingSearchPage() {
         clientCache.current[cacheKey] = {
           products: prods,
           price_insight: computedPi,
-          best_banner: computedBb,
-          total_results_count: count,
           ai_advice: advice,
-          dynamic_chips: chips
+          dynamic_chips: chips,
+          corrected_query: data.corrected_query || null,
+          appliance_key: data.appliance_key || null
         };
-        void loadExtraStores(q, cacheKey);
+        void loadExtraStores(data.corrected_query || q, cacheKey, data.appliance_key);
 
         // AI xulosasi alohida so'raladi: takliflar darhol ko'rinadi, xulosa 1-3 soniyadan keyin yangilanadi
         if (data.analysis_pending && prods.length > 0) {
@@ -368,7 +364,7 @@ export default function ArzonOlingSearchPage() {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                  query: q,
+                  query: data.corrected_query || q,
                   understood: data.understood || null,
                   alternatives: data.alternatives === true,
                   products: prods.slice(0, 30).map(p => ({ title: p.title, source: p.source, priceNumber: p.priceNumber, warranty: p.warranty })),
@@ -397,11 +393,41 @@ export default function ArzonOlingSearchPage() {
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
           }
         ]);
-      }
+      } else if (latestQueryRef.current === cacheKey) setSearchFailed(true);
     } catch (err) {
       console.error('Search error:', err);
+      if (latestQueryRef.current === cacheKey) setSearchFailed(true);
     } finally {
-      setIsLoading(false);
+      if (latestQueryRef.current === cacheKey) setIsLoading(false);
+    }
+  };
+
+  /** Tanlangan filtrlarni joriy so'rovga QO'SHIB do'konlardan yana qidiradi; topilganlar shu ro'yxatga qo'shiladi */
+  const searchMoreWithFilters = async () => {
+    const cacheKey = latestQueryRef.current;
+    const base = correctedQuery || activeQuery;
+    setRefining(true);
+    try {
+      const res = await fetch('/api/ai/agent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: `${base} ${smart.terms}`.trim(), turn_count: 2, region: selectedRegion || undefined, defer_analysis: true }),
+      });
+      const data = res.ok ? await res.json() : null;
+      const extra: SerpProductItem[] = data?.products || [];
+      if (latestQueryRef.current !== cacheKey) return;
+      const key = (p: SerpProductItem) => `${p.source.toLowerCase()}|${p.title.toLowerCase()}`;
+      setProducts((prev) => {
+        const seen = new Set(prev.map(key));
+        const merged = [...prev, ...extra.filter((p) => !seen.has(key(p)))];
+        if (cacheKey && clientCache.current[cacheKey]) clientCache.current[cacheKey].products = merged;
+        return merged;
+      });
+      setRefinedFor(JSON.stringify(smart.selected));
+    } catch {
+      /* mavjud natijalar o'z joyida qoladi */
+    } finally {
+      setRefining(false);
     }
   };
 
@@ -560,44 +586,9 @@ export default function ArzonOlingSearchPage() {
     }
   }, [chatMessages, isChatThinking]);
 
-  // Compute Store counts for Filter pills
-  const storeCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const p of products) {
-      counts[p.source] = (counts[p.source] || 0) + 1;
-    }
-    return counts;
-  }, [products]);
-
   // Filtered & Sorted Products
   const displayedProducts = useMemo(() => {
-    let list = [...products];
-
-    // Store filter
-    if (selectedStore !== 'all') {
-      list = list.filter(p => p.source.toLowerCase() === selectedStore.toLowerCase());
-    }
-
-    // Brend filtri
-    if (selectedBrand !== 'all') {
-      list = list.filter(p => detectBrand(p.title).toLowerCase() === selectedBrand.toLowerCase());
-    }
-
-    // Min price
-    if (minPrice) {
-      const minVal = parseInt(minPrice.replace(/\D/g, ''), 10);
-      if (!isNaN(minVal)) {
-        list = list.filter(p => (p.priceNumber || 0) >= minVal);
-      }
-    }
-
-    // Max price
-    if (maxPrice) {
-      const maxVal = parseInt(maxPrice.replace(/\D/g, ''), 10);
-      if (!isNaN(maxVal)) {
-        list = list.filter(p => (p.priceNumber || 0) <= maxVal);
-      }
-    }
+    const list = [...smart.filtered];
 
     // Sort
     if (sortBy === 'cheap') {
@@ -613,21 +604,24 @@ export default function ArzonOlingSearchPage() {
     }
 
     return list;
-  }, [products, selectedStore, selectedBrand, minPrice, maxPrice, sortBy]);
+  }, [smart.filtered, sortBy]);
 
-  // Brendlar ro'yxati (filtr tugmalari uchun)
-  const brandCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const p of products) {
-      const b = detectBrand(p.title);
-      counts[b] = (counts[b] || 0) + 1;
-    }
-    return Object.entries(counts).sort((a, b) => b[1] - a[1]);
-  }, [products]);
+  // Eng arzon taklif joriy filtrlar ichidan olinadi
+  const cheapest = useMemo(
+    () => smart.filtered.reduce<SerpProductItem | null>((best, p) => (p.priceNumber && (!best || p.priceNumber < (best.priceNumber || Infinity)) ? p : best), null),
+    [smart.filtered]
+  );
 
   // Subscribe to Telegram alert
   // Bir xil model turli do'konlarda bo'lsa — yonma-yon ko'rish uchun guruhlar
   const sameModelGroups = useMemo(() => groupSameModel(products), [products]);
+
+  const pickSingle = (id: 'brand' | 'store', value: string) =>
+    smart.setSelected((cur) => {
+      const next = { ...cur };
+      if (value === 'all') delete next[id]; else next[id] = [value];
+      return next;
+    });
 
   const handleAlertSubscribe = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1034,19 +1028,21 @@ export default function ArzonOlingSearchPage() {
             {/* Results Head */}
             <div className="results-head flex flex-wrap items-center justify-between gap-2">
               <h2>
-                Natijalar: <span>{totalResultsCount || products.length} ta tekshirilgan taklif</span> — &ldquo;{activeQuery}&rdquo;
+                {isLoading ? 'Qidirilmoqda' : <>Natijalar: <span>{products.length} ta tekshirilgan taklif</span></>} — &ldquo;{correctedQuery || activeQuery}&rdquo;
               </h2>
 
               {/* Quick Category / Dynamic Chips */}
-              {dynamicChips.length > 0 && (
+              {dynamicChips.length > 0 && !smart.type && (
                 <div className="flex flex-wrap gap-1.5">
                   {dynamicChips.slice(0, 4).map((chip, idx) => (
                     <button
                       key={idx}
                       type="button"
                       onClick={() => {
-                        setSearchQuery(chip);
-                        executeSearch(chip);
+                        // Tavsiya joriy so'rovni toraytiradi: yolg'iz o'zi qidirilmaydi
+                        const next = `${correctedQuery || activeQuery} ${chip}`;
+                        setSearchQuery(next);
+                        executeSearch(next);
                       }}
                       className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-white border border-[#E7E9F2] text-[#475569] hover:text-[#6366F1] hover:border-[#6366F1] transition cursor-pointer"
                     >
@@ -1056,6 +1052,12 @@ export default function ArzonOlingSearchPage() {
                 </div>
               )}
             </div>
+
+            {correctedQuery && !isLoading && (
+              <p className="mb-3 text-sm text-[#475569]">
+                &ldquo;{activeQuery}&rdquo; so‘zi <b className="text-[#0F172A]">&ldquo;{correctedQuery}&rdquo;</b> deb tushunildi.
+              </p>
+            )}
 
             {/* Loading Indicator */}
             {isLoading && (
@@ -1068,42 +1070,26 @@ export default function ArzonOlingSearchPage() {
             {/* =================================================================
                 A. BEST BANNER (Eng arzon narx toj bilan)
                 ================================================================= */}
-            {bestBanner && bestBanner.title && !isLoading && (
+            {cheapest && !isLoading && (
               <div className="best-banner">
                 <div className="best-media">
-                  <ProductImage className="best-img" src={bestBanner.image} alt={bestBanner.title} />
+                  <ProductImage className="best-img" src={cheapest.thumbnail} alts={cheapest.images} alt={cheapest.title} />
                   <span className="best-crown" title="Eng arzon taklif">👑</span>
                 </div>
                 <div className="best-info">
                   <div className="t">Eng arzon narx</div>
-                  <div className="n" title={bestBanner.title}>{bestBanner.title}</div>
+                  <div className="n" title={cheapest.title}>{cheapest.title}</div>
                   <div className="best-store">
                     <span className="w-3.5 h-3.5 flex items-center justify-center">
-                      {getStoreBrandConfig(bestBanner.store).logoSvg}
+                      {getStoreBrandConfig(cheapest.source).logoSvg}
                     </span>
-                    {bestBanner.link ? (
-                      <a href={bestBanner.link} target="_blank" rel="noopener noreferrer" className="hover:underline inline-flex items-center gap-1" title="Do‘kon saytida ochish">
-                        {bestBanner.store} <ExternalLink className="w-3 h-3 opacity-60" />
-                      </a>
-                    ) : (
-                      <span>{bestBanner.store}</span>
-                    )}
+                    <StoreLink item={cheapest} />
                   </div>
                 </div>
                 <div className="best-right">
-                  <div className="p">{bestBanner.price}</div>
+                  <div className="p">{cheapest.price}</div>
                   <div className="flex flex-wrap items-center gap-2 justify-end">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const p = products.find((x) => (x.directUrl || x.link) === bestBanner.link) || displayedProducts[0] || products[0];
-                        if (p) setCheaperModalProduct(p);
-                      }}
-                      className="btn-open !bg-gradient-to-r !from-[#6366F1] !to-[#4F46E5] hover:!from-[#4F46E5] hover:!to-[#4338CA] !px-4 !py-2.5 !text-xs !font-black !shadow-md !shadow-indigo-500/20 active:scale-95 flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Zap className="w-3.5 h-3.5 text-amber-300 fill-amber-300 animate-pulse" />
-                      <span>Yanada arzonroq olish</span>
-                    </button>
+                    <CheaperButton item={cheapest} onClick={setCheaperModalProduct} className="px-4 py-2.5 text-xs" />
                   </div>
                 </div>
               </div>
@@ -1129,68 +1115,27 @@ export default function ArzonOlingSearchPage() {
 
             <MarketSummary
               products={products}
-              selectedBrand={selectedBrand}
-              selectedStore={selectedStore}
-              onBrand={setSelectedBrand}
-              onStore={setSelectedStore}
+              selectedBrand={smart.selected.brand?.length === 1 ? smart.selected.brand[0] : 'all'}
+              selectedStore={smart.selected.store?.length === 1 ? smart.selected.store[0] : 'all'}
+              onBrand={(b) => pickSingle('brand', b)}
+              onStore={(st) => pickSingle('store', st)}
             />
 
-            {brandCounts.length > 1 && (
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-1 -mx-1 px-1">
-                <span className="text-[11px] font-bold text-[#94A3B8] uppercase tracking-wider shrink-0 mr-1">Brend:</span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedBrand('all')}
-                  className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${selectedBrand === 'all' ? 'bg-[#2563EB] text-white border-[#2563EB]' : 'bg-white text-[#475569] border-[#E7E9F2]'}`}
-                >
-                  Barchasi
-                </button>
-                {brandCounts.map(([b, n]) => (
-                  <button
-                    key={b}
-                    type="button"
-                    onClick={() => setSelectedBrand(selectedBrand === b ? 'all' : b)}
-                    className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${selectedBrand === b ? 'bg-[#2563EB] text-white border-[#2563EB]' : 'bg-white text-[#475569] border-[#E7E9F2] hover:border-[#2563EB]'}`}
-                  >
-                    {b} <span className="opacity-70">{n}</span>
-                  </button>
-                ))}
-              </div>
-            )}
+            <SmartFilters
+              key={activeQuery}
+              facets={smart.views}
+              selected={smart.selected}
+              onChange={smart.setSelected}
+              shown={smart.filtered.length}
+              unknown={smart.unknown}
+              showUnknown={smart.showUnknown}
+              onShowUnknown={smart.setShowUnknown}
+              loading={smart.loading}
+              onSearchMore={smart.terms && smart.filtered.length < 8 && refinedFor !== JSON.stringify(smart.selected) ? searchMoreWithFilters : null}
+              searchingMore={refining}
+            />
 
             <div className="filters" id="filters">
-              {/* Store Pills */}
-              <div className="fstores">
-                <button
-                  type="button"
-                  onClick={() => setSelectedStore('all')}
-                  className={`fpill ${selectedStore === 'all' ? 'active' : ''}`}
-                >
-                  <span>Barchasi</span>
-                  <span className="n">{products.length}</span>
-                </button>
-
-                {Object.entries(storeCounts).map(([storeName, count]) => {
-                  const brand = getStoreBrandConfig(storeName);
-                  const isActive = selectedStore.toLowerCase() === storeName.toLowerCase();
-
-                  return (
-                    <button
-                      key={storeName}
-                      type="button"
-                      onClick={() => setSelectedStore(isActive ? 'all' : storeName)}
-                      className={`fpill ${isActive ? 'active' : ''}`}
-                    >
-                      <span className="w-3.5 h-3.5 flex items-center justify-center">
-                        {brand.logoSvg}
-                      </span>
-                      <span>{storeName}</span>
-                      <span className="n">{count}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
               {/* Right: Min-Max Price & Sort Select */}
               <div className="fright">
                 <div className="fprice">
@@ -1235,20 +1180,26 @@ export default function ArzonOlingSearchPage() {
             <div className="rlist" id="rlist">
               {displayedProducts.length === 0 && !isLoading ? (
                 <div className="p-12 text-center bg-white rounded-2xl border border-[#E7E9F2]">
-                  <p className="text-[#64748B] font-semibold text-sm">
-                    Ushbu filtrlar bo‘yicha tovar topilmadi. Filtr parametrlarini tozalab ko‘ring.
+                  <p className="text-[#475569] font-semibold text-sm">
+                    {searchFailed
+                      ? 'Qidiruvda uzilish bo‘ldi. Birozdan keyin qayta urinib ko‘ring.'
+                      : products.length === 0
+                        ? extraStatus === 'loading'
+                          ? 'Hozircha mos taklif topilmadi, boshqa do‘konlar tekshirilmoqda…'
+                          : aiAdvice || 'Mos taklif topilmadi. Mahsulot nomini boshqacha yozib ko‘ring.'
+                        : 'Tanlangan filtrlarning hammasiga mos taklif yo‘q. Bittasini olib tashlab ko‘ring.'}
                   </p>
                   <button
                     type="button"
                     onClick={() => {
-                      setSelectedStore('all');
-                      setSelectedBrand('all');
+                      if (products.length === 0) { executeSearch(activeQuery); return; }
+                      smart.reset();
                       setMinPrice('');
                       setMaxPrice('');
                     }}
-                    className="mt-3 px-4 py-2 bg-[#EEF0FF] text-[#6366F1] font-bold text-xs rounded-xl hover:bg-[#6366F1] hover:text-white transition cursor-pointer"
+                    className="mt-3 px-4 py-2 bg-[#EEF0FF] text-[#4338CA] font-bold text-sm rounded-xl hover:bg-[#6366F1] hover:text-white transition cursor-pointer"
                   >
-                    Filtrlarni tozalash
+                    {products.length === 0 ? 'Qayta qidirish' : 'Filtrlarni tozalash'}
                   </button>
                 </div>
               ) : (
@@ -1297,12 +1248,12 @@ export default function ArzonOlingSearchPage() {
                               </button>
                             );
                           })()}
-                          {index === 0 && (
+                          {cheapest?.id === prod.id && (
                             <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold flex items-center gap-1">
                               👑 Eng past narx
                             </span>
                           )}
-                          {prod.storeBadge && index !== 0 && (
+                          {prod.storeBadge && (
                             <span className="text-[10px] text-[#64748B] font-semibold">
                               {prod.storeBadge}
                             </span>
@@ -1407,19 +1358,11 @@ export default function ArzonOlingSearchPage() {
                           </button>
                         </div>
 
-                        {/* Yanada arzonroq olish (Talab yuborish / Do'konga o'tish) */}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setCheaperModalProduct(prod);
-                          }}
-                          className="btn-open !bg-gradient-to-r !from-[#6366F1] !to-[#4F46E5] hover:!from-[#4F46E5] hover:!to-[#4338CA] !px-4 !py-2.5 !text-xs !font-black !shadow-md !shadow-indigo-500/20 active:scale-95 flex items-center gap-1.5 cursor-pointer"
-                          title="Sotuvchilardan bundan ham arzon narx so‘rash (talab yuborish)"
-                        >
-                          <Zap className="w-3.5 h-3.5 text-amber-300 fill-amber-300 animate-pulse" />
-                          <span>Yanada arzonroq olish</span>
-                        </button>
+                        {/* Maishiy texnikada — arzonroq taklif so'rash; boshqa tovarda faqat do'konga havola */}
+                        <CheaperButton item={prod} onClick={setCheaperModalProduct} className="px-4 py-2.5 text-xs" />
+                        {!canAskCheaper(prod) && (
+                          <StoreLink item={prod} className="px-4 py-2.5 rounded-xl border border-[#DDE2FB] text-[#4338CA] text-xs font-bold">Do‘konda ko‘rish</StoreLink>
+                        )}
                       </div>
                     </article>
                   );
@@ -1814,17 +1757,11 @@ export default function ArzonOlingSearchPage() {
               >
                 📋 Parametrlar
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setCheaperModalProduct(selectedProduct);
-                  setSelectedProduct(null);
-                }}
-                className="btn-open flex-1 justify-center text-center py-3 !bg-gradient-to-r !from-[#6366F1] !to-[#4F46E5]"
-              >
-                <Zap className="w-4 h-4 text-amber-300 fill-amber-300" />
-                <span>Yanada arzonroq olish</span>
-              </button>
+              <CheaperButton
+                item={selectedProduct}
+                onClick={(p) => { setCheaperModalProduct(p); setSelectedProduct(null); }}
+                className="flex-1 py-3 text-sm"
+              />
             </div>
             <p className="text-center text-[11px] text-[#64748B]">
               Do‘konning o‘zidan olish: <StoreLink item={selectedProduct} className="font-extrabold text-[#4338CA]" />

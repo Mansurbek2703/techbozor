@@ -1,4 +1,5 @@
 import { analyzeIntent, assessResults, enrichImages, writeAnalysis, factualSummary, alternativeIntent, pickAcrossStores, requestedSizes, AssessedItem } from './search-quality';
+import { correctQuery, getAppliance } from './appliances';
 import { recordPrices } from './storage';
 import { llmCompleteJson } from './llm';
 import { claudeText, hasAnthropic } from './anthropic';
@@ -1455,14 +1456,18 @@ export async function runEcommerceAgentPipeline(
 
   // ⚡ AI MAZMUNIY QIDIRUV (currentTurn >= 2): Avval AI so'rov ma'nosini tushunadi, keyin parallel qidiradi
   if (currentTurn >= 2) {
-    const searchQuery = stripRegionFromQuery(userMessage);
+    // Imlo xatosi do'konlarga yuborilishdan OLDIN tuzatiladi ("muzlagich" → "muzlatgich")
+    const typed = stripRegionFromQuery(userMessage);
+    const searchQuery = correctQuery(typed).query || typed;
+    const correctedQuery = searchQuery !== typed ? searchQuery : null;
     const t0 = Date.now();
 
     // 1) AI so'rovni tuzilgan niyatga aylantiradi (OpenAI asosiy); yiqilsa qoidaga asoslangan niyat
     // AI so'rovni tahlil qilayotgan paytda do'konlar asl so'rov bo'yicha allaqachon qidirila boshlaydi (vaqt tejaladi)
     const prefetch = searchLocalProducts(searchQuery, undefined, targetRegion, [], { webFallback: false }).catch(() => [] as SerpProductItem[]);
     const intent = await analyzeIntent(searchQuery);
-    const categoryKey = detectCategoryKey(`${intent.product} ${searchQuery}`, intent.categoryKey);
+    const appliance = getAppliance(intent.applianceKey);
+    const categoryKey = detectCategoryKey(appliance ? appliance.uz : `${intent.product} ${searchQuery}`, intent.categoryKey);
     const isElectronic = ['konditsioner', 'televizor', 'muzlatgich', 'kir_yuvish', 'elektr_choynak', 'telefon', 'noutbuk'].includes(categoryKey);
 
     // 2) Niyatdagi qidiruv iboralari bo'yicha parallel qidiruv
@@ -1472,7 +1477,7 @@ export async function runEcommerceAgentPipeline(
     // Do'kon API'lari (Olcha, Asaxiy, MaxProfit, hamkorlar) — barcha iboralar bo'yicha, tez va bepul.
     // Ochiq web (SerpAPI, oyiga cheklangan) — faqat asosiy ibora bo'yicha: API'siz toifalarda (kiyim, aksessuar) darhol,
     // maishiy texnikada esa faqat do'kon natijalari kam bo'lsa.
-    const webFirst = intent.wantsAccessory || ['kiyim', 'poyabzal', 'aksessuar', 'boshqa'].includes(intent.categoryKey || 'boshqa');
+    const webFirst = intent.wantsAccessory || !appliance?.household && ['kiyim', 'poyabzal', 'aksessuar', 'boshqa'].includes(intent.categoryKey || 'boshqa');
     const excl = intent.wantsAccessory ? [] : intent.excludeTerms;
     // Sekin do'kon butun qidiruvni ushlab turmasin. Yetarli taklif (15+) yig'ilgan bo'lsa 3,2 soniyadan keyin kutilmaydi;
     // kam bo'lsa qolgan do'konlar 6,5 soniyagacha kutiladi (oz natija bilan shoshilgandan ko'ra to'liq natija muhim).
@@ -1530,7 +1535,7 @@ export async function runEcommerceAgentPipeline(
       }
     }
     const tSearch = Date.now() - t0 - tIntent;
-    let cleanProducts: SerpProductItem[] = pickAcrossStores(assessed.items, 24);
+    let cleanProducts: SerpProductItem[] = pickAcrossStores(assessed.items, 48);
 
     // 4) Rasm + AI xulosa parallel
     const deferAnalysis = params?.defer_analysis === true;
@@ -1542,7 +1547,7 @@ export async function runEcommerceAgentPipeline(
         : writeAnalysis(searchQuery, intent, cleanProducts as AssessedItem[], { alternatives }),
     ]);
     console.log('[agent]', JSON.stringify({
-      q: searchQuery, intent: intent.source, cat: intent.categoryKey, queries, web: webUsed, alternatives, raw: raw.length, kept: assessed.stats.kept,
+      q: searchQuery, corrected: Boolean(correctedQuery), type: intent.applianceKey, intent: intent.source, cat: intent.categoryKey, queries, web: webUsed, alternatives, raw: raw.length, kept: assessed.stats.kept,
       dropped: assessed.stats.dropped, relaxed: assessed.stats.relaxed, imagesFound, ai: analysis.provider,
       ms: { intent: tIntent, search: tSearch, post: Date.now() - t0 - tIntent - tSearch, total: Date.now() - t0 },
     }));
@@ -1617,7 +1622,7 @@ export async function runEcommerceAgentPipeline(
         extracted_filters: { budget_max: null, region: targetRegion, specific_feature: null },
         expanded_serpapi_query: searchQuery,
         dynamic_facets: generateAdaptiveFacets(cleanProducts),
-        search_quality: { intent, alternatives, stats: assessed.stats, images_found: imagesFound, analysis_provider: analysis.provider },
+        search_quality: { intent, corrected_query: correctedQuery, alternatives, stats: assessed.stats, images_found: imagesFound, analysis_provider: analysis.provider },
         analysis_pending: deferAnalysis,
       };
     }
@@ -1658,6 +1663,7 @@ export async function runEcommerceAgentPipeline(
       extracted_filters: { budget_max: null, region: targetRegion, specific_feature: null },
       expanded_serpapi_query: null,
       dynamic_facets: [],
+      search_quality: { intent, corrected_query: correctedQuery, stats: assessed.stats },
     };
   }
 

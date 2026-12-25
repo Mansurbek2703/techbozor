@@ -6,6 +6,7 @@ import type { SerpProductItem } from '@/lib/serpapi';
 import ProductImage from './ProductImage';
 import { useSpecs, SpecRow } from './useSpecs';
 import { productUrl } from './model-key';
+import CheaperButton from './CheaperButton';
 import { UZBEKISTAN_REGIONS } from '@/types';
 import { REGION_DISTRICTS } from '@/lib/districts';
 import { telegramHeaders } from '@/lib/seller-client';
@@ -62,23 +63,33 @@ export function SpecsModal({
   onClose: () => void;
   onCheaper: (p: SerpProductItem) => void;
 }) {
-  const { data, loading, error } = useSpecs(item.title, productUrl(item));
+  const { data, loading, error, retry } = useSpecs(item.title, productUrl(item), item.category);
   const rows = data?.specs?.length ? data.specs : fallback;
+  const sources = (data?.sources?.length ? data.sources : data?.source ? [{ url: data.source, official: data.sourceIsOfficial }] : []).filter((s) => URL.canParse(s.url));
   return (
     <div className={overlay} onClick={onClose}>
       <div className={`${panel} sm:max-w-lg p-5 space-y-4`} onClick={(e) => e.stopPropagation()}>
         <Header icon={<SlidersHorizontal className="w-4 h-4" />} title="To‘liq parametrlar" sub={item.title} onClose={onClose} />
         {loading && (
           <p className="text-xs text-[#4338CA] font-bold flex items-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin" /> Parametrlar olinmoqda…
+            <Loader2 className="w-4 h-4 animate-spin" /> To‘liq parametrlar do‘kon va rasmiy sahifalardan yig‘ilmoqda. Bu bir-ikki daqiqa olishi mumkin.
           </p>
         )}
-        {data?.source && (
-          <a href={data.source} target="_blank" rel="noopener noreferrer" className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1 inline-flex items-center gap-1">
-            <ShieldCheck className="w-3.5 h-3.5" /> Manba: {data.sourceIsOfficial ? 'rasmiy brend sayti' : 'do‘kon sahifasi'} ({new URL(data.source).hostname})
-          </a>
+        {sources.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {sources.map((src) => (
+              <a key={src.url} href={src.url} target="_blank" rel="noopener noreferrer" className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1 inline-flex items-center gap-1">
+                <ShieldCheck className="w-3.5 h-3.5" /> {src.official ? 'Rasmiy sayt' : 'Manba'}: {new URL(src.url).hostname.replace(/^www\./, '')}
+              </a>
+            ))}
+          </div>
         )}
-        {!loading && !data && error && <p className="text-[11px] text-[#64748B]">To‘liq parametrlar topilmadi — do‘kon bergan ma’lumot ko‘rsatilmoqda.</p>}
+        {!loading && error && (
+          <div className="text-xs text-[#475569] bg-[#F7F8FC] border border-[#E7E9F2] rounded-xl p-3 space-y-2">
+            <p>Bu modelning to‘liq parametrlari ochiq sahifalarda topilmadi. Quyida aniq ma’lum bo‘lganlari turibdi.</p>
+            <button type="button" onClick={retry} className="font-bold text-[#4338CA] underline cursor-pointer">Qayta qidirish</button>
+          </div>
+        )}
         <div className="divide-y divide-[#F1F3F9] text-xs">
           {rows.map((s, i) => (
             <div key={i} className="py-2.5 flex items-start justify-between gap-3">
@@ -89,9 +100,7 @@ export function SpecsModal({
         </div>
         <div className="flex gap-2">
           <StoreLink item={item} className="flex-1 py-2.5 rounded-xl border border-[#DDE2FB] text-[#4338CA] text-xs font-extrabold justify-center" />
-          <button type="button" onClick={() => onCheaper(item)} className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-[#6366F1] to-[#4F46E5] text-white text-xs font-black">
-            ⚡ Yanada arzonroq olish
-          </button>
+          <CheaperButton item={item} onClick={onCheaper} className="flex-1 py-2.5 text-xs" />
         </div>
       </div>
     </div>
@@ -103,16 +112,20 @@ function CompareColumnSpecs({
   item,
   onLoaded,
   onFailed,
+  onDone,
 }: {
   item: SerpProductItem;
   onLoaded: (id: string, rows: SpecRow[]) => void;
   onFailed: (id: string) => void;
+  onDone: (id: string) => void;
 }) {
-  const { data, loading, error } = useSpecs(item.title, productUrl(item));
+  const { data, loading, error } = useSpecs(item.title, productUrl(item), item.category);
   useEffect(() => {
     if (data?.specs?.length) onLoaded(item.id, data.specs);
-    else if (!loading && error) onFailed(item.id);
-  }, [data, loading, error, item.id, onLoaded, onFailed]);
+    
+    if (!loading && error) onFailed(item.id);
+    else if (!loading && data) onDone(item.id);
+  }, [data, loading, error, item.id, onLoaded, onFailed, onDone]);
   return null;
 }
 
@@ -134,8 +147,10 @@ export function CompareModal({
   const rowsFor = (p: SerpProductItem) => specMap[p.id] || fallbackSpecs(p);
   const [failedIds, setFailedIds] = useState<Record<string, true>>({});
   const onFailed = React.useCallback((id: string) => setFailedIds((m) => (m[id] ? m : { ...m, [id]: true })), []);
-  const loadingCount = items.filter((p) => !specMap[p.id] && !failedIds[p.id]).length;
-  const failedCount = items.filter((p) => !specMap[p.id] && failedIds[p.id]).length;
+  const [doneIds, setDoneIds] = useState<Record<string, true>>({});
+  const onDone = React.useCallback((id: string) => setDoneIds((m) => (m[id] ? m : { ...m, [id]: true })), []);
+  const loadingCount = items.filter((p) => !doneIds[p.id] && !failedIds[p.id]).length;
+  const failedCount = items.filter((p) => failedIds[p.id]).length;
 
   // Barcha modellardagi parametr nomlari birlashmasi (tartib birinchi uchragani bo'yicha)
   const labels = useMemo(() => {
@@ -154,7 +169,7 @@ export function CompareModal({
   return (
     <div className={overlay} onClick={onClose}>
       {items.map((p) => (
-        <CompareColumnSpecs key={p.id} item={p} onLoaded={onLoaded} onFailed={onFailed} />
+        <CompareColumnSpecs key={p.id} item={p} onLoaded={onLoaded} onFailed={onFailed} onDone={onDone} />
       ))}
       <div className={`${panel} sm:max-w-5xl p-4 sm:p-6 space-y-4`} onClick={(e) => e.stopPropagation()}>
         <Header
@@ -221,9 +236,7 @@ export function CompareModal({
                 <td className="sticky left-0 bg-white p-2" />
                 {items.map((p) => (
                   <td key={p.id} className="p-2 space-y-1.5">
-                    <button type="button" onClick={() => onCheaper(p)} className="w-full py-2 bg-gradient-to-r from-[#6366F1] to-[#4F46E5] text-white text-[11px] font-black rounded-xl">
-                      ⚡ Yanada arzonroq olish
-                    </button>
+                    <CheaperButton item={p} onClick={onCheaper} className="w-full py-2 text-[11px]" />
                     <button type="button" onClick={() => onRemove(p)} className="w-full py-1 text-[11px] text-red-600 font-bold hover:bg-red-50 rounded-lg">
                       Olib tashlash
                     </button>
@@ -268,9 +281,7 @@ export function SameModelModal({
                 <p className="text-[11px] text-red-600 font-bold">+{(p.priceNumber - min).toLocaleString('uz-UZ').replace(/,/g, ' ')} so‘m qimmatroq</p>
               ) : null}
               {p.installment && <p className="text-[11px] text-[#64748B]">💳 {p.installment}</p>}
-              <button type="button" onClick={() => onCheaper(p)} className="w-full py-2 bg-gradient-to-r from-[#6366F1] to-[#4F46E5] text-white text-[11px] font-black rounded-xl">
-                ⚡ Yanada arzonroq olish
-              </button>
+              <CheaperButton item={p} onClick={onCheaper} className="w-full py-2 text-[11px]" />
             </div>
           ))}
         </div>

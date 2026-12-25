@@ -12,9 +12,14 @@ const tsconfig = path.join(out, 'tsconfig.json');
 fs.writeFileSync(tsconfig, JSON.stringify({
   compilerOptions: { outDir: path.join(out, 'js'), rootDir: path.join(root, 'src'), module: 'commonjs', target: 'es2020', skipLibCheck: true,
     esModuleInterop: true, jsx: 'react-jsx', baseUrl: root, paths: { '@/*': ['src/*'] }, typeRoots: [path.join(root, 'node_modules', '@types')] },
-  files: ['search-quality', 'llm', 'circuit-breaker'].map((f) => path.join(root, 'src', 'lib', `${f}.ts`)),
+  files: ['search-quality', 'llm', 'circuit-breaker', 'appliances', 'smart-filters', 'title-facts', 'product-specs', 'page-text', 'anthropic'].map((f) => path.join(root, 'src', 'lib', `${f}.ts`)),
 }));
 execFileSync(process.execPath, [path.join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', tsconfig], { stdio: 'inherit' });
+// Kompilyatsiya qilingan kodda '@/…' yo'llari shu papkaga qaratiladi
+const Module = require('module');
+const resolve = Module._resolveFilename;
+Module._resolveFilename = function (id, ...rest) { return resolve.call(this, id.startsWith('@/') ? path.join(out, 'js', id.slice(2)) : id, ...rest); };
+const lib = (f) => require(path.join(out, 'js', 'lib', `${f}.js`));
 const q = require(path.join(out, 'js', 'lib', 'search-quality.js'));
 
 const it = (title, price, source, link, provider, thumbnail = '') => ({ id: title, title, price: `${price}`, priceNumber: price, source, link, provider, thumbnail });
@@ -128,6 +133,57 @@ test('aksessuar so‘ralsa (macbook laminat): noutbukning o‘zi chiqmaydi, faqa
     it('Защитная пленка для MacBook Air M2', 89000, 'Uzum Market', 'https://uzum.uz/ru/product/p-1', 'serpapi'),
   ], intent, 'macbook laminat');
   assert.deepStrictEqual(r.items.map((x) => x.priceNumber), [89000], JSON.stringify(r.stats));
+});
+
+const ap = lib('appliances');
+const sf = lib('smart-filters');
+
+test('imlo xatolari: texnika nomi topiladi, to‘g‘ri so‘z va boshqa tovar nomlari o‘zgarmaydi', () => {
+  for (const [raw, type] of [['muzlagich', 'fridge'], ['muzlagch', 'fridge'], ['muz latgich', 'fridge'], ['kanditsaner', 'ac'], ['televzor', 'tv'], ['kir yuvsh mashinasi', 'washing'], ['changyutgch', 'vacuum'], ['халадильник', 'fridge']]) {
+    const c = ap.correctQuery(raw);
+    assert.strictEqual(ap.parseQueryType(c.query).type?.key, type, `${raw} → ${c.query}`);
+  }
+  for (const raw of ['muzlatgich', 'krossovka', 'divan', 'konditer', 'bolalar kiyimi', 'velosiped', 'parda']) assert.strictEqual(ap.correctQuery(raw).corrected, false, raw);
+});
+
+test('muzlagich: tozalash suyuqligi va qo‘lqop eng arzon bo‘lib chiqmaydi', () => {
+  const r = q.assessResults([
+    it('Очиститель для холодильников и морозильных камер "Diversey" SUMA FREEZE D2.9, 5,2KG', 612000, 'Glotr', 'https://glotr.uz/p/1', 'serpapi'),
+    it('Перчатки одноразовые нитриловые, размеры L/M', 45000, 'Glotr', 'https://glotr.uz/p/2', 'serpapi'),
+    it('Muzlatgich polkasi', 90000, 'Uzum Market', 'https://uzum.uz/uz/product/p-3', 'serpapi'),
+    it('Холодильник Artel HD 455 RWENE, 345 л', 5200000, 'Olcha', 'https://olcha.uz/oz/product/view/a', 'olcha'),
+  ], q.ruleIntent('muzlagich'), 'muzlagich');
+  assert.deepStrictEqual(r.items.map((x) => x.priceNumber), [5200000], JSON.stringify(r.stats));
+});
+
+test('«Yanada arzonroq olish» faqat maishiy texnikada', () => {
+  for (const title of ['Muzlatgich Artel HD 276', 'Стиральная машина LG F2J3 7 кг', 'Konditsioner Ziffler 12', 'Televizor Samsung 55"']) assert.strictEqual(ap.canAskCheaper({ title }), true, title);
+  for (const title of ['Smartfon Samsung Galaxy A15', 'Перчатки нитриловые', 'Muzlatgich uchun stabilizator', 'Средство для стиральных машин', 'Кронштейн для телевизора 32-55']) assert.strictEqual(ap.canAskCheaper({ title }), false, title);
+});
+
+test('aqlli filtrlar: bir nechtasi birga ishlaydi, noma’lum qiymat «mos emas» deb olinmaydi', () => {
+  const facets = sf.facetsFor('washing');
+  const a = (title) => sf.attributesOf({ title, source: 'x' }, facets);
+  const full = a('Стиральная машина LG F2J3HS0W 7 кг, инвертор, белый');
+  const bare = a('Kir yuvish mashinasi Artel WM');
+  const load = full.load[0];
+  assert(load, JSON.stringify(full));
+  assert.strictEqual(sf.matches(full, { load: [load], inverter: ['Inverter'] }), 'yes');
+  assert.strictEqual(sf.matches(full, { load: ['boshqa'], inverter: ['Inverter'] }), 'no');
+  assert.strictEqual(sf.matches(full, { load: ['boshqa', load] }), 'yes');
+  assert.strictEqual(sf.matches(bare, { load: [load] }), 'unknown');
+});
+
+test('parametrlar: jadvaldan o‘qiladi, rasmiy manba ustun, sarlavhadan ham bo‘sh qaytmaydi', () => {
+  const pairs = lib('page-text').extractSpecPairs('<table><tr><th>Общий объем</th><td>345 л</td></tr><tr><td>Цвет</td><td>Серый</td></tr></table>');
+  assert(pairs.some((p) => /345/.test(p.value)), JSON.stringify(pairs));
+  const ps = lib('product-specs');
+  const merged = ps.mergeSpecs([{ label: 'Rangi', value: 'oq' }], [{ label: 'Rangi', value: 'kulrang' }, { label: 'Kafolat', value: '3 yil' }], true);
+  assert.strictEqual(merged.filter((r) => r.label === 'Rangi').length, 1);
+  assert.strictEqual(merged.find((r) => r.label === 'Rangi').value, 'kulrang');
+  assert.strictEqual(merged.length, 2);
+  const facts = lib('title-facts').factsFromTitle('Muzlatgich Artel HD 455 RWENE, 345 l, No Frost');
+  assert(facts.length >= 3 && facts.some((r) => r.value === '345 litr'), JSON.stringify(facts));
 });
 
 let ok = 0;

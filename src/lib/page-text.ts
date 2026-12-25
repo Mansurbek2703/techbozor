@@ -43,8 +43,8 @@ export function htmlToText(html: string): string {
   return `${ld ? `JSON-LD:\n${ld}\n\n` : ''}${body}`;
 }
 
-/** Sahifa matni (eng ko'pi bilan maxChars); ochilmasa yoki ruxsat etilmagan bo'lsa null */
-export async function fetchPageText(rawUrl: string, maxChars = 14000, timeoutMs = 8000): Promise<{ url: string; text: string } | null> {
+/** Sahifa HTML'i; ochilmasa yoki ruxsat etilmagan bo'lsa null */
+export async function fetchPageHtml(rawUrl: string, timeoutMs = 8000): Promise<{ url: string; html: string } | null> {
   const u = allowedPageUrl(rawUrl);
   if (!u) return null;
   const controller = new AbortController();
@@ -62,16 +62,62 @@ export async function fetchPageText(rawUrl: string, maxChars = 14000, timeoutMs 
     // Yo'naltirishdan keyin ham ruxsat etilgan domenda qolganini tekshiramiz
     if (!res.ok || !allowedPageUrl(res.url || u.toString())) return null;
     if (!(res.headers.get('content-type') || '').toLowerCase().includes('html')) return null;
-    const html = (await res.text()).slice(0, MAX_HTML);
-    const text = htmlToText(html);
-    if (text.length < 200) return null;
-    // Parametrlar odatda sahifaning o'rtasida: "xususiyat/характеристик" so'zidan boshlab olamiz
-    const idx = text.search(/xususiyat|характеристик|texnik|parametr|specification/i);
-    const start = idx > 1500 ? idx - 1500 : 0;
-    return { url: u.toString(), text: text.slice(start, start + maxChars) };
+    return { url: u.toString(), html: (await res.text()).slice(0, MAX_HTML) };
   } catch {
     return null;
   } finally {
     clearTimeout(tid);
   }
+}
+
+/** Parametrlar qismi atrofidagi matn (eng ko'pi bilan maxChars) */
+export function specsText(html: string, maxChars = 14000): string | null {
+  const text = htmlToText(html);
+  if (text.length < 200) return null;
+  // Parametrlar odatda sahifaning o'rtasida: "xususiyat/характеристик" so'zidan boshlab olamiz
+  const idx = text.search(/xususiyat|характеристик|texnik|parametr|specification/i);
+  const start = idx > 1500 ? idx - 1500 : 0;
+  return text.slice(start, start + maxChars);
+}
+
+const plain = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, (e) => ENTITIES[e.toLowerCase()] ?? ' ').replace(/\s+/g, ' ').trim();
+const NOT_SPEC = /(narx|цена|price|yetkaz|достав|aksiya|акци|muddatli|рассроч|to.?lov|оплат|savat|корзин|sharh|отзыв|artikul|артикул|sku|telefon raqam|^\d+$)/i;
+
+/**
+ * Sahifadagi "nomi — qiymati" juftliklari (jadval, dl, ro'yxat, JSON-LD) — AI'siz, aynan sahifada yozilganidek.
+ */
+export function extractSpecPairs(html: string): Array<{ label: string; value: string }> {
+  const out: Array<{ label: string; value: string }> = [];
+  const seen = new Set<string>();
+  const add = (l: string, v: string) => {
+    const label = plain(l).replace(/\s*[:：.…]+$/, '');
+    const value = plain(v);
+    if (label.length < 2 || label.length > 60 || !value || value.length > 160 || label === value) return;
+    if (!/[a-zа-яё]/i.test(label) || NOT_SPEC.test(label)) return;
+    const k = label.toLowerCase();
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push({ label, value });
+  };
+  for (const m of Array.from(html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi))) {
+    try {
+      const walk = (n: any): void => {
+        if (Array.isArray(n)) return n.forEach(walk);
+        if (!n || typeof n !== 'object') return;
+        if (Array.isArray(n.additionalProperty)) for (const p of n.additionalProperty) if (p?.name && p?.value !== undefined) add(String(p.name), `${p.value}${p.unitText ? ` ${p.unitText}` : ''}`);
+        if (n['@graph']) walk(n['@graph']);
+      };
+      walk(JSON.parse(m[1]));
+    } catch {}
+  }
+  const body = html.replace(/<(script|style|noscript|svg|header|footer|nav)[\s\S]*?<\/\1>/gi, ' ');
+  for (const m of Array.from(body.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi))) {
+    const cells = Array.from(m[1].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)).map((c) => c[1]);
+    if (cells.length === 2) add(cells[0], cells[1]);
+  }
+  for (const m of Array.from(body.matchAll(/<dt[^>]*>([\s\S]*?)<\/dt>\s*<dd[^>]*>([\s\S]*?)<\/dd>/gi))) add(m[1], m[2]);
+  // <li|div class="…spec|char|param|attr|property…"><span>nomi</span><span>qiymati</span></li>
+  for (const m of Array.from(body.matchAll(/<(li|div)[^>]*class=["'][^"']*(?:spec|char|param|attr|propert|xususiyat)[^"']*["'][^>]*>\s*<(span|div|p|b|strong)[^>]*>([^<]{2,80})<\/\2>\s*<(span|div|p|b|a)[^>]*>([^<]{1,160})<\/\4>/gi))) add(m[3], m[5]);
+  for (const m of Array.from(body.matchAll(/<li[^>]*>\s*(?:<(?:b|strong|span)[^>]*>)?([^<:]{2,60}):\s*(?:<\/(?:b|strong|span)>)?\s*(?:<span[^>]*>)?([^<]{1,160})/gi))) add(m[1], m[2]);
+  return out.slice(0, 60);
 }

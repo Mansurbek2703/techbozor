@@ -1,0 +1,32 @@
+import { latin } from './text-normalize';
+import { classifyTitle, getAppliance } from './appliances';
+import { attributesOf, facetsFor, type SpecRow } from './smart-filters';
+import { detectBrand, OTHER_BRAND } from '@/components/product/brand';
+
+/** Sarlavhaning o'zida yozilgan aniq ma'lumotlar */
+export function factsFromTitle(title: string, category?: string | null): SpecRow[] {
+  const type = classifyTitle(title).type || getAppliance(category);
+  const rows: SpecRow[] = [];
+  if (type) rows.push({ label: 'Mahsulot turi', value: type.label });
+  const brand = detectBrand(title);
+  if (brand !== OTHER_BRAND) rows.push({ label: 'Brend', value: brand });
+  const model = title.match(/\b(?=[A-Z0-9/-]*\d)(?=[A-Z0-9/-]*[A-Z])[A-Z0-9][A-Z0-9/-]{4,}\b/)?.[0];
+  if (model && !/^\d+(GB|BTU|HZ|KG|VT|W|L)$/i.test(model)) rows.push({ label: 'Model', value: model });
+  const facets = facetsFor(type?.key);
+  const attrs = attributesOf({ title, source: '' }, facets);
+  const exact: Array<[RegExp, string, (m: RegExpMatchArray) => string]> = [
+    [/(?:^|[^\d.])(\d{1,4}(?:\.\d+)?)\s?(?:l|litr\w*)\b/, 'Hajmi', (m) => `${m[1]} litr`],
+    [/(?:^|[^\d.])(\d{1,2}(?:\.\d+)?)\s?kg\b/, 'Sig‘imi', (m) => `${m[1]} kg`],
+    [/(?:^|[^\d.])(\d{2,3})\s?(?:"|dyuym|duym|inch)/, 'Ekran diagonali', (m) => `${m[1]} dyuym`],
+    [/(\d{1,2}[ .]?\d{3})\s?btu/, 'Sovutish quvvati (BTU)', (m) => m[1].replace(/[ .]/g, ' ')],
+    [/(\d{3,4})\s?(?:vt|w)\b/, 'Quvvat', (m) => `${m[1]} Vt`],
+  ];
+  const lt = latin(title);
+  const used = new Set<string>();
+  for (const [re, label, fmt] of exact) { const m = lt.match(re); if (m) { rows.push({ label, value: fmt(m) }); used.add(label); } }
+  for (const f of facets) {
+    if (!attrs[f.id].length || ['volume', 'size', 'load', 'btu', 'power'].includes(f.id)) continue;
+    rows.push({ label: f.label, value: attrs[f.id].join(', ') });
+  }
+  return rows;
+}
