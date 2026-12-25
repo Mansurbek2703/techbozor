@@ -74,7 +74,7 @@ async function main() {
   const O = loadTree('old', oldRoot);
   const N = loadTree('new', root);
   const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1, options: '-c default_transaction_read_only=on' });
-  const offers = (await pool.query("SELECT category_key, title, url FROM catalog_offers WHERE url <> '' ORDER BY ai_found, id")).rows;
+  const offers = (await pool.query("SELECT category_key, title, url, ai_found FROM catalog_offers WHERE url <> '' ORDER BY ai_found, id")).rows;
   const stored = new Map((await pool.query("SELECT product_key, title, specs, sources FROM product_specs WHERE status <> 'working'")).rows.map((r) => [r.product_key, r]));
   await pool.end();
 

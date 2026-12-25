@@ -12,7 +12,7 @@ const tsconfig = path.join(out, 'tsconfig.json');
 fs.writeFileSync(tsconfig, JSON.stringify({
   compilerOptions: { outDir: path.join(out, 'js'), rootDir: path.join(root, 'src'), module: 'commonjs', target: 'es2020', skipLibCheck: true,
     esModuleInterop: true, resolveJsonModule: true, jsx: 'react-jsx', baseUrl: root, paths: { '@/*': ['src/*'] }, typeRoots: [path.join(root, 'node_modules', '@types')] },
-  files: ['search-quality', 'llm', 'circuit-breaker', 'appliances', 'smart-filters', 'title-facts', 'product-specs', 'serpapi', 'model-code', 'page-text', 'anthropic'].map((f) => path.join(root, 'src', 'lib', `${f}.ts`)),
+  files: ['search-quality', 'llm', 'circuit-breaker', 'appliances', 'smart-filters', 'title-facts', 'product-specs', 'serpapi', 'model-code', 'offer-link', 'page-text', 'anthropic'].map((f) => path.join(root, 'src', 'lib', `${f}.ts`)),
 }));
 execFileSync(process.execPath, [path.join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', tsconfig], { stdio: 'inherit' });
 // Kompilyatsiya qilingan kodda '@/…' yo'llari shu papkaga qaratiladi
@@ -432,6 +432,34 @@ test('model kaliti: "X10+" va "X10", "2 Pro+" va "2 Pro", 80 va 100 litrli isitg
   assert.notStrictEqual(k('Водонагреватель Royal R WH 2.0 80L'), k('Водонагреватель Royal R WH 2.0 100L'));
   assert.strictEqual(plusWord('Холодильник Artel HD276FN A+ белый'), 'Холодильник Artel HD276FN A+ белый');
   assert.strictEqual(modelCode('Philips AC2729/10 2 in 1 iqlim kompleksi').code, 'ac272910');
+});
+
+test('havola: turkum, brend yoki boshqa mahsulot sahifasiga olib boradigan AI taklifi chiqmaydi, to‘g‘risi qoladi', () => {
+  const { badOfferLink } = lib('offer-link');
+  const kind = (title, url, aiFound = true) => badOfferLink({ title, url: `https://${url}`, aiFound });
+  for (const url of [
+    'asaxiy.uz/product/bytovaya-tehnika/kuhnya/aerogrili', 'asaxiy.uz/product/klimaticheskaya-tehnika/kondicionery/page=4', 'asaxiy.uz/product/bytovaya-tehnika/brand=artel',
+    'asaxiy.uz/product/brand/kenwood?id=45&page=1', 'asaxiy.uz/product?key=fen', 'mediapark.uz/products/category/91', 'mediapark.uz/blog/post/kak-vybrat-fen-dlia-volos',
+    'texnomart.uz/ru/katalog/multivarki/', 'olcha.uz/ru/manufacturer/artel/dukhovye-shkafy', 'glotr.uz/morozilniki-v-tashkente/', 'uzum.uz/uz/shop/hofmann', 'uzum.uz/uz/landing/birthday',
+    'elmakon.uz/bytovaya-tehnika-ru/kondicionery/samsung/', 'elmakon.uz/philips-ru/', 'elmakon.uz/elmakon/?category_id=391', 'alifshop.uz/ru/partners/mobs/ventilyatory', 'idea.uz/category/muzlatgichlar',
+  ]) assert.strictEqual(kind('Samsung RB33 muzlatgich', url), 'listing', url);
+  for (const [title, url] of [
+    ['Suv kuleri Goodwell GW-3700B', 'asaxiy.uz/product/kuler-dlya-vody-mega-umk-505'], ['Muzlatgich Shivaki HD-341FN', 'asaxiy.uz/product/holodilnik-beko-cnkl-7321'],
+    ['Avalon RF-81WC sovutgichi', 'asaxiy.uz/product/holodilnik-avalon-rf-425hs'], ['Сушильная машина BOSCH WTN85423ME 8кг', 'mediapark.uz/products/view/stiralno-sushilnaya-samsung-wd10t654cbh-ld-12937'],
+    ['Blender Bosch MMBV625M', 'asaxiy.uz/product/blender-bosch-mmb65g5m'], ['Робот-пылесос Polaris PVCR 3600 WIFI IQ Home', 'mediapark.uz/products/view/pylesos-polaris-pvcs-1102-handstickpro-7971'],
+    ['Холодильник Artel HD 117 RN', 'asaxiy.uz/product/holodilnik-artel-hs-117-rn'], ['Konditsioner Samsung AR12BSFCMWKX', 'asaxiy.uz/product/samsung-refrigerator-rb29fsrndsa'],
+    ['Плита электрическая HANSA FCEW53001', 'creditasia.uz/uz/product/plita-elektricheskaya-hansa-fcew67033010/'], ['Haier ES80H-D3 80 L suv isitgichi', 'asaxiy.uz/product/vodonagrevatel-haier-es80v-a3-80l-dlya-rassrochki-v-oblast'],
+    ['Погружной блендер Gorenje HBC807QB', 'uzum.uz/ru/product/pogruzhnoj-blender-gorenje-hbc804qw-1843570?skuId=6445220'], ['Кулер для воды Artel WD3996 B', 'mediapark.uz/products/view/kuler-dlya-vody-artel-1745-b-16984'],
+  ]) assert.strictEqual(kind(title, url), 'other', url);
+  for (const [title, url, ai] of [
+    ['Холодильник Artel HD316FND ECO', 'olcha.uz/ru/product/view/klaviatura-i-mys-rapoo-nx2000', false], ['Кондиционер Shivaki S32HY10', 'glotr.uz/televizor-shivaki-s75lu7500-p-100001/', false],
+    ['Goodwell GW-1600BI Dispenseri', 'texnomart.uz/product/detail/359510/'], ['Вытяжка Artel ART-0860 Prima', 'mediapark.uz/products/view/4644'],
+    ['Пылесос Samsung SC20M2560CP', 'elmakon.uz/bytovaya-tehnika-ru/vcsc20m2560cp-pylesos-samsung/'], ['Газовая плита Artel Apetito G Lite (White)', 'elmakon.uz/tehnika-dlya-kuhni/apetito-g-lite-belyy-gazovaya-plita-artel/'],
+    ['Кулер для воды Artel ART-1745 B', 'mediapark.uz/products/view/kuler-dlya-vody-artel-1745-b-16984'], ['Кондиционер Hofmann Moon Inverter 12 Gold', 'mediapark.uz/products/view/konditsioner-hofmann-moon-gold-inv-12-7185'],
+    ['Beko RCNK365E20ZXR sovutgichi', 'asaxiy.uz/product/holodilnik-beko-rcnk365e20zxr'], ['Утюг Philips DST5020/26', 'elmakon.uz/bytovaya-tehnika-ru/dst5020-26-parovoy-utyug-philips/'],
+    ['Вытяжка Artel ART-0860 Prima (White, Brown)', 'asaxiy.uz/product/bytovaya-tehnika/vytyazhki/vytyazhka-artel-art-0860-prima-white-brown?language=ru'],
+    ['Шуруповерт Bosch GSR 120', 'asaxiy.uz/product/dyuymovyi-shurupovert-bosch'], ['Noutbuk Lenovo 15AMN8', 'mediapark.uz/products/view/noutbuk-lenovo-ideapad-slim-82xq00k3-20111'],
+  ]) assert.strictEqual(kind(title, url, ai), null, url);
 });
 
 test('parametrlar: turkum sahifasi va undan saqlangan qatorlar ishlatilmaydi; sahifa aynan shu model haqida bo‘lishi shart', () => {

@@ -8,6 +8,7 @@
 import type { SerpProductItem } from './serpapi';
 import { classifyTitle, correctQuery, getAppliance, isCarVersion, parseQueryType, typeAccepts, APPLIANCES } from './appliances';
 import { llmComplete, llmCompleteJson } from './llm';
+import { badOfferLink, isListingLink } from './offer-link';
 
 export interface SearchIntent {
   product: string;
@@ -105,7 +106,8 @@ function isListingPage(item: SerpProductItem): boolean {
   } catch {
     return true;
   }
-  if (LISTING_URL_RE.test(link)) return true;
+  if (LISTING_URL_RE.test(link) || isListingLink(link)) return true;
+  if (provider === 'claude-web' && badOfferLink({ url: link, title: item.title, aiFound: true })) return true;
   return LISTING_TITLE_RE.test(normText(item.title));
 }
 

@@ -6,6 +6,7 @@ import { rateLimit } from '@/lib/rate-limit';
 import { generateUniqueId, type SerpProductItem } from '@/lib/serpapi';
 import { classifyTitle, correctQuery, getAppliance, isCarVersion, parseQueryType, typeAccepts } from '@/lib/appliances';
 import { extractBudget } from '@/lib/search-quality';
+import { badOfferLink } from '@/lib/offer-link';
 import { RELIABILITY_RULES } from '@/lib/uz-market';
 
 export const dynamic = 'force-dynamic';
@@ -104,6 +105,7 @@ export async function POST(request: Request) {
       const k = `${store.name}|${title.toLowerCase()}`;
       if (seen.has(k)) continue;
       seen.add(k);
+      if (badOfferLink({ url: store.href, title, aiFound: true })) continue; // turkum sahifasi yoki boshqa mahsulot
       items.push({
         id: generateUniqueId(),
         title,

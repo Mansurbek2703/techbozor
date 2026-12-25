@@ -22,6 +22,7 @@ import { normalizeSpec } from './spec-names';
 import { factsFromTitle } from './title-facts';
 import { memoText, pauser, runInTurns, runNow, sharedResult } from './chunked';
 import { detectBrand, OTHER_BRAND } from '@/components/product/brand';
+import { badOfferLink, isListingLink } from './offer-link';
 
 export type { SpecRow };
 export interface SpecSource { url: string; official: boolean }
@@ -100,7 +101,7 @@ export const seedRows = (code: string) => withoutColour(cleanRows((SEED[code]?.r
 
 /** Turkum yoki qidiruv sahifasi: undagi "parametrlar" bitta mahsulotniki emas */
 const LISTING_URL = /\/(katalog|catalog|category|categories|search)(\/|\?|#|$)/i;
-export const isListingUrl = (url: string): boolean => LISTING_URL.test(url);
+export const isListingUrl = (url: string): boolean => LISTING_URL.test(url) || isListingLink(url);
 const fromListing = (sources: SpecSource[]) => sources.some((s) => isListingUrl(String(s?.url || '')));
 /**
  * Bazadagi yozuv: turkum sahifasidan yig'ilgan qatorlar (boshqa manbalar bilan aralashgan bo'lsa ham) ishlatilmaydi.
@@ -636,7 +637,7 @@ const groupsOf: { get(stale?: boolean): Promise<FillGroup[]> } = (g.__spec_group
 }, 30 * 60e3));
 const fillGroups = (): Promise<FillGroup[]> => groupsOf.get();
 
-type OfferRow = { category_key: string | null; title: string; url: string };
+type OfferRow = { category_key: string | null; title: string; url: string; ai_found?: boolean };
 export const groupModels = (rows: OfferRow[]): FillGroup[] => runNow(groupSteps(rows));
 /** Ishlab turgan saytda: hisob bo'laklarga bo'linadi, boshqa so'rovlar kutib qolmaydi */
 export const groupModelsInTurns = (rows: OfferRow[]): Promise<FillGroup[]> => runInTurns(groupSteps(rows));
@@ -647,6 +648,7 @@ function* groupSteps(rows: OfferRow[]): Generator<void, FillGroup[]> {
   const regions = new Map<string, Set<string>>();
   for (const r of rows) {
     yield;
+    if (badOfferLink({ url: r.url, title: r.title, aiFound: Boolean(r.ai_found) })) continue; // xaridorga ko'rinmaydigan taklif
     const cls = classifyTitle(r.title);
     if (cls.kind === 'accessory') continue;
     const type = cls.type || classifyTitle(getMarketCategory(r.category_key)?.label || '').type;

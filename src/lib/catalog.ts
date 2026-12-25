@@ -7,6 +7,8 @@ import { query, tx } from './db';
 import { normText } from './search-quality';
 import { getMarketCategory, detectMarketCategory, MARKET_CATEGORIES, type MarketCategory } from './specialties';
 import type { SerpProductItem } from './serpapi';
+import { badOfferLink } from './offer-link';
+import { runInTurns, sharedResult } from './chunked';
 
 /** Bazadagi narx shu muddatdan eski bo'lsa qidiruvda ko'rsatilmaydi */
 export const CATALOG_FRESH_DAYS = 21;
@@ -69,6 +71,7 @@ export async function upsertOffers(list: CatalogOfferInput[]): Promise<number> {
     const price = Math.round(Number(o.price));
     if (title.length < 4 || !store || !Number.isFinite(price) || price < 10_000 || price > 2_000_000_000) continue;
     const url = /^https?:\/\//.test(String(o.url || '')) ? String(o.url).slice(0, 1000) : '';
+    if (badOfferLink({ url, title, aiFound: Boolean(o.aiFound) })) continue; // turkum sahifasi yoki boshqa mahsulot
     const urlKey = `${store.toLowerCase()}|${url ? url.replace(/[?#].*$/, '').toLowerCase() : `t:${normKey(title).slice(0, 120)}`}`;
     const prev = byKey.get(urlKey);
     if (!prev || price < prev.price) byKey.set(urlKey, { ...o, title, store, price, url, urlKey });
@@ -101,6 +104,17 @@ export async function upsertOffers(list: CatalogOfferInput[]): Promise<number> {
   return rows.length;
 }
 
+/** Bazadagi noto'g'ri havolali takliflar (o'chirilmaydi): narx chegaralari va sonlar ularsiz hisoblanadi */
+const badOffers = sharedResult(async (): Promise<number[]> => {
+  const rows = await query(`SELECT id,title,url FROM catalog_offers WHERE ai_found AND url <> ''`);
+  return runInTurns((function* () {
+    const ids: number[] = [];
+    for (const r of rows as any[]) { yield; if (badOfferLink({ url: r.url, title: r.title, aiFound: true })) ids.push(Number(r.id)); }
+    return ids;
+  })());
+}, 30 * 60e3);
+const badOfferIds = (): Promise<number[]> => badOffers.get(true);
+
 export async function refreshModelStats(modelIds: number[]): Promise<void> {
   const ids = Array.from(new Set(modelIds.filter(Boolean)));
   if (!ids.length) return;
@@ -108,9 +122,9 @@ export async function refreshModelStats(modelIds: number[]): Promise<void> {
     `UPDATE catalog_models m SET
        offers_count = s.n, price_min = s.lo, price_max = s.hi, updated_at = now()
      FROM (SELECT model_id, count(*)::int AS n, min(price) AS lo, max(price) AS hi
-             FROM catalog_offers WHERE model_id = ANY($1::bigint[]) GROUP BY model_id) s
+             FROM catalog_offers WHERE model_id = ANY($1::bigint[]) AND id <> ALL($2::bigint[]) GROUP BY model_id) s
      WHERE m.id = s.model_id`,
-    [ids]
+    [ids, await badOfferIds()]
   );
 }
 
@@ -174,6 +188,7 @@ function rowToItem(r: any, region?: string): SerpProductItem {
 export async function searchCatalogOffers(raw: string, opts: { limit?: number; region?: string } = {}): Promise<SerpProductItem[]> {
   const tokens = catalogTokens(raw);
   if (tokens.length === 0) return [];
+  const limit = Math.min(200, opts.limit ?? 80);
   const rows = await query(
     `SELECT id,title,store,price,url,image,brand,ai_found,last_seen
        FROM catalog_offers
@@ -182,9 +197,9 @@ export async function searchCatalogOffers(raw: string, opts: { limit?: number; r
         AND last_seen > now() - make_interval(days => $2::int)
       ORDER BY ai_found, price
       LIMIT $3`,
-    [tokens.map(like), CATALOG_FRESH_DAYS, Math.min(200, opts.limit ?? 80)]
+    [tokens.map(like), CATALOG_FRESH_DAYS, limit * 2]
   );
-  return rows.map((r: any) => rowToItem(r, opts.region));
+  return rows.filter((r: any) => !badOfferLink({ url: r.url, title: r.title, aiFound: r.ai_found })).slice(0, limit).map((r: any) => rowToItem(r, opts.region));
 }
 
 export interface ClarifyGroup {
@@ -238,18 +253,19 @@ export async function buildClarification(raw: string, known: { brand?: string | 
   let stats: any = null;
   let brandRows: any[] = [];
   try {
+    const bad = await badOfferIds();
     [stats] = await query(
       `SELECT count(*)::int AS n, count(DISTINCT lower(brand)) FILTER (WHERE brand <> '')::int AS brands, count(DISTINCT store)::int AS stores,
               percentile_disc(0.05) WITHIN GROUP (ORDER BY price) AS lo, percentile_disc(0.3) WITHIN GROUP (ORDER BY price) AS q1,
               percentile_disc(0.6) WITHIN GROUP (ORDER BY price) AS q2, percentile_disc(0.95) WITHIN GROUP (ORDER BY price) AS hi
-         FROM catalog_offers WHERE category_key=$1 AND last_seen > now() - make_interval(days => $2::int)`,
-      [cat.key, CATALOG_FRESH_DAYS]
+         FROM catalog_offers WHERE category_key=$1 AND last_seen > now() - make_interval(days => $2::int) AND id <> ALL($3::bigint[])`,
+      [cat.key, CATALOG_FRESH_DAYS, bad]
     );
     brandRows = await query(
       `SELECT max(brand) AS brand, count(*)::int AS n FROM catalog_offers
-        WHERE category_key=$1 AND brand <> '' AND last_seen > now() - make_interval(days => $2::int)
+        WHERE category_key=$1 AND brand <> '' AND last_seen > now() - make_interval(days => $2::int) AND id <> ALL($3::bigint[])
         GROUP BY lower(brand) ORDER BY n DESC LIMIT 10`,
-      [cat.key, CATALOG_FRESH_DAYS]
+      [cat.key, CATALOG_FRESH_DAYS, bad]
     );
   } catch {
     /* baza hali to'ldirilmagan yoki jadval yo'q — ma'lum brendlar bilan davom etamiz */
@@ -281,7 +297,8 @@ export async function catalogStats(): Promise<{ models: number; offers: number; 
             count(DISTINCT lower(brand)) FILTER (WHERE brand <> '')::int AS brands,
             count(DISTINCT category_key)::int AS categories,
             count(*) FILTER (WHERE last_seen > now() - interval '1 day')::int AS fresh
-       FROM catalog_offers`
+       FROM catalog_offers WHERE id <> ALL($1::bigint[])`,
+    [await badOfferIds()]
   );
   return r as any;
 }
