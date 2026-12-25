@@ -215,7 +215,7 @@ const LABELS: Array<[RegExp, string]> = [
   [/^ширина упаковк/, 'Qadoq eni'],
   [/^высота упаковк/, 'Qadoq balandligi'],
   [/^модель$/, 'Model'],
-  [/(страна|место).*(производ|изготов|сборки)|^страна$/, 'Ishlab chiqarilgan mamlakat'],
+  [/(страна|место).*(производ|изготов|сборки|происхожд)|^страна$/, 'Ishlab chiqarilgan mamlakat'],
   [/^гаранти/, 'Kafolat'],
   [/^цвет( корпуса| товара)?$/, 'Rangi'],
   [/материал полок/, 'Tokchalar materiali'],

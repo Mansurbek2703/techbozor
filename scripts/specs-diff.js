@@ -97,8 +97,9 @@ async function main() {
   const liveDirect = (g) => withFacts(O, g, O.mergeSpecs(seedOld(g), readOld(g.key.startsWith('t:') ? g.key.slice(2) : g.key), false));
   const oldClean = memo((g) => withFacts(O, g, N.rowsOfGroup(g, readOld)));
   const noAlias = memo((g) => withFacts(N, g, direct(g, readNew)));
-  const noSeed = memo((g) => withFacts(N, g, N.rowsOfGroup(g, readNew)));
-  const final = memo((g) => withFacts(N, g, N.mergeSpecs([g.key, ...g.also].reduce((all, k) => N.mergeSpecs(all, N.seedRows(k.slice(2)), false), []), N.rowsOfGroup(g, readNew), false)));
+  const recNew = (k) => ({ rows: readNew(k), sources: (stored.get(k) || {}).sources || [] });
+  const noSeed = memo((g) => withFacts(N, g, N.recordOfGroup(g, recNew).rows));
+  const final = memo((g) => withFacts(N, g, N.recordOfGroup(g, recNew, N.seedOfGroup(g)).rows));
 
   console.log(`Takliflar: ${offers.length}, saqlangan yozuvlar: ${stored.size}, modellar: eski ${gOld.length}, yangi ${gNew.length}`);
   console.log('\n1. TO‘LIQ / QISMAN / DEYARLI BO‘SH            eski mezon            yangi mezon');
@@ -181,24 +182,29 @@ async function main() {
   for (const g of joined) console.log(`     ${g.type} ${g.key} <= ${g.also.join(' ; ')}`);
 
   // ------------------------------------------------------------ bitta modelning takliflari bir xil parametr ko'rsatadimi
-  const seedsOf = (g) => [g.key, ...g.also].reduce((all, k) => N.mergeSpecs(all, N.seedRows(k.slice(2)), false), []);
-  /** Kartochkadagi qatorlar. Oldingi qoida: e'lonning o'z to'liq yozuvi bo'lsa, umumiy yozuv qo'shilmaydi */
-  const shown = (L, g, t) => {
-    const own = N.agreesWithTitle(t, g.type, readNew(N.keyOf(t)));
+  const seedsIn = (L, g) => [g.key, ...g.also].reduce((all, k) => L.mergeSpecs(all, L.seedRows(k.slice(2)), false), []);
+  /** To'ldirishdan keyingi umumiy yozuv: guruhning hamma yozuvlari birlashgani */
+  const filled = memo((g) => { const r = N.recordOfGroup(g, recNew); return { rows: N.withoutColour(r.rows), sources: r.sources }; });
+  const ownOf = (g, t, read) => ({ rows: N.agreesWithTitle(t, g.type, read(N.keyOf(t))), sources: (stored.get(N.keyOf(t)) || {}).sources || [] });
+  const sharedOf = (g, t, read) => { const k = N.modelStoreKey(t); return k ? { rows: N.agreesWithTitle(t, g.type, N.withoutColour(read(k))), sources: (stored.get(k) || {}).sources || [] } : { rows: [], sources: [] }; };
+  /** Kartochkadagi qatorlar. mode: old — taqqoslanayotgan versiya qoidasi, new — yangi qoida, filled — yangi qoida va to'ldirishdan keyin */
+  const shown = (mode, g, t) => {
     const key = N.modelStoreKey(t);
-    const model = key ? N.mergeSpecs(L.offerRows ? seedsOf(g) : N.seedRows(key.slice(2)), N.agreesWithTitle(t, g.type, N.withoutColour(readNew(key))), false) : [];
-    if (L.offerRows) return L.offerRows(model, own);
-    return (stored.get(N.keyOf(t)) || {}).status === 'full' && own.length ? own : N.mergeSpecs(own, model, false);
+    if (mode !== 'old') return N.joinRecords(t, N.seedOfGroup(g), [mode === 'filled' && key ? filled(g) : sharedOf(g, t, readNew), ownOf(g, t, readNew)]).rows;
+    const own = ownOf(g, t, readOld).rows;
+    const model = key ? O.mergeSpecs(O.offerRows ? seedsIn(O, g) : O.seedRows(key.slice(2)), sharedOf(g, t, readOld).rows, false) : O.seedRows(N.keyOf(t));
+    if (O.offerRows) return O.offerRows(model, own);
+    return (stored.get(N.keyOf(t)) || {}).status === 'full' && own.length ? own : O.mergeSpecs(own, model, false);
   };
   const titlesOf = new Map();
   for (const o of offers) { const g = newOf.get(o.title); if (g && g.key.startsWith('m:')) titlesOf.set(g, (titlesOf.get(g) || new Set()).add(o.title)); }
   const many = [...titlesOf.entries()].filter(([, s]) => s.size > 1);
   const labels = (rows) => N.withoutColour(rows).map((r) => `${lt(r.label)}=${lt(r.value)}`).filter((x) => !/^(mahsulot turi|brend|model)=/.test(x)).sort().join('|');
   console.log(`\n   Bir necha nomda sotiladigan modellar: ${many.length}`);
-  for (const [name, L] of [['ishlab turgan qoida', O], ['yangi qoida', N]]) {
+  for (const [name, mode] of [['taqqoslanayotgan versiya', 'old'], ['yangi qoida', 'new'], ['yangi qoida, to‘ldirishdan keyin', 'filled']]) {
     let differ = 0; let poor = 0; const ex = [];
     for (const [g, s] of many) {
-      const views = [...s].map((t) => ({ t, rows: N.withoutColour(shown(L, g, t)) }));
+      const views = [...s].map((t) => ({ t, rows: N.withoutColour(shown(mode, g, t)) }));
       if (new Set(views.map((v) => labels(v.rows))).size < 2) continue;
       differ++;
       const n = views.map((v) => v.rows.length).sort((a, b) => a - b);
@@ -207,6 +213,31 @@ async function main() {
     console.log(`     ${name}: takliflari har xil parametr ko‘rsatadi ${differ}, farqi 3 qator va undan ko‘p ${poor}`);
     for (const e of ex) console.log(`       ${e}`);
   }
+
+  // ------------------------------------------------------------ kartochkada o'zgaradigan sonli qiymatlar
+  const from = (g, t, label, value) => {
+    const has = (rows) => rows.some((r) => lt(r.label) === lt(label) && r.value === value);
+    const site = (k) => { const x = ((stored.get(k) || {}).sources || [])[0]; return x ? `${x.url}${x.official ? ' (rasmiy)' : ''}` : k; };
+    if (has(N.seedOfGroup(g))) return `qo‘lda: ${[g.key, ...g.also].flatMap((k) => (N.SEED[k.slice(2)] || {}).sources || [])[0]}`;
+    if (has(seedsIn(O, g))) return 'qo‘lda (eski)';
+    for (const [name, k] of [['e’lon', N.keyOf(t)], ...[g.key, ...g.also, ...g.aliases].map((x) => ['model', x])]) if (has(readNew(k)) || has(readOld(k))) return `${name}: ${site(k)}`;
+    return 'nomdan yoki hisoblangan';
+  };
+  const digits = (v) => (String(v).replace(/(\d)\s(?=\d{3})/g, '$1').match(/\d+(?:[.,]\d+)?/g) || []).map((x) => Number(x.replace(',', '.'))).join(' ');
+  const changed = []; const lost = []; const cards = new Set();
+  for (const [t, g] of newOf) {
+    const was = shown('old', g, t); const now = new Map(shown('filled', g, t).map((r) => [lt(r.label), r.value]));
+    for (const r of was) {
+      if (!digits(r.value) || lt(r.label) === 'model') continue;
+      const v = now.get(lt(r.label)); const id = `${g.key}|${lt(r.label)}|${r.value}|${v}`;
+      if (cards.has(id) || (v !== undefined && digits(v) === digits(r.value))) continue;
+      cards.add(id);
+      (v === undefined ? lost : changed).push({ g, t, label: r.label, old: r.value, now: v });
+    }
+  }
+  console.log(`\n   Kartochkada o‘zgaradigan sonli qiymatlar: ${changed.length} (${new Set(changed.map((c) => c.g.key)).size} model), chiqib ketadigani: ${lost.length}`);
+  for (const c of changed) console.log(`     ${c.g.key} | ${c.label} | ${c.old} → ${c.now}\n       eski: ${short(from(c.g, c.t, c.label, c.old), 130)}\n       yangi: ${short(from(c.g, c.t, c.label, c.now), 130)}`);
+  for (const c of lost) console.log(`     chiqadi: ${c.g.key} | ${c.label} | ${c.old} | ${short(from(c.g, c.t, c.label, c.old), 110)}`);
 
   // ------------------------------------------------------------ turlar bo'yicha, eski mezon
   const types = new Map();

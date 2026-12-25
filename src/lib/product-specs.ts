@@ -22,7 +22,7 @@ import { normalizeSpec } from './spec-names';
 import { factsFromTitle } from './title-facts';
 import { memoText, pauser, runInTurns, runNow, sharedResult } from './chunked';
 import { detectBrand, OTHER_BRAND } from '@/components/product/brand';
-import { badOfferLink, isListingLink } from './offer-link';
+import { badOfferLink, isListingLink, isOtherProductLink } from './offer-link';
 
 export type { SpecRow };
 export interface SpecSource { url: string; official: boolean }
@@ -137,12 +137,46 @@ function storeKeyOf(title: string): string | null {
 /** Rang aynan shu e'longa tegishli: bir modelning boshqa rangdagi e'lonidan olinmaydi va model bo'yicha saqlanmaydi */
 const withoutColour = (rows: SpecRow[]) => rows.filter((r) => !/^rangi?$/.test(latin(r.label)));
 
+/** Bitta yozuvdagi qatorlar va manbalari. Manbalarning birinchisi — qatorlarning asosiy manbasi */
+export interface SpecRecord { rows: SpecRow[]; sources: SpecSource[] }
+/** 0 — ishlab chiqaruvchining rasmiy sahifasi, 1 — do'kon, 2 — manbalari orasida manzili boshqa modelni ko'rsatadigani bor */
+export const recordRank = (sources: SpecSource[], title: string): number =>
+  sources[0]?.official ? 0 : sources.some((s) => s?.url && isOtherProductLink(String(s.url), title)) ? 2 : 1;
 /**
- * Xaridorga chiqadigan qatorlar (kartochka, filtr) — hamma joyda shu bitta qoida: avval model bo'yicha umumiy yozuv, keyin
- * shu e'lonning o'zidan topilgani. Bitta modelning hamma do'kondagi taklifi bir xil parametr ko'rsatadi: e'lonning eski,
- * kam qatorli yozuvi to'liqroq umumiy yozuvni to'sib qo'ymaydi.
+ * Bir modelning yozuvlarini birlashtirish — kartochka, filtr va bazaga yozishda shu bitta qoida: qo'lda to'ldirilgani, keyin rasmiy
+ * sahifa, keyin model bo'yicha umumiy yozuv, keyin e'lonning o'zi (`records` shu tartibda beriladi). Pastdagisi faqat bo'sh joyni to'ldiradi.
  */
-export const offerRows = (model: SpecRow[], own: SpecRow[]): SpecRow[] => mergeSpecs(model, own, false);
+export function joinRecords(title: string, seed: SpecRow[], records: SpecRecord[]): SpecRecord {
+  const list = records.filter((x) => x.rows.length).map((x) => ({ ...x, rank: recordRank(x.sources, title) })).sort((a, b) => a.rank - b.rank);
+  const fits = [seed, ...list.map((x) => x.rows)].map(volumesFit);
+  // Hajmlar bitta manbadan to'plam bo'lib olinadi: kameralari umumiy hajmga to'g'ri kelmaydigani yoki to'liq emasi tashlanadi
+  const trim = (rows: SpecRow[], i: number, official: boolean): SpecRow[] => {
+    if (fits[i] === true || (fits[i] === null && (official || !fits.includes(true)))) return rows;
+    const drop = fits.includes(true) ? VOLUME : CHAMBER;
+    return rows.filter((x) => !drop.test(latin(x.label)));
+  };
+  let rows = seed;
+  const sources: SpecSource[] = [];
+  list.forEach((x, i) => {
+    const before = rows.length;
+    rows = mergeSpecs(rows, trim(x.rows, i + 1, x.rank === 0), false);
+    if (rows.length > before) for (const s of x.sources) if (!sources.some((o) => o.url === s.url)) sources.push(s);
+  });
+  return { rows, sources };
+}
+const VOLUME = /^(umumiy hajm|foydali hajm|sovutish kamerasi hajmi|muzlatish kamerasi hajmi)$/;
+const CHAMBER = /^(sovutish|muzlatish) kamerasi hajmi$/;
+/** Kameralar yig'indisi umumiy hajmga to'g'ri keladimi. null — solishtirish uchun ma'lumot yetarli emas */
+export function volumesFit(rows: SpecRow[]): boolean | null {
+  const of = (label: string) => { const x = rows.find((o) => latin(o.label) === label); return x ? singleNumber(x.value) : null; };
+  const totals = [of('umumiy hajm'), of('foydali hajm')].filter((n): n is number => n !== null);
+  const [cold, ice] = [of('sovutish kamerasi hajmi'), of('muzlatish kamerasi hajmi')];
+  if (!totals.length || (cold === null && ice === null)) return null;
+  // Umumiy (brutto) hajm foydalidan biroz katta, yangilik zonasi esa alohida yozilishi mumkin
+  if (cold !== null && ice !== null) return totals.some((t) => cold + ice <= t * 1.05 && cold + ice >= t * 0.8);
+  if (cold !== null) return totals.some((t) => cold <= t * 1.02 && cold >= t * 0.35) ? null : false;
+  return totals.some((t) => (ice as number) <= t * 1.02) ? null : false;
+}
 
 /** Bir modelning boshqa yozilishidan chiqqan kalitlari (FillGroup.also). Guruhlar hali hisoblanmagan bo'lsa, kutilmaydi */
 let twins: { of: FillGroup[]; keys: Map<string, string[]> } | null = null;
@@ -157,20 +191,20 @@ function sameKeys(key: string): string[] {
   return twins?.keys.get(key) || [];
 }
 
-async function loadModel(title: string): Promise<{ rows: SpecRow[]; sources: SpecSource[] }> {
+/** Model bo'yicha ma'lumot: qo'lda to'ldirilgani va bazadagi umumiy yozuv alohida — ular orasiga rasmiy sahifa tushishi mumkin */
+async function loadModel(title: string): Promise<{ seed: SpecRecord; shared: SpecRecord }> {
   const key = modelStoreKey(title);
   // Brendi ro'yxatda yo'q buyum: qo'lda to'ldirilgani to'liq nomi bo'yicha
   const seedKey = key ? key.slice(2) : keyOf(title);
   const seeds = [seedKey, ...(key ? sameKeys(key).map((k) => k.slice(2)) : [])].filter((k) => SEED[k]);
-  if (!key && !seeds.length) return { rows: [], sources: [] };
-  const type = classifyTitle(title).type?.key || null;
-  const seeded = {
+  const seed = {
     rows: seeds.reduce<SpecRow[]>((all, k) => mergeSpecs(all, seedRows(k), false), []),
     sources: seeds.flatMap((k) => SEED[k].sources).map((url) => ({ url, official: isOfficialHost(hostOf(url)) })),
   };
+  const type = classifyTitle(title).type?.key || null;
   const hit = key ? await load(key) : null;
-  if (!hit || hit.status === 'working' || !hit.data.specs.length) return seeded;
-  return { rows: withoutColour(mergeSpecs(seeded.rows, agreesWithTitle(title, type, hit.data.specs), false)), sources: [...seeded.sources, ...hit.data.sources] };
+  const shared = hit && hit.status !== 'working' ? { rows: withoutColour(agreesWithTitle(title, type, hit.data.specs)), sources: hit.data.sources } : { rows: [], sources: [] };
+  return { seed, shared };
 }
 
 // ---------------------------------------------------------------- qoidalar
@@ -219,6 +253,7 @@ const HEADER_VALUE = /^(энергоэффективность|энергопо�
  * Parametr qiymati shu parametrga o'xshashi shart. Do'kon tavsifida qatorlar ba'zan siljigan bo'ladi ("Хладагент" yonida
  * "Электропитание…"): bunday qiymat ko'rsatilmaydi.
  */
+const REFRIGERANT = /^(11|12|22|23|32|134|152|290|401|402|404|407|408|409|410|417|422|427|438|448|449|450|452|454|502|507|508|513|600|717|744|1234|1270)$/;
 const SHAPE: Array<[RegExp, (v: string) => boolean]> = [
   [/ soni$|^(shovqin darajasi|quvvat|siqish tezligi|yuklash hajmi|chang idishi hajmi|suv idishi hajmi|foydali hajm|kafolat|energiya sarfi|yangilanish chastotasi|xona maydoni|eni|balandligi|chuqurligi|(sovutish|muzlatish) kamerasi hajmi|sovutish quvvati.*|isitish quvvati|elektr sarfi.*|suv sarfi|vesa olchami|ekran diagonali)$/, (v) => /\d/.test(v)],
   // Birligi yozilmagan kichik son ("Quvvati: 18") nimani bildirishi noma'lum
@@ -234,7 +269,8 @@ const SHAPE: Array<[RegExp, (v: string) => boolean]> = [
   [/^ogirligi$/, (v) => /\d/.test(v) && !/["”]/.test(v)],
   [/^(olchamlari|(ichki|tashqi) blok olchamlari)$/, (v) => (v.match(/\d+/g) || []).length >= 2],
   [/^energiya sinfi$/, (v) => /(^|[^a-z])[a-g]\+{0,3}(?![a-z])/i.test(v) && v.length <= 40 && !/kvt|%/i.test(v)],
-  [/^sovutish moddasi$/, (v) => /\br\s?-?\s?\d{2,4}/i.test(v)],
+  // "R400a" kabi modda yo'q: faqat ma'lum sovutish moddalari
+  [/^sovutish moddasi$/, (v) => { const n: string[] = v.match(/\br\s?-?\s?\d{2,4}/gi) || []; return n.length > 0 && n.every((x) => REFRIGERANT.test(x.replace(/\D/g, ''))); }],
   [/^iqlim sinfi$/, (v) => /^(sn|st|n|t)([\s,/–-]+(sn|st|n|t))*$/i.test(v)],
   [/^muzdan tushirish tizimi$/, (v) => /frost|фрост|tomchi|qo.lda|avtomat|капел|ручн|авто/i.test(v) && v.length <= 80],
   [/^muzlatish kamerasi joylashuvi$/, (v) => /yuqori|past|yon|ichk|верх|ниж|сбоку/i.test(v)],
@@ -351,8 +387,11 @@ export function mergeSpecs(base: SpecRow[], extra: SpecRow[], extraIsOfficial: b
   const skip = extraIsOfficial ? [] : clash;
   const out = base.filter((r) => !fromOfficial.some((re) => re.test(latin(r.label)))).map((r) => ({ ...r }));
   const idx = new Map(out.map((r, i) => [latin(r.label), i]));
+  // "Umumiy hajm 330, foydali 310": bular bir-biriga zid emas, ikkinchisida bor umumiy hajm qo'shiladi
+  const net = out.find((r) => latin(r.label) === 'foydali hajm');
+  const gross = (r: SpecRow) => { const [a, b] = [singleNumber(r.value), net ? singleNumber(net.value) : null]; return latin(r.label) === 'umumiy hajm' && a !== null && b !== null && a >= b && a <= b * 1.2; };
   for (const r of extra) {
-    if (skip.some((re) => re.test(latin(r.label)))) continue;
+    if (skip.some((re) => re.test(latin(r.label))) && !gross(r)) continue;
     const i = idx.get(latin(r.label));
     if (i === undefined) { idx.set(latin(r.label), out.length); out.push({ ...r }); }
     else if (extraIsOfficial) out[i] = { ...r };
@@ -514,15 +553,12 @@ async function gather(title: string, url: string, category: string | null, store
   }
 
   // Oldin topilganlari yo'qolmaydi: sahifa bu safar ochilmagan bo'lishi mumkin
-  rows = mergeSpecs(rows, agreesWithTitle(title, type, stored?.specs || []), false);
-  for (const s of stored?.sources || []) if (!sources.some((x) => x.url === s.url)) sources.push(s);
-
+  const old: SpecRecord = { rows: agreesWithTitle(title, type, stored?.specs || []), sources: stored?.sources || [] };
+  const own = joinRecords(title, [], [{ rows, sources }, old]);
   const model0 = await loadModel(title);
-  if (model0.rows.length) {
-    const before = rows.length;
-    rows = offerRows(model0.rows, rows);
-    if (rows.length > before) for (const s of model0.sources.slice(0, 3)) if (!sources.some((x) => x.url === s.url)) sources.push(s);
-  }
+  const joined = joinRecords(title, model0.seed.rows, [model0.shared, own]);
+  rows = joined.rows;
+  sources.splice(0, sources.length, ...joined.sources, ...model0.seed.sources.filter((s) => !joined.sources.some((x) => x.url === s.url)));
 
   if (!isEnough(type, rows)) {
     const pages = await Promise.all((await sameModelPages(title, type, url)).map((u) => fetchPageHtml(u, 6000).catch(() => null)));
@@ -570,14 +606,19 @@ async function shareWithModel(title: string, type: string | null, found: SpecRow
   const rows = withoutColour(found);
   if (!key || foreignInverter(key, type, rows)) return;
   const old = await load(key);
-  const all = offerRows(withoutColour(old?.data.specs || []), rows);
-  if (all.length <= (old?.data.specs.length || 0)) return;
-  const from = [...(old?.data.sources || []), ...sources.filter((s) => !old?.data.sources.some((x) => x.url === s.url))].slice(0, 5);
-  await store(key, title, all.length >= MIN_ROWS ? 'full' : 'page', {
+  const saved = withoutColour(old?.data.specs || []);
+  const joined = joinRecords(title, [], [{ rows: saved, sources: old?.data.sources || [] }, { rows, sources }]);
+  const all = joined.rows;
+  if (sameRows(all, saved)) return;
+  const from = joined.sources.slice(0, 5);
+  // To'liq yozuv tuzatilganda qatori kamaysa ham "full" qoladi, aks holda baza uni yangilamaydi (store sharti)
+  await store(key, title, all.length >= MIN_ROWS || old?.status === 'full' ? 'full' : 'page', {
     brand: detectBrand(title), model: modelCode(title)?.text || '', specs: all, sources: from,
     source: from[0]?.url || '', sourceIsOfficial: Boolean(from[0]?.official), complete: all.length >= 4,
   });
 }
+
+const sameRows = (a: SpecRow[], b: SpecRow[]): boolean => a.length === b.length && a.every((r, i) => r.label === b[i].label && r.value === b[i].value);
 
 /** Butun sarlavha kalit bo'ladi: qisqartirilsa turli modellar bitta kalitga tushib qolishi mumkin */
 const keyOf = (title: string) => tokens(title).filter((w) => w !== '|').join(' ').slice(0, 300);
@@ -589,8 +630,9 @@ export async function getProductSpecs(title: string, url: string, category: stri
   const key = keyOf(title);
   const type = classifyTitle(title).type?.key || getAppliance(category)?.key || null;
   const [hit, model] = await Promise.all([load(key), loadModel(title)]);
-  const rows = offerRows(model.rows, agreesWithTitle(title, type, hit?.data.specs || []));
-  const sources = [...model.sources, ...(hit?.data.sources || []).filter((s) => !model.sources.some((x) => x.url === s.url))].slice(0, 6);
+  const joined = joinRecords(title, model.seed.rows, [model.shared, { rows: agreesWithTitle(title, type, hit?.data.specs || []), sources: hit?.data.sources || [] }]);
+  const rows = joined.rows;
+  const sources = [...model.seed.sources, ...joined.sources.filter((s) => !model.seed.sources.some((x) => x.url === s.url))].slice(0, 6);
   const facts = factsFromTitle(title, category);
   const known = (specs: SpecRow[], complete: boolean): SpecsResult => ({
     brand: hit?.data.brand || '', model: hit?.data.model || '', specs,
@@ -646,19 +688,20 @@ export async function getKnownSpecs(items: Array<{ title: string; url: string }>
         const key = keyOf(it.title);
         const type = classifyTitle(it.title).type?.key || null;
         const [hit, model] = await Promise.all([load(key), loadModel(it.title)]);
-        const rows = offerRows(model.rows, agreesWithTitle(it.title, type, hit?.data.specs || []));
-        if (model.rows.length >= MIN_ROWS || (hit && hit.status !== 'working' && Date.now() - hit.at < ttlOf(hit.data))) { out[it.title] = rows; continue; }
+        const own = { rows: agreesWithTitle(it.title, type, hit?.data.specs || []), sources: hit?.data.sources || [] };
+        const rows = joinRecords(it.title, model.seed.rows, [model.shared, own]).rows;
+        if (mergeSpecs(model.seed.rows, model.shared.rows, false).length >= MIN_ROWS || (hit && hit.status !== 'working' && Date.now() - hit.at < ttlOf(hit.data))) { out[it.title] = rows; continue; }
         if (hit?.status === 'working') continue;
         const page = isListingUrl(it.url) ? null : await fetchPageHtml(it.url, 6000);
         if (!page || !pageIsAbout(page.html, it.title)) {
-          if (model.rows.length) out[it.title] = model.rows;
+          if (rows.length) out[it.title] = rows;
           // Boshqa buyum sahifasi: har qidiruvda qayta ochilmasin
           if (!hit && (page || isListingUrl(it.url))) await store(key, it.title, 'page', { brand: '', model: '', specs: [], sources: [], source: '', sourceIsOfficial: false, complete: false });
           continue;
         }
         const specs = agreesWithTitle(it.title, type, cleanRows(extractSpecPairs(page.html), it.title, type));
-        out[it.title] = offerRows(model.rows, specs);
         const source = { url: page.url, official: isOfficialHost(hostOf(page.url)) };
+        out[it.title] = joinRecords(it.title, model.seed.rows, [model.shared, { rows: specs, sources: [source] }]).rows;
         await store(key, it.title, 'page', { brand: '', model: '', specs, sources: [source], source: page.url, sourceIsOfficial: source.official, complete: false });
       }
     })
@@ -816,6 +859,8 @@ const fitsRoom = (m2: number, btu: number): boolean => m2 >= btu * 1.7 && m2 <= 
  * Do'kon kartochkasi boshqa buyumdan ko'chirilgan bo'ladi; qolgan qatorlarga tegilmaydi.
  */
 export function agreesWithTitle(title: string, type: string | null, rows: SpecRow[], names = title): SpecRow[] {
+  // Robot changyutgichda "2500 Vt" — so'rish bosimi (Pa) noto'g'ri nom bilan yozilgan: robotning o'zi 100 Vt gacha sarflaydi
+  if (type === 'robot_vacuum') return rows.filter((r) => !/^(maksimal )?quvvat$/i.test(r.label) || (watts(r.value) ?? 0) <= 300);
   if (type !== 'ac') return rows;
   const inverter = /(^|[^a-z])inv([ei][rn]?t[eo]r|[^a-z]|$)/.test(latin(names)) && !/invertersiz|bez invert|ne invert/.test(latin(names));
   const btu = titleBtu(title);
@@ -831,6 +876,8 @@ export function agreesWithTitle(title: string, type: string | null, rows: SpecRo
   for (const r of rows) {
     // Sarf deb yozilgan son nomdagi quvvatga to'g'ri kelsa, u berilayotgan sovuq yoki issiq: sarf undan ikki-uch baravar kam
     const use = r.label.match(/^Elektr sarfi \((sovutish|isitish)\)$/)?.[1];
+    // "Elektr sarfi: 24000" — bu BTU. Maishiy konditsioner 8 kVt dan ko'p sarflamaydi
+    if (use && Math.max(watts(r.value) ?? 0, ...(/^[\d\s/.,–-]+$/.test(r.value) ? r.value.replace(/(\d)\s(?=\d{3})/g, '$1').match(/\d+/g) || [] : []).map(Number)) > 8000) continue;
     if (use && output(r, use === 'isitish') && !surelyUse(r, use)) {
       const label = `${use === 'isitish' ? 'Isitish' : 'Sovutish'} quvvati`;
       if (!rows.some((x) => x.label === label && output(x, use === 'isitish'))) out.push({ label, value: /^[\d ]+$/.test(r.value) ? `${r.value} Vt` : r.value });
@@ -870,15 +917,17 @@ const saysInverter = (rows: SpecRow[]): boolean => rows.some((r) => {
 const foreignInverter = (key: string | null, type: string | null, rows: SpecRow[]): boolean =>
   type === 'ac' && Boolean(key?.startsWith('m:') && / /.test(key)) && !/(\||\s)inverter(\s|$)/.test(key as string) && saysInverter(rows);
 
-/** Model uchun saqlangan hamma qatorlar: yangi kalit, keyin eski kalitlar */
-export function rowsOfGroup(g: FillGroup, read: (key: string) => SpecRow[]): SpecRow[] {
+/** Model uchun saqlangan hamma yozuvlar bitta qoida bilan (joinRecords): umumiy kalit, keyin shu modelning boshqa kalitlari */
+export function recordOfGroup(g: FillGroup, read: (key: string) => SpecRecord, seed: SpecRow[] = []): SpecRecord {
   const own = g.key.startsWith('t:');
   const names = [g.title, ...g.aliases.filter((a) => !a.startsWith('m:'))].join(' | ');
-  const safe = (k: string) => { const r = agreesWithTitle(g.title, g.type, withoutColour(read(k)), names); return foreignInverter(g.key, g.type, r) ? [] : r; };
-  let rows = own ? agreesWithTitle(g.title, g.type, read(g.key.slice(2))) : safe(g.key);
-  if (!own) for (const a of [...g.also, ...g.aliases]) rows = mergeSpecs(rows, safe(a), false);
-  return rows;
+  const safe = (k: string): SpecRecord => { const x = read(k); const rows = agreesWithTitle(g.title, g.type, withoutColour(x.rows), names); return { rows: foreignInverter(g.key, g.type, rows) ? [] : rows, sources: x.sources }; };
+  if (own) { const x = read(g.key.slice(2)); return joinRecords(g.title, seed, [{ rows: agreesWithTitle(g.title, g.type, x.rows), sources: x.sources }]); }
+  return joinRecords(g.title, seed, [g.key, ...g.also, ...g.aliases].map(safe));
 }
+export const rowsOfGroup = (g: FillGroup, read: (key: string) => SpecRow[]): SpecRow[] => recordOfGroup(g, (k) => ({ rows: read(k), sources: [] })).rows;
+/** Guruhning hamma yozilishi bo'yicha qo'lda to'ldirilgan qatorlar */
+export const seedOfGroup = (g: FillGroup): SpecRow[] => [g.key, ...g.also].reduce<SpecRow[]>((all, k) => mergeSpecs(all, seedRows(k.slice(2)), false), []);
 
 /** Nomda yozilgan texnik qiymatlar (diagonal, hajm, BTU). Turi, brendi va modeli parametr hisobiga qo'shilmaydi */
 const titleExtras = (g: FillGroup) => factsFromTitle(g.title, g.type).filter((f) => !['Mahsulot turi', 'Brend', 'Model'].includes(f.label));
@@ -894,17 +943,19 @@ export async function fillStep(offset: number, limit: number, force = false) {
       const hit = await load(key);
       // Eski kalitlardagi ma'lumot yangi kalitga ko'chiriladi
       const old = new Map<string, SpecsResult>();
-      if (!own) for (const a of [...g.also, ...g.aliases].slice(0, 40)) { const h = await load(a); if (h && h.status !== 'working' && h.data.specs.length) old.set(a, h.data); }
-      const known = rowsOfGroup(g, (k) => (k === key ? hit?.data.specs : old.get(k)?.specs) || []);
-      const moved = known.length > (own ? hit?.data.specs.length || 0 : withoutColour(hit?.data.specs || []).length);
-      const behind = g.also.filter((k) => (old.get(k)?.specs.length || 0) < known.length);
-      const seeded = [g.key, ...g.also].reduce<SpecRow[]>((all, k) => mergeSpecs(all, seedRows(k.slice(2)), false), []);
-      const before = mergeSpecs(seeded, known, false);
+      const full = new Set<string>(hit?.status === 'full' ? [key] : []);
+      if (!own) for (const a of [...g.also, ...g.aliases].slice(0, 40)) { const h = await load(a); if (h && h.status !== 'working' && h.data.specs.length) old.set(a, h.data); if (h?.status === 'full') full.add(a); }
+      const read0 = (k: string): SpecRecord => { const d = k === key ? hit?.data : old.get(k); return { rows: d?.specs || [], sources: d?.sources || [] }; };
+      const joined = recordOfGroup(g, read0);
+      const known = joined.rows;
+      const saved = own ? hit?.data.specs || [] : withoutColour(hit?.data.specs || []);
+      const moved = !sameRows(known, saved);
+      const behind = g.also.filter((k) => !sameRows(known, withoutColour(old.get(k)?.specs || [])));
+      const before = recordOfGroup(g, read0, seedOfGroup(g)).rows;
       const facts = titleExtras(g);
       if (!force && !moved && !behind.length && isEnough(g.type, mergeSpecs(before, facts, false))) return { key: g.key, rows: before.length, enough: true };
       let rows = known;
-      const sources = [...(hit?.data.sources || [])];
-      if (moved) for (const d of Array.from(old.values())) for (const s of d.sources) if (!sources.some((x) => x.url === s.url)) sources.push(s);
+      let sources = [...joined.sources];
       const perHost = new Map<string, number>();
       let read = 0;
       for (const url of g.urls) {
@@ -925,13 +976,11 @@ export async function fillStep(offset: number, limit: number, force = false) {
         if (foreignInverter(g.key, g.type, found)) { stat.other++; continue; }
         stat.read++;
         const official = isOfficialHost(host);
-        const n = rows.length;
-        rows = mergeSpecs(rows, found, official);
-        if (rows.length > n && !sources.some((x) => x.url === page.url)) sources.push({ url: page.url, official });
+        ({ rows, sources } = joinRecords(g.title, [], [{ rows, sources }, { rows: found, sources: [{ url: page.url, official }] }]));
       }
-      const short = [...(rows.length > (hit?.data.specs.length || 0) ? [key] : []), ...g.also.filter((k) => (old.get(k)?.specs.length || 0) < rows.length)];
+      const short = rows.length ? [...(sameRows(rows, saved) ? [] : [key]), ...g.also.filter((k) => !sameRows(rows, withoutColour(old.get(k)?.specs || [])))] : [];
       for (const k of short) {
-        await store(k, g.title, rows.length >= MIN_ROWS ? 'full' : 'page', {
+        await store(k, g.title, rows.length >= MIN_ROWS || full.has(k) ? 'full' : 'page', {
           brand: detectBrand(g.title) === OTHER_BRAND ? '' : detectBrand(g.title), model: modelCode(g.title)?.text || '', specs: rows,
           sources: sources.slice(0, 5), source: sources[0]?.url || '', sourceIsOfficial: Boolean(sources[0]?.official), complete: rows.length >= 4,
         });
@@ -949,17 +998,16 @@ const readable = (t: string) => t.replace(/&amp;/g, '&').replace(/&#0?39;/g, "'"
 export async function fillStatus() {
   const groups = await fillGroups();
   const saved = await query("SELECT product_key, title, specs, sources FROM product_specs WHERE status <> 'working'");
-  const stored = new Map<string, SpecRow[]>();
+  const stored = new Map<string, SpecRecord>();
   const pause = pauser();
-  for (const r of saved) { stored.set(r.product_key, storedRows(r)); const p = pause(); if (p) await p; }
+  for (const r of saved) { stored.set(r.product_key, { rows: storedRows(r), sources: Array.isArray(r.sources) ? r.sources : [] }); const p = pause(); if (p) await p; }
   const left: Array<{ key: string; title: string; type: string; offers: number; rows: number; missing: string[]; urls: string[] }> = [];
   const byType: Record<string, { total: number; enough: number }> = {};
   const count = { total: groups.length, enough: 0, partial: 0, empty: 0 };
   for (const g of groups) {
     const p = pause();
     if (p) await p;
-    const seed = [g.key, ...g.also].reduce<SpecRow[]>((all, k) => mergeSpecs(all, seedRows(k.slice(2)), false), []);
-    const known = mergeSpecs(seed, rowsOfGroup(g, (k) => stored.get(k) || []), false);
+    const known = recordOfGroup(g, (k) => stored.get(k) || { rows: [], sources: [] }, seedOfGroup(g)).rows;
     const rows = mergeSpecs(known, titleExtras(g), false);
     const t = (byType[g.type] ||= { total: 0, enough: 0 });
     t.total++;

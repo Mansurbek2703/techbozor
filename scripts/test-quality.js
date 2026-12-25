@@ -564,6 +564,65 @@ test('parametrlar: bitta modelning hamma taklifi bir xil qatorlarni ko‘rsatadi
   mem.clear();
 });
 
+test('parametrlar: rasmiy sahifadagi qiymat model yozuvidan ustun, hamma taklifga tarqaladi', async () => {
+  const { getProductSpecs, joinRecords, recordOfGroup } = lib('product-specs');
+  const R = (o) => Object.entries(o).map(([label, value]) => ({ label, value }));
+  const shop = [{ url: 'https://olcha.uz/ru/product/view/x-1', official: false }];
+  const maker = [{ url: 'https://artelelectronics.com/uz/x', official: true }];
+  // Artel Everest 24: rasmiy sahifa e'lonning o'z yozuvida, do'konniki model yozuvida
+  const model = { rows: R({ 'Elektr sarfi (sovutish)': '1080 Vt', 'Xona maydoni': '70 m²', 'Kafolat': '3 yil' }), sources: shop };
+  const own = { rows: R({ 'Elektr sarfi (sovutish)': '2100 Vt', 'Xona maydoni': '60 m²', 'Sovutish moddasi': 'R410A' }), sources: maker };
+  const title = 'Ustunli konditsioner Artel Everest 24 Inverter';
+  const get = (rows) => Object.fromEntries(rows.map((r) => [r.label, r.value]));
+  const a = joinRecords(title, [], [model, own]);
+  assert.deepStrictEqual(get(a.rows), { 'Elektr sarfi (sovutish)': '2100 Vt', 'Xona maydoni': '60 m²', 'Sovutish moddasi': 'R410A', 'Kafolat': '3 yil' });
+  assert(a.sources[0].official && a.sources.length === 2);
+  // Qayta birlashtirish hech narsani o'zgartirmaydi
+  assert.deepStrictEqual(joinRecords(title, [], [a, own]).rows, a.rows);
+  assert.strictEqual(get(joinRecords(title, R({ 'Xona maydoni': '65 m²' }), [model, own]).rows)['Xona maydoni'], '65 m²', 'qo‘lda to‘ldirilgani hammasidan ustun');
+  // To'ldirishda: rasmiy yozuv boshqa kalitda bo'lsa ham model yozuviga o'tadi
+  const g = { key: 'm:artel|x1', title: 'Konditsioner Artel X1', type: 'ac', offers: 2, urls: [], also: [], aliases: ['konditsioner artel x1'] };
+  const at = { 'm:artel|x1': model, 'konditsioner artel x1': own };
+  assert.strictEqual(get(recordOfGroup(g, (k) => at[k] || { rows: [], sources: [] }).rows)['Xona maydoni'], '60 m²');
+  // Kartochkada ham
+  const mem = globalThis.__product_specs__; const { modelStoreKey } = lib('product-specs');
+  const card = 'Muzlatgich Samsung RT99ZZZZ11';
+  const put = (key, r) => mem.set(key, { at: Date.now(), status: 'full', data: { brand: '', model: '', specs: r.rows, sources: r.sources, source: '', sourceIsOfficial: false, complete: true } });
+  put(modelStoreKey(card), { rows: R({ 'Balandligi': '150 sm', 'Kafolat': '1 yil', 'Rangi': 'Oq', 'Shovqin darajasi': '45 dB' }), sources: shop });
+  put('muzlatgich samsung rt99zzzz11', { rows: R({ 'Balandligi': '171 sm', 'Shovqin darajasi': '37 dB', 'Kafolat': '3 yil', 'Kompressor turi': 'Inverter' }), sources: maker });
+  const seen = get((await getProductSpecs(card, '', 'fridge', false)).data.specs);
+  assert(seen['Shovqin darajasi'] === '37 dB' && seen['Kafolat'] === '3 yil', JSON.stringify(seen));
+  mem.clear();
+});
+
+test('parametrlar: muzlatgich hajmlari bitta manbadan to‘plam bo‘lib olinadi', () => {
+  const { joinRecords, volumesFit } = lib('product-specs');
+  const R = (o) => Object.entries(o).map(([label, value]) => ({ label, value }));
+  const get = (rows) => Object.fromEntries(rows.map((r) => [r.label, r.value]));
+  const shop = [{ url: 'https://olcha.uz/ru/product/view/x-1', official: false }];
+  const V = (total, cold, ice) => R({ 'Umumiy hajm': `${total} litr`, ...(cold ? { 'Sovutish kamerasi hajmi': `${cold} litr` } : {}), ...(ice ? { 'Muzlatish kamerasi hajmi': `${ice} litr` } : {}) });
+  assert.deepStrictEqual([volumesFit(V(333, 253, 79)), volumesFit(V(333, 72)), volumesFit(V(264, 205, 170)), volumesFit(V(333))], [true, false, false, null]);
+  // Samsung RT32FAJBDWW: sovutish kamerasi o'rnida muzlatkichniki
+  const rt = get(joinRecords('Muzlatgich Samsung RT32FAJBDWW', [], [{ rows: V(322, 72), sources: shop }, { rows: V(333, 253, 79), sources: shop }]).rows);
+  assert.deepStrictEqual(rt, get(V(333, 253, 79)));
+  // Ferre UCR-345: 205 + 170 umumiy 264 litrga sig'maydi
+  const ucr = [{ rows: [...V(264, 205, 170), { label: 'Kafolat', value: '3 yil' }], sources: shop }, { rows: V(264, 189, 75), sources: shop }];
+  assert.deepStrictEqual(get(joinRecords('Muzlatgich Ferre UCR-345', [], ucr).rows), { ...get(V(264, 189, 75)), Kafolat: '3 yil' });
+  assert.deepStrictEqual(get(joinRecords('Muzlatgich Ferre UCR-345', [], ucr.slice(0, 1)).rows), { 'Umumiy hajm': '264 litr', Kafolat: '3 yil' }, 'boshqa manba bo‘lmasa, xato kameralar ko‘rsatilmaydi');
+  // Foydali hajm bor yozuvga umumiy hajm qo'shiladi
+  assert.strictEqual(get(joinRecords('Muzlatgich X', R({ 'Foydali hajm': '310 litr' }), [{ rows: V(330), sources: shop }]).rows)['Umumiy hajm'], '330 litr');
+});
+
+test('parametrlar: BTU sarf emas, robotning 2500 Vt i quvvat emas, R400a degan modda yo‘q', () => {
+  const { agreesWithTitle, cleanRows } = lib('product-specs');
+  const use = agreesWithTitle('Konditsioner Midea All Easy Pro Inverter 24', 'ac', [{ label: 'Elektr sarfi (sovutish)', value: '24000/12000' }, { label: 'Elektr sarfi (isitish)', value: '2100 Vt' }]);
+  assert.deepStrictEqual(use.map((r) => r.label), ['Elektr sarfi (isitish)']);
+  const robot = (v) => agreesWithTitle('Robot changyutgich Xiaomi X20 Pro', 'robot_vacuum', [{ label: 'Quvvat', value: v }]).length;
+  assert.deepStrictEqual([robot('55 Vt'), robot('2500 Vt')], [1, 0]);
+  const gas = (v) => cleanRows([{ label: 'Sovutish moddasi', value: v }]).length;
+  assert.deepStrictEqual(['R410A', 'R-32', 'R600a', 'R134a', 'R400a'].map(gas), [1, 1, 1, 1, 0]);
+});
+
 test('parametrlar: mahsulot nomi yozilgan e’lon matni parametr emas', () => {
   const clean = (rows) => lib('product-specs').cleanRows(rows.map(([label, value]) => ({ label, value }))).map((r) => `${r.label}=${r.value}`);
   assert.deepStrictEqual(clean([['Кондиционер Hofmann Compact 3D Inverter 12', 'Technohouse'], ['Kondisioner Hofmann 12 invertor', 'Technohouse'], ['Кондиционер Хофман', '12 инвертор в Ташкенте']]), []);
