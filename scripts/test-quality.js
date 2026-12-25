@@ -334,6 +334,14 @@ test('parametrlar: "Производитель: Узбекистан" brend emas
   assert.deepStrictEqual(off.map((x) => x.value), ['45 × 82 × 47 sm', '88 litr']);
 });
 
+test('parametrlar: konditsionerda elektr sarfi sovutish quvvati bo‘lib ko‘rsatilmaydi', () => {
+  const clean = (rows) => lib('product-specs').cleanRows(rows.map(([label, value]) => ({ label, value }))).map((r) => `${r.label}=${r.value}`);
+  assert.deepStrictEqual(clean([['Потребляемая мощность (охлаждение), Вт', '1200'], ['Потребляемая мощность при обогреве', '1085 Вт'], ['Холодопроизводительность', '3,51 кВт'], ['Теплопроизводительность', '3,51 кВт'], ['Уровень шума внутреннего / внешнего блока', '38/52']]),
+    ['Elektr sarfi (sovutish)=1200 Vt', 'Elektr sarfi (isitish)=1085 Vt', 'Sovutish quvvati=3,51 kVt', 'Isitish quvvati=3,51 kVt', 'Shovqin darajasi (ichki/tashqi blok)=38/52']);
+  assert.deepStrictEqual(clean([['Площадь помещения', '35 м²'], ['Мощность охлаждения', '1200 Вт'], ['Холодопроизводительность', '3,51 кВт'], ['Мощность охлаждения', '3510 Вт']]), ['Xona maydoni=35 m²', 'Sovutish quvvati=3,51 kVt']);
+  assert.deepStrictEqual(clean([['Мощность охлаждения', '100 Вт']]), ['Sovutish quvvati=100 Vt']);
+});
+
 let ok = 0;
 for (const [n, f] of tests) { try { f(); ok++; console.log('  ✓', n); } catch (e) { console.log('  ✗', n, '\n     ', e.message); } }
 console.log(`\n${ok} o'tdi, ${tests.length - ok} yiqildi`);

@@ -154,11 +154,18 @@ export function cleanRows(list: unknown): SpecRow[] {
   const at = new Map<string, number>();
   const conflict = new Set<string>();
   const out: SpecRow[] = [];
-  for (const s of list) {
-    const row = normalizeSpec(
-      String(s?.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 60),
-      String(s?.value ?? '').replace(/\s+/g, ' ').trim().slice(0, 160)
-    );
+  const named = list.map((s) => normalizeSpec(
+    String(s?.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 60),
+    String(s?.value ?? '').replace(/\s+/g, ' ').trim().slice(0, 160)
+  ));
+  // Konditsionerning sovutish quvvati 1,8 kVt dan kam bo'lmaydi: bunday son aslida elektr sarfi, qaysi biri ekani noma'lum — ko'rsatilmaydi
+  const isAc = named.some((r) => /^(sovutish quvvati \(btu\)|xona maydoni|konditsioner turi|ichki blok|tashqi blok)|ichki\/tashqi/.test(latin(r.label)));
+  const tooWeak = (r: SpecRow) => {
+    const n = isAc && /^(sovutish|isitish) quvvati$/.test(latin(r.label)) ? singleNumber(r.value) : null;
+    return n !== null && (/kvt|kw|квт/i.test(r.value) ? n < 1.8 : /vt|w|вт/i.test(r.value) ? n < 1800 : false);
+  };
+  for (const row of named) {
+    if (tooWeak(row)) continue;
     // Belgi (emoji) bilan boshlangan qatorlar — reklama matni
     if (!/^[a-zа-яёўқғҳ\d]/i.test(row.label) || EMPTY_VALUE.test(row.value)) continue;
     // Tavsifdagi bo'lim sarlavhasi qiymat bo'lib qolmasin; sarf har doim son bilan yoziladi
@@ -168,7 +175,7 @@ export function cleanRows(list: unknown): SpecRow[] {
     const i = at.get(k);
     if (i === undefined) { at.set(k, out.length); out.push(row); continue; }
     // Sahifaning o'zida bir parametrga ikki xil son yozilgan: qaysi biri to'g'riligi noma'lum, ikkalasi ham ko'rsatilmaydi
-    const [a, b] = [out[i].value, row.value].map(singleNumber);
+    const [a, b] = [out[i].value, row.value].map((v) => { const n = singleNumber(v); return n !== null && /\dkvt(?!·)/i.test(v.replace(/\s/g, '')) ? n * 1000 : n; });
     if (a !== null && b !== null && Math.abs(a - b) > Math.max(a, b) * 0.1) conflict.add(k);
   }
   return out.filter((r) => !conflict.has(latin(r.label))).slice(0, 40);
@@ -407,8 +414,9 @@ const keyOf = (title: string) => tokens(title).filter((w) => w !== '|').join(' '
 export async function getProductSpecs(title: string, url: string, category: string | null, mayStart = true, waitMs = 40_000): Promise<{ data: SpecsResult; pending: boolean }> {
   const key = keyOf(title);
   const hit = await load(key);
-  if (hit?.status === 'full' && Date.now() - hit.at < ttlOf(hit.data)) return { data: hit.data, pending: false };
   const facts = factsFromTitle(title, category);
+  // Turi va brendi har doim ko'rinadi (eski yozuvda brend o'rnida mamlakat turgan bo'lishi mumkin)
+  if (hit?.status === 'full' && Date.now() - hit.at < ttlOf(hit.data)) return { data: { ...hit.data, specs: mergeSpecs(facts.filter((f) => ['Mahsulot turi', 'Brend', 'Model'].includes(f.label)), hit.data.specs, true) }, pending: false };
   const partial: SpecsResult = {
     brand: hit?.data.brand || '', model: hit?.data.model || '', specs: mergeSpecs(hit?.data.specs || [], facts, false),
     sources: hit?.data.sources || [], source: hit?.data.source || '', sourceIsOfficial: Boolean(hit?.data.sourceIsOfficial), complete: false,
