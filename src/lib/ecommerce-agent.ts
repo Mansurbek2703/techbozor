@@ -1468,7 +1468,8 @@ export async function runEcommerceAgentPipeline(
     // Imlo xatosi do'konlarga va bozor bazasiga yuborilishdan OLDIN tuzatiladi ("muzlagich" → "muzlatgich")
     const searchQuery = correctQuery(budget.query).query || budget.query;
     // Xaridorga ko'rinadigan va keyingi qidiruvlarga o'tadigan matn: byudjet yo'qolmaydi
-    const correctedQuery = searchQuery === budget.query ? null : budget.maxSom ? `${searchQuery} ${budget.maxSom / 1e6} mln gacha` : searchQuery;
+    const budgetText = budget.maxSom ? ` ${budget.maxSom / 1e6} mln gacha` : '';
+    const correctedQuery = searchQuery === budget.query ? null : `${searchQuery}${budgetText}`;
     const t0 = Date.now();
     // Bozor bazasi (katalog): oldindan yig'ilgan takliflar — jonli qidiruv bilan parallel, bir necha millisekundda
     const catalogHits = process.env.DATABASE_URL
@@ -1579,6 +1580,8 @@ export async function runEcommerceAgentPipeline(
           hasBudget: Boolean(budget.maxSom),
         }).catch(() => null)
       : null;
+    // Variant tanlanganda aytilgan byudjet saqlanadi
+    if (clarify && budgetText) for (const g of clarify.groups) for (const o of g.options) o.query += budgetText;
 
     // 4) Rasm + AI xulosa parallel
     const deferAnalysis = params?.defer_analysis === true;
