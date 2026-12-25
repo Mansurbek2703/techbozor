@@ -48,7 +48,10 @@ const LABELS: Array<[RegExp, string]> = [
   [/^muzlatish kamerasining muzlatilishi/, 'Muzlatish kamerasini muzdan tushirish'],
   [/^ornatish usuli/, 'O‘rnatish turi'],
   [/^sovutgichning foydali hajmi/, 'Foydali hajm'],
-  [/^energiya samaradorligi/, 'Energiya sinfi'],
+  [/^energiya samaradorli(gi|k sinfi)/, 'Energiya sinfi'],
+  [/^yilli[kg] energiya (istemoli|sarfi)/, 'Energiya sarfi'],
+  [/^javonlar soni/, 'Tokchalar soni'],
+  [/^javon(lar)? materiali/, 'Tokchalar materiali'],
   [/^ishlab chiqaruvchi$/, 'Brend'],
   [/^(бренд|торговая марка|марка|производитель)$/, 'Brend'],
   [/^источник питания/, 'Quvvat manbai'],
@@ -244,6 +247,7 @@ const VALUES: Record<string, string> = {
   'фронтальная загрузка': 'Old tomondan', 'вертикальная загрузка': 'Yuqoridan', 'r600a (изобутан)': 'R600a (izobutan)', 'безопасное стекло': 'Xavfsiz shisha', 'led лампа': 'LED chiroq', 'автоматический': 'Avtomatik', 'влажная уборка': 'Nam tozalash', 'сухая уборка': 'Quruq tozalash', 'а': 'A', 'в': 'B', 'сенсорный': 'Sensorli', 'электромеханический': 'Elektromexanik', 'электронный': 'Elektron',
   'розовое золото': 'Pushti oltin', 'графит': 'Grafit', 'черный матовый': 'Mat qora', 'слоновая кость': 'Fil suyagi rangi', 'нержавейка': 'Zanglamas po‘lat', 'линейный': 'Chiziqli', 'роторный': 'Rotorli', 'сеть': 'Tarmoq', 'мешок для сбора пыли': 'Chang qopi',
   'нижнее': 'Pastda', 'верхнее': 'Yuqorida', 'боковое': 'Yonda', 'сенсорная': 'Sensorli', 'газовая плита': 'Gaz plita', 'электрическая плита': 'Elektr plita', 'пылесос': 'Changyutgich', 'горизонтальная': 'Gorizontal', 'без системы': 'Operatsion tizimsiz', 'а+': 'A+', 'а++': 'A++', 'а+++': 'A+++', 'откидная': 'Pastga ochiladi', 'частичная (корпус)': 'Qisman (korpus)', 'конденсационное': 'Kondensatsion', 'телескопическая': 'Teleskopik', 'обычная подсветка': 'Oddiy',
+  'закаленное': 'Toblangan', 'калёное стекло': 'Toblangan shisha', 'каленое стекло': 'Toblangan shisha', 'kalyo (zakalennoye) shisha': 'Toblangan shisha', 'zakalennoye steklo': 'Toblangan shisha',
   'да': 'Ha', 'есть': 'Bor', 'нет': 'Yo‘q', 'отсутствует': 'Yo‘q',
   'двухкамерный': 'Ikki kamerali', 'однокамерный': 'Bir kamerali', 'холодильник': 'Muzlatgich', 'электромеханическое': 'Elektromexanik', 'электронная': 'Elektron', 'механическая': 'Mexanik', 'ручное': 'Qo‘lda', 'капельное': 'Tomchili', 'капельная система': 'Tomchili', 'закалённое стекло': 'Toblangan shisha', 'закаленное стекло': 'Toblangan shisha',
   'механическое': 'Mexanik', 'механический': 'Mexanik', 'электронное': 'Elektron', 'сенсорное': 'Sensorli', 'кнопочное': 'Tugmali',
@@ -306,6 +310,8 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   const low = lower(l);
   const name = LABELS.find(([re]) => re.test(low))?.[1];
   if (name) l = name;
+  // Muzlatgichlarda "Расположение: снизу" — muzlatish kamerasi qayerda
+  if (/^(расположение|joylashuvi)$/.test(low) && /^(снизу|сверху|сбоку|pastda|yuqorida|yonda)$/i.test(v)) l = 'Muzlatish kamerasi joylashuvi';
   // "Производитель: Узбекистан" — brend emas, mamlakat
   if (l === 'Brend' && COUNTRY.test(v)) l = 'Ishlab chiqarilgan mamlakat';
   // "Энергопотребление: класс A+" — sarf emas, sinf

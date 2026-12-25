@@ -63,7 +63,8 @@ export function artelShopApi(u: URL): string | null {
   return m && u.searchParams.get('slug') ? `https://shop-api.artelelectronics.com/api/v1/products/${m[1]}/` : null;
 }
 export function artelShopHtml(data: any, slug: string): string | null {
-  const v = Array.isArray(data?.variants) ? data.variants.find((x: any) => x?.slug === slug) : null;
+  const product = data?.data || data; // javob {error_message, data: {title, variants}} ko'rinishida keladi
+  const v = Array.isArray(product?.variants) ? product.variants.find((x: any) => x?.slug === slug) : null;
   if (!v) return null;
   const items = (Array.isArray(v.all_characteristics) ? v.all_characteristics : []).flatMap((g: any) => (Array.isArray(g?.all_characteristics_items) ? g.all_characteristics_items : []));
   const rows = items.filter((i: any) => i?.key && i?.value).map((i: any) => `<dt>${esc(i.key)}</dt><dd>${esc(i.value)}</dd>`).join('');

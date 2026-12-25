@@ -100,6 +100,9 @@ export function modelStoreKey(title: string): string | null {
   const brand = detectBrand(title);
   return m && brand !== OTHER_BRAND ? `m:${brand.toLowerCase()}|${m.code}` : null;
 }
+/** Rang aynan shu e'longa tegishli: bir modelning boshqa rangdagi e'lonidan olinmaydi va model bo'yicha saqlanmaydi */
+const withoutColour = (rows: SpecRow[]) => rows.filter((r) => !/^rangi?$/.test(latin(r.label)));
+
 async function loadModel(title: string): Promise<{ rows: SpecRow[]; sources: SpecSource[] }> {
   const key = modelStoreKey(title);
   if (!key) return { rows: [], sources: [] };
@@ -110,7 +113,7 @@ async function loadModel(title: string): Promise<{ rows: SpecRow[]; sources: Spe
   };
   const hit = await load(key);
   if (!hit || hit.status === 'working' || !hit.data.specs.length) return seeded;
-  return { rows: mergeSpecs(seeded.rows, hit.data.specs, false), sources: [...seeded.sources, ...hit.data.sources] };
+  return { rows: withoutColour(mergeSpecs(seeded.rows, hit.data.specs, false)), sources: [...seeded.sources, ...hit.data.sources] };
 }
 
 // ---------------------------------------------------------------- qoidalar
@@ -360,7 +363,7 @@ async function gather(title: string, url: string, category: string | null, store
     const pages = await Promise.all((await sameModelPages(title, type, url)).map((u) => fetchPageHtml(u, 6000).catch(() => null)));
     for (const page of pages) {
       if (!page || isEnough(type, rows) || !pageIsAbout(page.html, title)) continue;
-      const extra = cleanRows(extractSpecPairs(page.html));
+      const extra = withoutColour(cleanRows(extractSpecPairs(page.html)));
       if (!extra.length) continue;
       const before = rows.length;
       const official = isOfficialHost(hostOf(page.url));
@@ -505,7 +508,7 @@ export async function fillStep(offset: number, limit: number, force = false) {
       const before = own ? hit?.data.specs || [] : (await loadModel(g.title)).rows;
       const facts = titleExtras(g);
       if (!force && isEnough(g.type, mergeSpecs(before, facts, false))) return { key: g.key, rows: before.length, enough: true };
-      let rows = hit?.data.specs || [];
+      let rows = own ? hit?.data.specs || [] : withoutColour(hit?.data.specs || []);
       const sources = [...(hit?.data.sources || [])];
       const perHost = new Map<string, number>();
       let read = 0;
@@ -519,7 +522,8 @@ export async function fillStep(offset: number, limit: number, force = false) {
         stat.pages++;
         const page = await fetchPageHtml(url, 9000).catch(() => null);
         if (!page || (!own && !pageIsAbout(page.html, g.title))) continue;
-        const found = cleanRows(extractSpecPairs(page.html));
+        const all = cleanRows(extractSpecPairs(page.html));
+        const found = own ? all : withoutColour(all);
         if (found.length < 3) continue;
         stat.read++;
         const official = isOfficialHost(host);
@@ -539,6 +543,9 @@ export async function fillStep(offset: number, limit: number, force = false) {
   return { total: groups.length, done, hosts };
 }
 
+/** Bazadagi sarlavhalarda ikki marta kodlangan belgilar uchraydi: "Mikroto&amp;#039;lqinli" */
+const readable = (t: string) => t.replace(/&amp;/g, '&').replace(/&#0?39;/g, "'").replace(/&quot;/g, '"');
+
 /** Holat va hali to'lmagan modellar ro'yxati (qo'lda to'ldirish uchun) */
 export async function fillStatus() {
   const groups = await fillGroups();
@@ -556,7 +563,7 @@ export async function fillStatus() {
     t.total++;
     if (isEnough(g.type, rows)) { count.enough++; t.enough++; continue; }
     if (rows.length >= 4) count.partial++; else count.empty++;
-    left.push({ key: g.key, title: g.title, type: g.type, offers: g.offers, rows: rows.length, missing: missingCore(g.type, rows), urls: g.urls.slice(0, 4) });
+    left.push({ key: g.key, title: readable(g.title), type: g.type, offers: g.offers, rows: rows.length, missing: missingCore(g.type, rows), urls: g.urls.slice(0, 4) });
   }
   return { count, byType, left };
 }

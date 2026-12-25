@@ -313,7 +313,10 @@ test('parametrlar: Texnomart, Asaxiy, Olcha, MediaPark va Artel do‘koni sahifa
   assert.strictEqual(pt.artelShopApi(new URL('https://shop.artelelectronics.com/ru/product/a32?slug=tv-1')), 'https://shop-api.artelelectronics.com/api/v1/products/a32/');
   const json = { variants: [{ slug: 'boshqa', all_characteristics: [{ all_characteristics_items: [{ key: 'Вес', value: '9 кг' }] }] }, { slug: 'tv-1', title: 'Artel A32', all_characteristics: [{ title: 'x', all_characteristics_items: [{ key: 'Вес', value: '4 кг' }, { key: 'Цвет', value: null }] }] }] };
   assert.deepStrictEqual(rowsOf(pt.artelShopHtml(json, 'tv-1')), { 'Og‘irligi': '4 kg' });
+  assert.deepStrictEqual(rowsOf(pt.artelShopHtml({ error_message: null, data: json }, 'tv-1')), { 'Og‘irligi': '4 kg' });
   assert.strictEqual(pt.artelShopHtml(json, 'yoq'), null);
+  const one = lib('product-specs').cleanRows([['Yillig energiya iste\'moli', '250 kVt·soat'], ['Yillik energiya sarfi', '250 kVt·soat'], ['Energiya samaradorlik sinfi', 'A+'], ['Energiya sinfi', 'A+'], ['Javonlar soni', '3'], ['Tokchalar soni', '3'], ['Расположение', 'снизу'], ['Joylashuvi', 'Pastda'], ['Javon materiali', 'kalyo (zakalennoye) shisha']].map(([label, value]) => ({ label, value })));
+  assert.deepStrictEqual(one.map((r) => `${r.label}=${r.value}`), ['Energiya sarfi=250 kVt·soat', 'Energiya sinfi=A+', 'Tokchalar soni=3', 'Muzlatish kamerasi joylashuvi=Pastda', 'Tokchalar materiali=Toblangan shisha']);
 });
 
 test('parametrlar: "Производитель: Узбекистан" brend emas; ikki do‘konning o‘lcham va hajmi aralashtirilmaydi', () => {
