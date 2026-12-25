@@ -73,6 +73,11 @@ const LABELS: Array<[RegExp, string]> = [
   [/^количество режимов( работы)?$/, 'Rejimlar soni'],
   [/шум.*внутр.*внешн/, 'Shovqin darajasi (ichki/tashqi blok)'],
   [/шум.*внешн.*внутр/, 'Shovqin darajasi (tashqi/ichki blok)'],
+  [/^energiya sarfla\S* sinfi/, 'Energiya sinfi'],
+  [/^maksimal yuklash$/, 'Yuklash hajmi'],
+  [/^invertor motori$/, 'Inverter'],
+  [/^chang yig\S* idish\S* hajmi/, 'Chang idishi hajmi'],
+  [/^chang sorish quvvati/, 'So‘rish quvvati'],
   [/^источник питания/, 'Quvvat manbai'],
   [/^функции стиральной машины/, 'Qo‘shimcha funksiyalar'],
   [/^программы и режимы|^программы$/, 'Dasturlar'],
@@ -266,6 +271,7 @@ const VALUES: Record<string, string> = {
   'фронтальная загрузка': 'Old tomondan', 'вертикальная загрузка': 'Yuqoridan', 'r600a (изобутан)': 'R600a (izobutan)', 'безопасное стекло': 'Xavfsiz shisha', 'led лампа': 'LED chiroq', 'автоматический': 'Avtomatik', 'влажная уборка': 'Nam tozalash', 'сухая уборка': 'Quruq tozalash', 'а': 'A', 'в': 'B', 'сенсорный': 'Sensorli', 'электромеханический': 'Elektromexanik', 'электронный': 'Elektron',
   'розовое золото': 'Pushti oltin', 'графит': 'Grafit', 'черный матовый': 'Mat qora', 'слоновая кость': 'Fil suyagi rangi', 'нержавейка': 'Zanglamas po‘lat', 'линейный': 'Chiziqli', 'роторный': 'Rotorli', 'сеть': 'Tarmoq', 'мешок для сбора пыли': 'Chang qopi',
   'нижнее': 'Pastda', 'верхнее': 'Yuqorida', 'боковое': 'Yonda', 'сенсорная': 'Sensorli', 'газовая плита': 'Gaz plita', 'электрическая плита': 'Elektr plita', 'пылесос': 'Changyutgich', 'горизонтальная': 'Gorizontal', 'без системы': 'Operatsion tizimsiz', 'а+': 'A+', 'а++': 'A++', 'а+++': 'A+++', 'откидная': 'Pastga ochiladi', 'частичная (корпус)': 'Qisman (korpus)', 'конденсационное': 'Kondensatsion', 'телескопическая': 'Teleskopik', 'обычная подсветка': 'Oddiy',
+  'вверху': 'Yuqorida', 'внизу': 'Pastda', 'верхняя': 'Yuqorida', 'нижняя': 'Pastda', 'мавжуд': 'Bor', 'инвертор': 'Inverter', 'invertor': 'Inverter', 'стандарт': 'Standart', 'телевизор': 'Televizor', 'настенный': 'Devoriy', 'сухой': 'Quruq', 'quruq / nam': 'Quruq va nam', 'мешковой': 'Qop', 'циклонный': 'Siklonli', 'кондиционер': 'Konditsioner', 'стиральная машина': 'Kir yuvish mashinasi', 'посудомоечная машина': 'Idish yuvish mashinasi', 'микроволновая печь': 'Mikroto‘lqinli pech', 'духовой шкаф': 'Duxovka', 'светло-серый': 'Och kulrang', 'лампа накаливания': 'Cho‘g‘lanma chiroq',
   'закаленное': 'Toblangan', 'калёное стекло': 'Toblangan shisha', 'каленое стекло': 'Toblangan shisha', 'kalyo (zakalennoye) shisha': 'Toblangan shisha', 'zakalennoye steklo': 'Toblangan shisha',
   'да': 'Ha', 'есть': 'Bor', 'нет': 'Yo‘q', 'отсутствует': 'Yo‘q',
   'двухкамерный': 'Ikki kamerali', 'однокамерный': 'Bir kamerali', 'холодильник': 'Muzlatgich', 'электромеханическое': 'Elektromexanik', 'электронная': 'Elektron', 'механическая': 'Mexanik', 'ручное': 'Qo‘lda', 'капельное': 'Tomchili', 'капельная система': 'Tomchili', 'закалённое стекло': 'Toblangan shisha', 'закаленное стекло': 'Toblangan shisha',
@@ -340,6 +346,8 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   if (l === 'Iqlim sinfi') v = v.replace(/^класс\s+/i, '');
   if (l === 'Energiya sinfi') v = v.replace(/^(klass|класс)\s+/i, '');
   if (axes && /\d/.test(v)) v = `${v} (${axes})`;
+  // "Quvvati: 12 BTU" — konditsionerning sovutish quvvati
+  if (/^quvvat(i|)$/i.test(l) && /btu/i.test(v)) { l = 'Sovutish quvvati (BTU)'; const n = v.match(/\d[\d ]*/)?.[0].replace(/ /g, '') || ''; v = n.length <= 2 ? `${n} 000` : n.replace(/(\d)(?=(\d{3})+$)/g, '$1 '); }
   // "9" — 9 000 BTU ning do'konlardagi qisqa yozilishi
   if (name === 'Sovutish quvvati (BTU)') { const n = v.match(/^(\d{1,2})$/); if (n) v = `${n[1]} 000`; }
   return { label: l, value: v };

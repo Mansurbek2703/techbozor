@@ -342,6 +342,13 @@ test('parametrlar: konditsionerda elektr sarfi sovutish quvvati bo‘lib ko‘rs
   assert.deepStrictEqual(clean([['Мощность охлаждения', '100 Вт']]), ['Sovutish quvvati=100 Vt']);
 });
 
+test('parametrlar: qiymati parametrga mos kelmaydigan (siljigan) qatorlar tashlanadi', () => {
+  const clean = (rows) => lib('product-specs').cleanRows(rows.map(([label, value]) => ({ label, value }))).map((r) => `${r.label}=${r.value}`);
+  assert.deepStrictEqual(clean([['Хладагент', 'Электропитание, В/Гц/Ф:220/50/1'], ['Климатический класс', 'Функции Timer/Sleep'], ['Вес', '0.96"'], ['Количество компрессоров', 'tomchilik'], ['Мощность всасывания', '2000 Вт'], ['Класс энергопотребления', '370 kVt/soat'], ['Объем', '200-299 l']]), []);
+  assert.deepStrictEqual(clean([['Хладагент', 'R600a'], ['Климатический класс', 'N, ST'], ['Мощность всасывания', '420 Вт'], ['Класс энергопотребления', 'А+'], ['Quvvati', '12 BTU'], ['Энергопотребление', '270 кВтч/год']]),
+    ['Sovutish moddasi=R600a', 'Iqlim sinfi=N, ST', 'So‘rish quvvati=420 Vt', 'Energiya sinfi=A+', 'Sovutish quvvati (BTU)=12 000', 'Energiya sarfi=270 kVt·soat/yil']);
+});
+
 let ok = 0;
 for (const [n, f] of tests) { try { f(); ok++; console.log('  ✓', n); } catch (e) { console.log('  ✗', n, '\n     ', e.message); } }
 console.log(`\n${ok} o'tdi, ${tests.length - ok} yiqildi`);

@@ -146,6 +146,33 @@ function isEnough(type: string | null, rows: SpecRow[]): boolean {
 
 const EMPTY_VALUE = /^(—|-|yo‘q ma'lumot|ma'lumot yo‘q|aniqlanmadi|noma'?lum|n\/a|не указано|неприменимо|не применимо|нет данных|null|undefined)?$/i;
 const HEADER_VALUE = /^(энергоэффективность|энергопотребление|источник питания|дополнительно|значение|габариты|размеры|общие характеристики|прочее)$/i;
+/**
+ * Parametr qiymati shu parametrga o'xshashi shart. Do'kon tavsifida qatorlar ba'zan siljigan bo'ladi ("Хладагент" yonida
+ * "Электропитание…"): bunday qiymat ko'rsatilmaydi.
+ */
+const SHAPE: Array<[RegExp, (v: string) => boolean]> = [
+  [/ soni$|^(shovqin darajasi|quvvat|siqish tezligi|yuklash hajmi|chang idishi hajmi|kafolat|energiya sarfi|yangilanish chastotasi|xona maydoni|eni|balandligi|chuqurligi|(sovutish|muzlatish) kamerasi hajmi|sovutish quvvati.*|isitish quvvati|elektr sarfi.*|suv sarfi|vesa olchami|ekran diagonali)$/, (v) => /\d/.test(v)],
+  [/^(umumiy hajm|hajmi)$/, (v) => /\d/.test(v) && !/^\d+\s*-\s*\d{3} litr$/.test(v)],
+  [/^ogirligi$/, (v) => /\d/.test(v) && !/["”]/.test(v)],
+  [/^olchamlari$/, (v) => (v.match(/\d+/g) || []).length >= 2],
+  [/^energiya sinfi$/, (v) => /(^|[^a-z])[a-g]\+{0,3}(?![a-z])/i.test(v) && v.length <= 40 && !/kvt|%/i.test(v)],
+  [/^sovutish moddasi$/, (v) => /\br\s?-?\s?\d{2,4}/i.test(v)],
+  [/^iqlim sinfi$/, (v) => /^(sn|st|n|t)([\s,/–-]+(sn|st|n|t))*$/i.test(v)],
+  [/^muzdan tushirish tizimi$/, (v) => /frost|фрост|tomchi|qo.lda|avtomat|капел|ручн|авто/i.test(v) && v.length <= 80],
+  [/^muzlatish kamerasi joylashuvi$/, (v) => /yuqori|past|yon|ichk|верх|ниж|сбоку/i.test(v)],
+  [/^kompressor turi$/, (v) => /inv|инв|standart|стандарт|oddiy|обыч|rotor|рота|ротор|[cс]тандарт|chiziq|линей|поршн/i.test(v) && v.length <= 60],
+  [/^ekran turi$/, (v) => /led|lcd|(^|\W)(va|ips|ads|tn|mva|a-mva|hva)(\W|$)|nanocell|qned/i.test(v)],
+  [/^ekran ruxsati$/, (v) => /\d{3}|hd|[48]k/i.test(v)],
+  [/^operatsion tizim$/, (v) => /tizen|webos|android|google|vidaa|yandex|яндекс|салют|linux|roku|whale|titan|fire|tizimsiz|harmony|homeos/i.test(v)],
+  [/^ichki yoritish$/, (v) => /^(ha|bor|yo.q)|led|ламп|chiroq|oddiy|подсвет|galogen|галоген/i.test(v) && !/характерист/i.test(v)],
+  [/^bolalardan himoya$/, (v) => /^(ha|bor|yo.q)|блокир|qulf/i.test(v)],
+  [/^tozalash turi$/, (v) => !/\d/.test(v)],
+  [/^brend$/, (v) => v.length <= 25 && !/[,;]/.test(v) && !/^(tv|bor|ha|yo.q)$/i.test(v)],
+  // Elektr dvigatel 700 aVt dan ortiq so'rish quvvati bermaydi: undan katta "Вт" — iste'mol quvvati
+  [/^sorish quvvati$/, (v) => /\d/.test(v) && !(/vt|вт|w/i.test(v) && (singleNumber(v) || 0) > 700)],
+];
+const fits = (r: SpecRow): boolean => { const l = latin(r.label); return SHAPE.every(([re, ok]) => !re.test(l) || ok(r.value)); };
+
 /** Do'kon nomlari chalkash ("Muzlatgich/Muzlatkich kamerasining hajmi") yoki filtr oralig'i: qaysi kamera ekani noaniq */
 const AMBIGUOUS = /^(muzlatgich kamerasining hajmi|muzlatkich kamerasining hajmi|muzlatgichi hajmi|sovutgichi hajmi)$/;
 
@@ -170,13 +197,15 @@ export function cleanRows(list: unknown): SpecRow[] {
     if (!/^[a-zа-яёўқғҳ\d]/i.test(row.label) || EMPTY_VALUE.test(row.value)) continue;
     // Tavsifdagi bo'lim sarlavhasi qiymat bo'lib qolmasin; sarf har doim son bilan yoziladi
     if (HEADER_VALUE.test(row.value) || (row.label === 'Energiya sarfi' && !/\d/.test(row.value))) continue;
+    if (!fits(row) || /технические характеристики/i.test(row.value)) continue;
     if (AMBIGUOUS.test(latin(row.label)) || /\d.*(dan kam|dan kop)$/.test(latin(row.value))) continue;
     const k = latin(row.label);
     const i = at.get(k);
     if (i === undefined) { at.set(k, out.length); out.push(row); continue; }
     // Sahifaning o'zida bir parametrga ikki xil son yozilgan: qaysi biri to'g'riligi noma'lum, ikkalasi ham ko'rsatilmaydi
     const [a, b] = [out[i].value, row.value].map((v) => { const n = singleNumber(v); return n !== null && /\dkvt(?!·)/i.test(v.replace(/\s/g, '')) ? n * 1000 : n; });
-    if (a !== null && b !== null && Math.abs(a - b) > Math.max(a, b) * 0.1) conflict.add(k);
+    const otherUnit = /btu/i.test(out[i].value) !== /btu/i.test(row.value);
+    if (a !== null && b !== null && !otherUnit && Math.abs(a - b) > Math.max(a, b) * 0.1) conflict.add(k);
   }
   return out.filter((r) => !conflict.has(latin(r.label))).slice(0, 40);
 }
