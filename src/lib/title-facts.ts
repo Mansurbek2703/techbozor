@@ -17,7 +17,7 @@ export function factsFromTitle(title: string, category?: string | null): SpecRow
   const exact: Array<[RegExp, string, (m: RegExpMatchArray) => string]> = [
     [/(?:^|[^\d.])(\d{1,4}(?:\.\d+)?)\s?(?:l|litr\w*)\b/, 'Hajmi', (m) => `${m[1]} litr`],
     [/(?:^|[^\d.])(\d{1,2}(?:\.\d+)?)\s?kg\b/, 'Sig‘imi', (m) => `${m[1]} kg`],
-    [/(?:^|[^\d.])(\d{2,3})\s?(?:"|dyuym|duym|inch)/, 'Ekran diagonali', (m) => `${m[1]} dyuym`],
+    [/(?:^|[^\d.])(\d{2,3})[\s-]?(?:"|″|dyuym|duym|dyum|inch)/, 'Ekran diagonali', (m) => `${m[1]} dyuym`],
     [/(\d{1,2}[ .]?\d{3})\s?btu/, 'Sovutish quvvati (BTU)', (m) => m[1].replace(/[ .]/g, ' ')],
     [/(\d{3,4})\s?(?:vt|w)\b/, 'Quvvat', (m) => `${m[1]} Vt`],
   ];

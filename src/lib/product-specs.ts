@@ -119,16 +119,17 @@ async function loadModel(title: string): Promise<{ rows: SpecRow[]; sources: Spe
 // ---------------------------------------------------------------- qoidalar
 /** Har tur uchun xaridor albatta ko'rishi kerak bo'lgan parametrlar */
 const CORE: Record<string, Array<[string, RegExp]>> = {
-  fridge: [['Umumiy hajm', /hajm|obyom|obem/], ['Muzdan tushirish tizimi (No Frost / Low Frost / tomchili)', /frost|muzdan|razmoroz/], ['Kompressor turi (Inverter)', /inv[ei]rt|kompressor/], ['Energiya sinfi', /energi|energo/], ['O‘lchamlari', /olcham|balandlik|razmer|gabarit|visota/]],
+  fridge: [['Umumiy hajm', /hajm|obyom|obem/], ['Muzdan tushirish tizimi (No Frost / Low Frost / tomchili)', /frost|muzdan|razmoroz/], ['Kompressor turi (Inverter)', /inv[ei]rt|kompressor/], ['Energiya sinfi', /energi|energo/], ['O‘lchamlari', /olcham|balandli[kg]|(^|\W)eni|razmer|gabarit|visota/]],
   tv: [['Ekran diagonali', /diagonal/], ['Ekran ruxsati', /ruxsat|razresh/], ['Ekran turi', /ekran turi|matrits|matris|tip ekran|texnolog/], ['Smart TV va operatsion tizim', /smart|operatsion|operasion/], ['Yangilanish chastotasi', /chastota/]],
-  washing: [['Yuklash hajmi', /yuklash|zagruzk|sigim/], ['Siqish tezligi', /siqish|otjim/], ['Inverter motor', /inv[ei]rt|motor|dvigatel/], ['Energiya sinfi', /energi|energo/], ['O‘lchamlari', /olcham|razmer|gabarit|chuqurlik|glubina/]],
+  washing: [['Yuklash hajmi', /yuklash|zagruzk|sigim/], ['Siqish tezligi', /siqish|otjim/], ['Inverter motor', /inv[ei]rt|motor|dvigatel/], ['Energiya sinfi', /energi|energo/], ['O‘lchamlari', /olcham|razmer|gabarit|chuqurli[kg]|glubina/]],
   ac: [['Sovutish quvvati (BTU)', /btu|sovutish quv|oxlajd/], ['Sovutish maydoni', /maydon|ploshad/], ['Inverter', /inv[ei]rt|kompressor/], ['Energiya sinfi', /energi|energo/], ['Shovqin darajasi', /shovqin|shum/]],
   vacuum: [['Quvvat', /quvvat|moshnost/], ['So‘rish quvvati', /sorish|vsasiv/], ['Chang idishi hajmi', /hajm|konteyner|obyom|obem/], ['Shovqin darajasi', /shovqin|shum/]],
   dishwasher: [['Sig‘imi (komplekt)', /sigim|komplekt/], ['Dasturlar soni', /dastur|programm/], ['Energiya sinfi', /energi|energo/], ['Suv sarfi', /suv sarfi/], ['O‘lchamlari', /olcham|eni|razmer|gabarit/]],
   gas_stove: [['Konforkalar soni', /konfor/], ['O‘lchamlari', /olcham|eni|razmer|gabarit/], ['Duxovka', /duxovka/]],
   stove: [['Konforkalar soni', /konfor/], ['O‘lchamlari', /olcham|eni|razmer|gabarit/], ['Duxovka', /duxovka/]],
   water_heater: [['Hajmi', /hajm|litr/], ['Quvvat', /quvvat|moshnost/], ['O‘lchamlari', /olcham|balandlig|razmer|gabarit/]],
-  generic: [['Quvvat', /quvvat|moshnost/], ['O‘lchamlari', /olcham|razmer|gabarit|hajm|obyom|obem/], ['Rangi', /rang|svet/]],
+  // Rang sanalmaydi: u e'longa tegishli, model bo'yicha saqlanmaydi
+  generic: [['Quvvat', /quvvat|moshnost|elektr taminoti|kuchlanish/], ['O‘lchamlari', /olcham|balandli[kg]|(^|\W)eni|razmer|gabarit|hajm|obyom|obem/]],
 };
 CORE.freezer = CORE.fridge;
 CORE.robot_vacuum = CORE.vacuum;
@@ -141,9 +142,13 @@ function missingCore(type: string | null, rows: SpecRow[]): string[] {
 }
 function isEnough(type: string | null, rows: SpecRow[]): boolean {
   // Qadoq o'lchamlari hisobga kirmaydi: ular xaridorga buyum haqida kam narsa aytadi
-  return rows.filter((r) => !/^qadoq/i.test(r.label)).length >= MIN_ROWS && missingCore(type, rows).length <= 1;
+  const useful = rows.filter((r) => !/^qadoq/i.test(r.label)).length;
+  const missing = missingCore(type, rows).length;
+  // Juda batafsil sahifada (16+ qator) ham ikkitagacha asosiy parametr yozilmagan bo'lishi mumkin
+  return useful >= MIN_ROWS && missing <= (useful >= 2 * MIN_ROWS ? 2 : 1);
 }
 
+const MAX_ROWS = 60;
 const EMPTY_VALUE = /^(—|-|yo‘q ma'lumot|ma'lumot yo‘q|aniqlanmadi|noma'?lum|n\/a|не указано|неприменимо|не применимо|нет данных|null|undefined)?$/i;
 const HEADER_VALUE = /^(энергоэффективность|энергопотребление|источник питания|дополнительно|значение|габариты|размеры|общие характеристики|прочее)$/i;
 /**
@@ -212,7 +217,7 @@ export function cleanRows(list: unknown): SpecRow[] {
     const otherUnit = /btu/i.test(out[i].value) !== /btu/i.test(row.value);
     if (a !== null && b !== null && !otherUnit && Math.abs(a - b) > Math.max(a, b) * 0.1) conflict.add(k);
   }
-  return out.filter((r) => !conflict.has(latin(r.label))).slice(0, 40);
+  return out.filter((r) => !conflict.has(latin(r.label))).slice(0, MAX_ROWS);
 }
 /** "1 800 Vt" → 1800; "50.1 – 70 m²" → 60.05 (oraliq o'rtasi); bir nechta son yoki son yo'q → null */
 function singleNumber(v: string): number | null {
@@ -249,7 +254,7 @@ export function mergeSpecs(base: SpecRow[], extra: SpecRow[], extraIsOfficial: b
     if (i === undefined) { idx.set(latin(r.label), out.length); out.push({ ...r }); }
     else if (extraIsOfficial) out[i] = { ...r };
   }
-  return out.slice(0, 40);
+  return out.slice(0, MAX_ROWS);
 }
 
 // ---------------------------------------------------------------- AI ko'rsatmalari
