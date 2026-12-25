@@ -1,3 +1,5 @@
+import { LABEL_WORDS, VALUE_WORDS } from './spec-dictionary';
+
 /**
  * Do'kon sahifasidagi ruscha parametr nomi va qiymatlarini yagona o'zbekcha ko'rinishga keltirish (AI'siz).
  * Nomlar bir xil bo'lgani uchun turli do'kon va modellarni yonma-yon solishtirish mumkin.
@@ -293,9 +295,9 @@ const UNITS: Array<[RegExp, string]> = [
   [/(\d)\s*полк[иа]?(?![а-яё])/gi, '$1 tokcha'], [/(\d)\s*ящик(?:а|ов)?(?![а-яё])/gi, '$1 tortma'],
   [/(\d)\s*мин(?![а-яё])/gi, '$1 daqiqa'], [/(\d)\s*комплект\S*/gi, '$1 komplekt'], [/(\d)\s*шт\.?(?![а-яё])/gi, '$1 dona'], [/(\d)\s*программ\S*/gi, '$1 dastur'], [/(\d)\s*°\s*с(?![а-яёa-z])/gi, '$1 °C'],
   [/(\d)\s*kvts?\s*\/\s*(?:yiliga|yil)/gi, '$1 kVt·soat/yil'], [/\/\s*kuniga/gi, '/sutka'], [/(\d)\s*gts(?![a-z])/gi, '$1 Hz'], [/(\d)\s*l(?![a-z])/gi, '$1 litr'],
-  [/(\d)\s*(?:квт[·*⋅ ]?ч(?:ас)?)(\/год)?(?![а-яё])/gi, '$1 kVt·soat$2'], [/(\d)\s*квт(?![а-яё])/gi, '$1 kVt'], [/(\d)\s*вт(?![а-яё])/gi, '$1 Vt'],
+  [/(\d)\s*(?:квт[·*⋅ ]?ч(?:ас)?)(\/год)?(?![а-яё])/gi, '$1 kVt·soat$2'], [/(\d)\s*квт(?![а-яё])/gi, '$1 kVt'], [/(\d)\.?\s*вт(?![а-яё])/gi, '$1 Vt'], [/(\d)\s*м[ᵌ3³]\s*\/\s*ч(?:ас)?(?![а-яё])/gi, '$1 m³/soat'], [/(\d)\s*(?:в|v)(?![а-яёa-z])/g, '$1 V'], [/(\d)\s*В(?![а-яёa-z])/g, '$1 V'], [/(\d)\s*мач/gi, '$1 mAh'], [/(\d)\s*мгц/gi, '$1 MHz'], [/(\d)\s*[рpп][аa](?![а-яёa-z])/gi, '$1 Pa'], [/(\d)\s*мпа/gi, '$1 MPa'], [/(\d)\s*динамик\S*/gi, '$1 dinamik'], [/(\d)\s*кд\/м[²2]/gi, '$1 kd/m²'], [/(\d)\s*комлект\S*/gi, '$1 komplekt'],
   [/(\d)\s*(?:литр(?:ов|а)?|л)(?![а-яё])/gi, '$1 litr'], [/(\d)\s*кг(?![а-яё])/gi, '$1 kg'], [/(\d)\s*мм(?![а-яё])/gi, '$1 mm'], [/(\d)\s*см(?![а-яё])/gi, '$1 sm'],
-  [/(\d)\s*дб(?![а-яё])/gi, '$1 dB'], [/(\d)\s*гц(?![а-яё])/gi, '$1 Hz'], [/(\d)\s*об(?:\.|оротов)?\s*\/?\s*мин(?![а-яё])/gi, '$1 ayl/daq'], [/(\d)\s*(?:кв\.?\s*м|м²|м2)(?![а-яё])/gi, '$1 m²'],
+  [/(\d)\s*(?:дб|db)(?:\s*\([аa]\))?(?![а-яёa-z])/gi, '$1 dB'], [/(\d)\s*гц(?![а-яё])/gi, '$1 Hz'], [/(\d)\s*об(?:\.|оротов)?\s*\/?\s*мин(?![а-яё])/gi, '$1 ayl/daq'], [/(\d)\s*(?:кв\.?\s*м|м²|м2)(?![а-яё])/gi, '$1 m²'],
   [/(\d)\s*(?:часов|часа|час|ч)(?![а-яё])/gi, '$1 soat'], [/(\d)\s*(?:лет|года|год|г)(?![а-яё])/gi, '$1 yil'], [/(\d)\s*(?:месяцев|месяца|мес\.?)(?![а-яё])/gi, '$1 oy'], [/(\d)\s*гб(?![а-яё])/gi, '$1 GB'], [/(\d)\s*м(?![а-яё²2])/gi, '$1 m'],
   [/\/\s*[сc]ут(?:ки)?(?![а-яё])/gi, '/sutka'], [/^до\s+(.*\d.*)$/i, '$1 gacha'], [/\/год/gi, '/yil'], [/(\d)\s*[хx]\s*(?=\d)/gi, '$1 × '],
 ];
@@ -325,7 +327,7 @@ function takeAxes(s: string): { rest: string; axes: string } | null {
 export function normalizeSpec(label: string, value: string): { label: string; value: string } {
   const joinUnits = (s: string) => s.replace(/квт\s*[/·*]?\s*ч(?:ас)?(?![а-яё])/gi, 'кВт·ч').replace(/^расположение\s+(?=сверху|снизу|сбоку)/i, '');
   let l = joinUnits(label).replace(/\s*\([^)]*не (?:более|менее)[^)]*\)/i, '').replace(/[ВB]\s*[ТT]\s*[UУ](?![a-zа-я])/gi, 'BTU').trim();
-  let v = joinUnits(value).replace(/\s+,/g, ',').trim();
+  let v = joinUnits(value.replace(/[\u2600-\u27BF\uD83C-\uDBFF\uDC00-\uDFFF\uFE0F]/g, '').trim()).replace(/\s+,/g, ',').trim();
   // "60.0" → "60", lekin versiya (Bluetooth 5.0) o'zgarmaydi
   if (!/bluetooth|usb|hdmi|верси|versiya/i.test(l)) v = v.replace(/^(\d+)[.,]0+$/, '$1');
   const inLabel = takeAxes(l);
@@ -342,7 +344,7 @@ export function normalizeSpec(label: string, value: string): { label: string; va
     if (/^[\d\s.,–-]+$/.test(v)) v = `${v.replace(/(\d)[.,]0+$/, '$1')} ${unit[1].toLowerCase() === 'w' ? 'Вт' : unit[1]}`;
   }
   const low = lower(l);
-  const name = LABELS.find(([re]) => re.test(low))?.[1];
+  const name = LABEL_WORDS[low] || LABEL_WORDS[lower(l.replace(/\s*\([^)]*\)$/, ''))] || LABELS.find(([re]) => re.test(low))?.[1];
   if (name) l = name;
   // Muzlatgichlarda "Расположение: снизу" — muzlatish kamerasi qayerda
   if (/^(расположение|joylashuvi)$/.test(low) && /^(снизу|сверху|сбоку|pastda|yuqorida|yonda)$/i.test(v)) l = 'Muzlatish kamerasi joylashuvi';
@@ -350,13 +352,14 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   if (l === 'Brend' && COUNTRY.test(v)) l = 'Ishlab chiqarilgan mamlakat';
   // "Энергопотребление: класс A+" — sarf emas, sinf
   if (name === 'Energiya sarfi') { const c = v.match(/^класс\s*([a-gа]\+*)/i); if (c) { l = 'Energiya sinfi'; v = c[1].toUpperCase().replace('А', 'A'); } }
-  v = v.split(/\s*,\s+/).map((part) => VALUES[lower(part)] || part).join(', ');
+  // Ro'yxat va "охлаждение / обогрев" ko'rinishidagi qiymatlar bo'laklab tarjima qilinadi
+  v = v.replace(/[.;]\s*$/, '').split(/(\s*[,;]\s+|\s+\/\s+)/).map((part, i) => (i % 2 ? part.replace(';', ',') : VALUES[lower(part)] || VALUE_WORDS[lower(part)] || part)).join('');
   for (const [re, to] of UNITS) v = v.replace(re, to);
   if (l === 'Iqlim sinfi') v = v.replace(/^класс\s+/i, '');
   if (l === 'Energiya sinfi') v = v.replace(/^(klass|класс)\s+/i, '');
   if (axes && /\d/.test(v)) v = `${v} (${axes})`;
   if (btu && (/^(sovutish|isitish) quvvati$/i.test(l) || /^btu$/i.test(l))) l = `${/^btu$/i.test(l) ? 'Sovutish quvvati' : l} (BTU)`;
-  if (l === 'Havo oqimi' && /^\d+$/.test(v)) v = /м[3³]/i.test(label) ? `${v} m³/soat` : v;
+  if (l === 'Havo oqimi' && /^\d+$/.test(v)) v = /м\s*[3³ᵌ]/i.test(label) ? `${v} m³/soat` : v;
   // "Quvvati: 12 BTU" — konditsionerning sovutish quvvati
   if (/^quvvat(i|)$/i.test(l) && /btu/i.test(v)) { l = 'Sovutish quvvati (BTU)'; const n = v.match(/\d[\d ]*/)?.[0].replace(/ /g, '') || ''; v = n.length <= 2 ? `${n} 000` : n.replace(/(\d)(?=(\d{3})+$)/g, '$1 '); }
   // "9" — 9 000 BTU ning do'konlardagi qisqa yozilishi

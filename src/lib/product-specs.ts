@@ -152,6 +152,9 @@ const HEADER_VALUE = /^(энергоэффективность|энергопо�
  */
 const SHAPE: Array<[RegExp, (v: string) => boolean]> = [
   [/ soni$|^(shovqin darajasi|quvvat|siqish tezligi|yuklash hajmi|chang idishi hajmi|kafolat|energiya sarfi|yangilanish chastotasi|xona maydoni|eni|balandligi|chuqurligi|(sovutish|muzlatish) kamerasi hajmi|sovutish quvvati.*|isitish quvvati|elektr sarfi.*|suv sarfi|vesa olchami|ekran diagonali)$/, (v) => /\d/.test(v)],
+  // Birligi yozilmagan kichik son ("Quvvati: 18") nimani bildirishi noma'lum
+  [/^quvvati?$/, (v) => /\d/.test(v) && !/^\d{1,2}$/.test(v)],
+  [/^(izoh|kommentariy|sharh)/, () => false],
   [/^(umumiy hajm|hajmi)$/, (v) => /\d/.test(v) && !/^\d+\s*-\s*\d{3} litr$/.test(v)],
   [/^ogirligi$/, (v) => /\d/.test(v) && !/["”]/.test(v)],
   [/^olchamlari$/, (v) => (v.match(/\d+/g) || []).length >= 2],
@@ -197,6 +200,8 @@ export function cleanRows(list: unknown): SpecRow[] {
     if (!/^[a-zа-яёўқғҳ\d]/i.test(row.label) || EMPTY_VALUE.test(row.value)) continue;
     // Tavsifdagi bo'lim sarlavhasi qiymat bo'lib qolmasin; sarf har doim son bilan yoziladi
     if (HEADER_VALUE.test(row.value) || (row.label === 'Energiya sarfi' && !/\d/.test(row.value))) continue;
+    // Do'kon e'loni va uzun reklama gaplari parametr emas
+    if (/^(наличие|работаем с|импортная сборка|преимущества|документация|микроволновая печь)/i.test(row.label) || (/[а-яё]/i.test(row.label) && row.value.length > 70)) continue;
     if (!fits(row) || /^0( |$)(kg|litr)?/.test(row.value) || /технические характеристики/i.test(row.value)) continue;
     if (AMBIGUOUS.test(latin(row.label)) || /\d.*(dan kam|dan kop)$/.test(latin(row.value))) continue;
     const k = latin(row.label);
@@ -316,6 +321,8 @@ function pageIsAbout(html: string, title: string): boolean {
   return heads.some((h) => {
     const i = h.indexOf(m.code);
     // "hd276fn" sahifasi "hd276fnd" bo'lib chiqmasin
+    const rest = i >= 0 ? h.slice(i + m.code.length) : '';
+    if (/^(pro|max|plus|lite|ultra)/.test(rest)) return false; // "55E7Q" sahifasi "55E7Q Pro" bo'lib chiqmasin
     return i >= 0 && !/^(nd|d)(?![a-z]*x)/.test(h.slice(i + m.code.length, i + m.code.length + 3));
   });
 }
