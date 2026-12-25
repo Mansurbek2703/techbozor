@@ -142,7 +142,6 @@ const CORE: Record<string, Array<[string, RegExp]>> = {
   generic: [['Quvvat', /quvvat|moshnost|elektr taminoti|kuchlanish/], ['O‘lchamlari', /olcham|balandli[kg]|(^|\W)eni|razmer|gabarit|hajm|obyom|obem/]],
 };
 CORE.freezer = CORE.fridge;
-CORE.robot_vacuum = CORE.vacuum;
 CORE.dryer = [CORE.washing[0], CORE.washing[3], CORE.washing[4]];
 const MIN_ROWS = 8;
 
