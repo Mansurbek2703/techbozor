@@ -60,6 +60,26 @@ test('model bo‘yicha qidiruv: turi do‘kon sarlavhalaridan olinadi, boshqa mo
   assert.strictEqual(q.onlyRequestedModel(items, 'Artel ZX999').exact, false); assert.strictEqual(q.onlyRequestedModel(items, 'Artel').exact, null);
 });
 
+test('AI o‘lchamni yoki ortiqcha so‘zni majburiy qilsa ham texnika qidiruvi bo‘sh qaytmaydi', () => {
+  const items = [it('Холодильник Artel HD 395 FWEN, 305 л', 4500000, 'Glotr', 'https://glotr.uz/artel-hd395-p-1/'), it('Холодильник Samsung RB30, 311 литров', 6500000, 'Glotr', 'https://glotr.uz/samsung-rb30-p-2/'), it('Холодильник Premier PRM-96, 87 л', 1700000, 'Glotr', 'https://glotr.uz/premier-prm96-p-3/')];
+  for (const terms of [[['muzlatgich', 'холодильник'], ['300 litr', '300 l', '300']], [['muzlatgich'], ['sig‘imli', 'вместительный']]]) {
+    const r = q.assessResults(items, { ...q.ruleIntent('muzlatgich 300 litr'), requiredTerms: terms, source: 'llm' }, 'muzlatgich 300 litr');
+    assert.deepStrictEqual(r.items.map((x) => x.priceNumber).sort(), [4500000, 6500000], JSON.stringify(r.stats));
+  }
+  for (const text of ['havo tozalagich h13', 'usb c 65w']) assert.strictEqual(q.queryModelCode(text), null, text);
+});
+
+test('kir yuvish kukuni mashina emas: arzonligi uchun "kir yuvish mashinasi" boshida chiqmaydi', () => {
+  const r = q.assessResults([it('Стиральный порошок Persil Professional', 503978, 'Alif Shop', 'https://alifshop.uz/moderated-offer/persil-1'), it('Детский стиральный порошок Ушастый Нянь, 4,5 кг', 542055, 'Alif Shop', 'https://alifshop.uz/moderated-offer/nyan-1'), it('Стиральная машина Artel SE25 Mini', 589000, 'Alif Shop', 'https://alifshop.uz/moderated-offer/se25-1')], q.ruleIntent('kir yuvish mashinasi'), 'kir yuvish mashinasi');
+  assert.deepStrictEqual(r.items.map((x) => x.priceNumber), [589000]);
+});
+
+test('oq konditsioner ham konditsioner, kir konditsioneri esa emas', () => {
+  const { classifyTitle } = lib('appliances');
+  for (const t of ['Кондиционер Artel Marvarid 12 Inverter, белый', 'Konditsioner Hofmann 12 white', 'Кондиционер Shivaki Elegant 12 INV, белая', 'Konditsioner Artel 12 beliy', 'Konditsioner Midea belyy', 'Кондиционер TCL бежево-белый']) { const c = classifyTitle(t); assert(c.kind === 'product' && c.type && c.type.key === 'ac', t); }
+  for (const t of ['Кондиционер для белья Lenor 1 л', 'Кондиционер для детского белья', 'Kir uchun konditsioner Vernel', 'Кондиционер-ополаскиватель для белья', 'Бальзам-кондиционер для волос']) assert(!(classifyTitle(t).kind === 'product' && classifyTitle(t).type?.key === 'ac'), t);
+});
+
 test('macbook laminat: sahifalar, 136 so‘m, 131 trln so‘m, Lenovo noutbuklar tashlanadi; plenkalar qoladi', () => {
   const intent = { ...q.ruleIntent('macbook laminat'), requiredTerms: [['macbook', 'макбук'], ['plenka', 'laminat', 'пленк', 'покрыти', 'наклейк', 'skin']], wantsAccessory: true, priceMin: 50000, priceMax: 400000, source: 'llm' };
   const r = q.assessResults([

@@ -1829,8 +1829,14 @@ export function parseAlifHtml(html: string, query: string, catKey: string, targe
 
 async function searchAlifDirect(query: string, catKey: string, targetRegion: string): Promise<SerpProductItem[]> {
   const term = toRussianQuery(query) || query;
-  const html = await fetchStoreHtml(`https://alifshop.uz/search?search_request=${encodeURIComponent(term)}`, 5000);
-  return parseAlifHtml(html, query, catKey, targetRegion);
+  const page = `https://alifshop.uz/search?search_request=${encodeURIComponent(term)}`;
+  const type = parseQueryType(query).type;
+  // Qidiruv sahifasida faqat 20 ta "ommabop" taklif bor, eng arzoni ular orasida bo'lmasligi mumkin: texnikada arzonidan boshlab ham so'raladi.
+  // Quyi narx — ehtiyot qismlar (shlang, tortma) sahifani to'ldirib qo'ymasligi uchun. Do'kon ikkala chegarani ham, tiyinda kutadi
+  const pages = [page, ...(type?.household ? [`${page}&price_order=cheap-first&min_price=${type.minPrice * 100}&max_price=${1e12}`] : [])];
+  const found = await Promise.all(pages.map((u) => fetchStoreHtml(u, u === page ? 5000 : 2800).then((html) => parseAlifHtml(html, query, catKey, targetRegion)).catch((e) => { if (u === page) throw e; return [] as SerpProductItem[]; })));
+  const seen = new Set<string>();
+  return found.flat().filter((it) => !seen.has(it.link) && Boolean(seen.add(it.link)));
 }
 
 /**

@@ -251,7 +251,7 @@ export function alternativeIntent(intent: SearchIntent): SearchIntent | null {
 
 // ---------------------------------------------------------------- 1b) model bo'yicha aniqlik
 /** Model indeksi emas: gaz markasi, o'lcham, miqdor */
-const NOT_MODEL = /^(r(22|32|134a?|290|410a?|600a?)|\d+[a-z']+|\d+x\d+\w*|wifi\d*|ip[x\d]\d|usb\d*|hdmi\d*)$/;
+const NOT_MODEL = /^(r(22|32|134a?|290|410a?|600a?)|\d+[a-z']+|\d+x\d+\w*|wifi\d*|ip[x\d]\d|usb\d*|hdmi\d*|h1[0-4])$/;
 const NOT_MODEL_PREFIX = /^(tv|led|qled|oled|lcd|uhd|mi|tcl|aux|ram|ssd|hdd|usb|wifi|btu|ta|va|dan|eng|no|to|do|ot|na|dlya|uy|uchun|smart|full|mini|pro|max|plus|note|seri\w*|gen)$/;
 
 /** So'rovdagi model indeksi, ajratgichsiz: "Artel SE25" → "se25", "artel hs 228" → "hs228". Bo'lmasa null */
@@ -262,7 +262,7 @@ export function queryModelCode(rawQuery: string): string | null {
     const w = words[i];
     if (w.length >= 3 && /[a-z]/.test(w) && /\d/.test(w) && !NOT_MODEL.test(w)) return w;
     const next = words[i + 1] || '';
-    if (/^[a-z]{1,4}$/.test(w) && /^\d{2,5}[a-z]*$/.test(next) && !BRANDS.test(w) && !STOP.has(w) && !NOT_MODEL_PREFIX.test(w) && !NOT_MODEL.test(w + next) && !/^\d+(kg|l|litr\w*|gb|tb|sm|vt|btu|dyuym\w*|duym\w*)$/.test(next)) return w + next;
+    if (/^[a-z]{1,4}$/.test(w) && /^\d{2,5}[a-z]*$/.test(next) && !BRANDS.test(w) && !STOP.has(w) && !NOT_MODEL_PREFIX.test(w) && !NOT_MODEL.test(w + next) && !/^\d+(kg|l|litr\w*|gb|tb|sm|mm|vt|w|btu|hz|gts|mah|dyuym\w*|duym\w*)$/.test(next)) return w + next;
   }
   return null;
 }
@@ -373,6 +373,7 @@ export function extractBudget(rawQuery: string): { maxSom: number | null; query:
   return { maxSom: null, query: q.trim() };
 }
 
+const SIZE_TERM = /^\d+(\s?(l|litr\w*|litrli|kg|kilo\w*|dyuym\w*|duym\w*|inch\w*|sm|btu|vt|w|m2|kv))?$/;
 const GENERIC_PLURAL = /(кондиционеры|холодильники|морозильники|телевизоры|пылесосы|машины|плиты|печи|водонагреватели|обогреватели|вентиляторы|чайники|утюги|(muzlatgich|konditsioner|televizor|changyutgich|changyutkich|mashina|plita|isitgich|choynak|dazmol)lar)(?![a-zа-яё])/i;
 
 export function assessResults(items: SerpProductItem[], intent: SearchIntent, rawQuery = ''): { items: AssessedItem[]; stats: AssessmentStats } {
@@ -420,7 +421,8 @@ export function assessResults(items: SerpProductItem[], intent: SearchIntent, ra
     }
     if (brandTerms && !brandTerms.some((term) => termMatches(tN, tC, term))) { drop('brend_mos_emas'); continue; }
     if (accTerms && !accTerms.some((term) => termMatches(tN, tC, term))) { drop('aksessuar_turi_mos_emas'); continue; }
-    const groups = intent.requiredTerms.filter((g) => !typeGroup(g));
+    // O'lcham ("300 litr", "7 kg") alohida, A2 bosqichida tekshiriladi: AI uni majburiy so'z qilib yuborsa, sarlavhada aynan shu yozuv bo'lmaydi
+    const groups = intent.requiredTerms.filter((g) => !typeGroup(g) && !(wanted?.household && g.every((t) => SIZE_TERM.test(normText(t)))));
     const matched = groups.filter((g) => g.some((term) => termMatches(tN, tC, term))).length;
     const rel = groups.length ? matched / groups.length : 1;
     // Sarlavhada tur so'zi yo'q ("LG GC-B257SSUV"): faqat so'ralgan model aynan mos kelsa ishonchli
@@ -461,6 +463,8 @@ export function assessResults(items: SerpProductItem[], intent: SearchIntent, ra
     const loose = stage1.filter((x) => x.rel >= 0.5);
     if (loose.length > stage2.length) { stage2 = loose; relaxed = true; }
   }
+  // Texnika turi va brendi tasdiqlangan, faqat AI o'ylagan qo'shimcha so'z topilmadi: bo'sh ekran o'rniga shu turdagi takliflar
+  if (!stage2.length && stage1.length && wanted?.household && !queryModelCode(rawQuery) && !intent.wantsAccessory) { stage2 = stage1.filter((x) => !x.untyped); relaxed = true; }
   for (const x of stage1) if (!stage2.includes(x)) drop('mos_emas');
 
   // C. Narx: niyatdagi bozor oralig'i (keng chegarada) va natijalar medianasiga nisbatan chetga chiqqanlar
