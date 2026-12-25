@@ -383,7 +383,9 @@ export function cleanRows(list: unknown, title = '', type: string | null = null)
     const text = /funksiya|xususiyat|texnologiya|rejimlar|dasturlar|komplekt/.test(k);
     if (a !== null && b !== null && !otherUnit && !text && Math.abs(a - b) > Math.max(a, b) * 0.1) conflict.add(k);
   }
-  return powerAgrees(out.filter((r) => !conflict.has(latin(r.label)))).slice(0, MAX_ROWS);
+  const clean = out.filter((r) => !conflict.has(latin(r.label)));
+  // Nomda quvvat yozilgan bo'lsa, BTU va kVtning qaysi biri to'g'ri ekanini agreesWithTitle hal qiladi
+  return (titleBtu(title) ? clean : powerAgrees(clean)).slice(0, MAX_ROWS);
 }
 /** Quvvat vattda: "2 kVt" → 2000 */
 const watts = (v: string): number | null => { const n = singleNumber(v); return n !== null && /\d\s*(kvt|kw|квт)(?!·)/i.test(v) ? n * 1000 : n; };
@@ -401,23 +403,28 @@ function upperNumber(v: string): number | null {
 }
 
 /**
- * Konditsionerda 1 000 BTU ≈ 0,293 kVt. "60 000 BTU" yonida "2.45 kVt" yozilgan bo'lsa, kVt boshqa buyumniki: 30% dan ko'p farqda
- * vattdagi qator tashlanadi. Isitish quvvati ko'proq bo'lishi mumkin (inverterda ikki baravargacha). `sure` — ishonchliroq
- * manbaning vatti: u bilan zid bo'lsa, aksincha BTU tashlanadi.
+ * Konditsionerda 1 000 BTU ≈ 0,293 kVt. 30% dan ko'p farq qilsa, ikkalasidan biri boshqa buyumniki. Isitish ko'proq bo'lishi
+ * mumkin (inverterda ikki baravargacha). Ikki manba birlashtirilganda (`sure` — ishonchlirog'ining qatorlari) ishonchsizi tashlanadi.
+ * Bitta manbaning o'zida zid bo'lsa: vatt BTU ga mos elektr sarfiga teng bo'lsa, u sarf (faqat vatt tashlanadi), aks holda ikkalasi ham.
  */
-function powerAgrees(rows: SpecRow[], sure: SpecRow[] = []): SpecRow[] {
+function powerAgrees(rows: SpecRow[], sure?: Set<SpecRow>): SpecRow[] {
   const btuRow = rows.find((r) => r.label === 'Sovutish quvvati (BTU)');
   const btu = btuRow ? upperNumber(btuRow.value) : null;
   if (!btuRow || !btu || btu < 5000) return rows;
-  const wrong = (r: SpecRow) => {
-    const kind = r.label.match(/^(Sovutish|Isitish) quvvati$/)?.[1];
-    const n = kind ? upperNumber(r.value) : null;
-    if (n === null || !/\d\s*(vt|w|kvt|kw)(?![a-z·])/i.test(r.value)) return false;
-    const ratio = (/\d\s*(kvt|kw)/i.test(r.value) ? n * 1000 : n) / (btu * 0.293);
-    return ratio < 0.7 || ratio > (kind === 'Isitish' ? 2 : 1.3);
+  const share = (r: SpecRow): number | null => {
+    const n = /^(Sovutish|Isitish) quvvati$/.test(r.label) ? upperNumber(r.value) : null;
+    if (n === null || !/\d\s*(vt|w|kvt|kw)(?![a-z·])/i.test(r.value)) return null;
+    return (/\d\s*(kvt|kw)/i.test(r.value) ? n * 1000 : n) / (btu * 0.293);
   };
-  if (!sure.includes(btuRow) && sure.some((r) => r.label === 'Sovutish quvvati' && wrong(r))) return rows.filter((r) => r !== btuRow);
-  return rows.some(wrong) ? rows.filter((r) => !wrong(r)) : rows;
+  const wrong = (r: SpecRow) => { const x = share(r); return x !== null && (x < 0.7 || x > (r.label === 'Isitish quvvati' ? 2 : 1.3)); };
+  const cooling = rows.find((r) => r.label === 'Sovutish quvvati' && wrong(r));
+  if (sure) {
+    if (!sure.has(btuRow) && cooling && sure.has(cooling)) return rows.filter((r) => r !== btuRow);
+    return sure.has(btuRow) ? rows.filter((r) => sure.has(r) || !wrong(r)) : rows;
+  }
+  if (!rows.some(wrong)) return rows;
+  const x = cooling ? (share(cooling) as number) : null;
+  return rows.filter((r) => !wrong(r) && (r !== btuRow || x === null || (x >= 0.2 && x <= 0.5)));
 }
 
 /** Bo'sh joylarni to'ldiradi; rasmiy manba qiymati do'konnikidan ustun turadi */
@@ -462,7 +469,7 @@ export function mergeSpecs(base: SpecRow[], extra: SpecRow[], extraIsOfficial: b
     else if (extraIsOfficial) out[i] = { ...r };
   }
   const trusted = new Set((extraIsOfficial ? extra : base).map((r) => r.label));
-  return powerAgrees(out, out.filter((r) => trusted.has(r.label))).slice(0, MAX_ROWS);
+  return powerAgrees(out, new Set(out.filter((r) => trusted.has(r.label)))).slice(0, MAX_ROWS);
 }
 
 // ---------------------------------------------------------------- AI ko'rsatmalari
@@ -920,9 +927,13 @@ const regionKey = (title: string): string | null => {
 };
 
 /** Sarlavhadagi konditsioner quvvati, ming BTU: "ALBA PRO 18LV" → 18, "PROCOOL 24.000" → 24. Ikki xil son bo'lsa — noma'lum */
+const AC_SIZES = [7, 9, 12, 18, 24, 30, 36, 48, 60, 96];
 export function titleBtu(title: string): number | null {
+  // Beko indeksida uch xonali son: BBVCM 180 — 18 000, BBFEA 095 — 9 000
+  const beko = latin(title).match(/(?:^|[^a-z0-9])bb[a-z]{2,4}[ -]?(07|09|12|18|24|30|36)\d(?!\d)/);
+  if (beko) return Number(beko[1]);
   const t = latin(title).replace(/(\d{1,2})[ .]?000(?!\d)/g, ' $1 ').replace(/(^|[^a-z0-9])r-?\d{2,3}a?(?![a-z0-9])/g, ' ').replace(/\d+\s*(m2|m²|kv|v|w|vt)(?![a-z0-9])/g, ' ');
-  const sizes = (x: string) => x.match(/(?<![\d.])(0?7|0?9|12|18|24|30|36|48|60)(?![\d.])/g) || [];
+  const sizes = (x: string) => x.match(/(?<![\d.])(0?7|0?9|12|18|24|30|36|48|60|96)(?![\d.])/g) || [];
   // "7TECH 7AC4G12WS2": harfga yopishgan yakka 7 yoki 9 — brend yoki indeksning bo'lagi, agar boshqa o'lcham yozilgan bo'lsa
   const bare = sizes(t.replace(/(?<![a-z\d])[79](?=[a-z]{2})(?!btu|bte)/g, ' '));
   const found = new Set((bare.length ? bare : sizes(t)).map(Number));
@@ -983,6 +994,8 @@ export function agreesWithTitle(title: string, type: string | null, rows: SpecRo
     if (/maydoni$/.test(l)) { if (Array.from(r.value.matchAll(/\d+(?:[.,]\d+)?/g)).some(([x]) => fitsRoom(parseFloat(x.replace(',', '.')), btu))) out.push(r); continue; }
     const inBtu = /btu/.test(l + v);
     const thousands = inBtu ? n / 1000 : (/\dkvt/.test(v.replace(/\s/g, '')) ? n * 1000 : n) / 293;
+    // 24 lik modelda "18 000 BTU" — qo'shni o'lchamning sahifasidan
+    if (inBtu && !heat && singleNumber(r.value) === n && thousands !== btu && AC_SIZES.includes(thousands)) continue;
     if (near(thousands, heat)) { out.push(r); continue; }
     // "Isitish quvvati: 19300 Vt" 18 lik modelda — bu vatt emas, BTU
     const label = `${heat ? 'Isitish' : 'Sovutish'} quvvati (BTU)`;

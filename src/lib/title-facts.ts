@@ -20,7 +20,7 @@ export function factsFromTitle(title: string, category?: string | null): SpecRow
     [/(?:^|[^\d.])(\d{1,2}(?:[.,]\d+)?)\s?kg\s?\/?\s?(?:min|daq)/, 'Unumdorligi', (m) => `${m[1].replace(',', '.')} kg/daq`],
     [/(?:^|[^\d.])(\d{2,3})[\s-]?(?:"|″|dyuym|duym|dyum|inch)/, 'Ekran diagonali', (m) => `${m[1]} dyuym`],
     [/(\d{1,2}[ .]?\d{3})\s?btu/, 'Sovutish quvvati (BTU)', (m) => m[1].replace(/[ .]/g, ' ')],
-    [/(\d{3,4})\s?(?:vt|w)\b/, 'Quvvat', (m) => `${m[1]} Vt`],
+    [/(?:^|[^\da-z.,])([1-9]\d{2,3})\s?(?:vt|w)\b/, 'Quvvat', (m) => `${m[1]} Vt`],
   ];
   const lt = latin(title);
   const used = new Set<string>();

@@ -820,15 +820,26 @@ test('parametrlar: konditsioner nomiga zid qatorlar tashlanadi, BTU nomi ostidag
   assert.deepStrictEqual(kept('Кондиционер Samsung 18K Geo', ['Охлаждающая способность (BTU/ч)', '12000'], ['Sovutish quvvati (BTU)', '18 000']), ['Sovutish quvvati (BTU)=18 000']);
 });
 
-test('konditsioner: BTU bilan kVt zid bo‘lsa kVt ko‘rsatilmaydi; tire minus emas; "Производительность, BTU: 12" — 12 000', () => {
+test('konditsioner: BTU bilan kVt zid bo‘lsa nomdagi quvvatga mosi qoladi, nom aytmasa ikkalasi ham yashiriladi; tire minus emas; "Производительность, BTU: 12" — 12 000', () => {
   const { cleanRows, agreesWithTitle, mergeSpecs } = lib('product-specs');
   const { normalizeSpec } = lib('spec-names');
   const r = (label, value) => ({ label, value });
   const show = (rows) => rows.map((x) => `${x.label}=${x.value}`);
+  const good0 = () => r('Sovutish quvvati (BTU)', '12 000');
   const btu = r('Sovutish quvvati (BTU)', '60 000');
   const [cold, warm] = [r('Sovutish quvvati', '2.45 kVt'), r('Isitish quvvati', '2.54 kVt')];
-  assert.deepStrictEqual(show(cleanRows([btu, cold, warm])), ['Sovutish quvvati (BTU)=60 000']);
-  assert.deepStrictEqual(show(agreesWithTitle('Кондиционер AUX ASF-H22A4/Y3R1', 'ac', [cold, btu, warm])), ['Sovutish quvvati (BTU)=60 000']);
+  assert.deepStrictEqual(show(cleanRows([btu, cold, warm])), []);
+  assert.deepStrictEqual(show(agreesWithTitle('Кондиционер AUX ASF-H22A4/Y3R1', 'ac', [cold, btu, warm])), []);
+  // Nomdagi son hal qiladi
+  const kw = (v) => r('Sovutish quvvati', v);
+  const says = (v) => r('Sovutish quvvati (BTU)', v);
+  assert.deepStrictEqual(show(agreesWithTitle('Колонный кондиционер Midea FST/MFA 96 000 BTU', 'ac', [btu, kw('28 kVt')])), ['Sovutish quvvati=28 kVt']);
+  assert.deepStrictEqual(show(agreesWithTitle('Кондиционер Beko BBVCM 180/BBVCM 181 Inverter', 'ac', [says('12 000'), kw('5.1 kVt')])), ['Sovutish quvvati=5.1 kVt']);
+  assert.deepStrictEqual(show(agreesWithTitle('Кондиционер Gree Iceberg 24 Inverter', 'ac', [says('18 000')])), []);
+  assert.deepStrictEqual(show(agreesWithTitle('Кондиционер Gree Iceberg 24 Inverter', 'ac', [says('24 000'), kw('7 kVt')])), ['Sovutish quvvati (BTU)=24 000', 'Sovutish quvvati=7 kVt']);
+  // Vatt aslida elektr sarfi bo'lsa, BTU qoladi
+  assert.deepStrictEqual(show(cleanRows([good0(), kw('1100 Vt')])), ['Sovutish quvvati (BTU)=12 000']);
+  assert.strictEqual(normalizeSpec('Охлаждающая способность (BTU/ч)', '09 000').value, '9 000');
   const good = [r('Sovutish quvvati (BTU)', '12 000'), r('Sovutish quvvati', '3510 Vt'), r('Isitish quvvati', '5.4 kVt'), r('Elektr sarfi (sovutish)', '1090 Vt')];
   assert.strictEqual(cleanRows(good).length, 4);
   assert.strictEqual(cleanRows([good[0], r('Sovutish quvvati', '0.9-3.8 kVt')]).length, 2);
