@@ -41,6 +41,25 @@ test('samsung a15: Ozon kategoriyasi (15 so‘m), g‘ilof va kategoriya sahifal
   assert(r.stats.dropped.aksessuar === 1 && r.stats.dropped.narx_yaroqsiz === 1 ? true : r.stats.dropped.mahsulot_emas_sahifa >= 0);
 });
 
+test('model bo‘yicha qidiruv: turi do‘kon sarlavhalaridan olinadi, boshqa modelning arzon narxi chiqmaydi', () => {
+  for (const [text, code] of [['Artel SE25', 'se25'], ['artel se 25', 'se25'], ['Artel HS 228', 'hs228'], ['LG P12SP', 'p12sp'], ['Artel kir yuvish mashinasi SE25', 'se25'], ['samsung a15', 'a15'], ['Artel ART-0660', 'art0660'],
+    ['konditsioner 12', null], ['konditsioner r32', null], ['samsung televizor 55 dyuym', null], ['Artel tv 43', null], ['samsung 256gb', null], ['muzlatgich 300 litr', null], ['lg 55', null], ['Artel kir yuvish mashinasi', null], ['konditsioner 12lik inverter', null]])
+    assert.strictEqual(q.queryModelCode(text), code, text);
+  for (const [title, code, has] of [['Стиральная машина Artel SE-25 2,5кг', 'se25', true], ['Artel SE250', 'se25', false], ['Кондиционер LG P12SP2', 'p12sp', false], ['Кондиционер LG P12SP (Dual Cool)', 'p12sp', true], ['Artel HS228RND', 'hs228', true], ['Вытяжка Artel 0660 Rainbow', 'art0660', true], ['Samsung WW80J6210', 'ww80', true], ['Artel ART-0960', 'art0660', false]])
+    assert.strictEqual(q.titleHasModel(title, code), has, title);
+  const items = [it('Стиральная машина Artel SE25 Mini', 699000, 'Alif Shop', 'https://alifshop.uz/moderated-offer/a-1'), it('Artel SE25 Mini 2,5 kg yarimavtomat kir yuvish mashinasi', 639000, 'Asaxiy', 'https://asaxiy.uz/product/artel-se25-mini'),
+    it('Холодильник Artel HS 117 RN', 1891000, 'MaxProfit', 'https://maxprofit.uz/mahsulot/hs117'), it('Стиральная машина Artel TC60', 500000, 'Glotr', 'https://glotr.uz/artel-tc60-p-1/')];
+  const guessed = { ...q.ruleIntent('Artel SE25'), brand: 'Artel', model: 'SE25', applianceKey: 'fridge', product: 'muzlatgich', requiredTerms: [['artel'], ['se25']], priceMin: 2000000, priceMax: 9000000, source: 'llm' };
+  const real = q.intentFromTitles(guessed, 'Artel SE25', items);
+  assert.strictEqual(real.applianceKey, 'washing');
+  const shown = q.onlyRequestedModel(q.assessResults(items, real, 'Artel SE25').items, 'Artel SE25');
+  assert.deepStrictEqual(shown.items.map((x) => x.priceNumber).sort(), [639000, 699000]); assert.strictEqual(shown.exact, true);
+  // Foydalanuvchi turini o'zi yozsa yoki model hech qayerda bo'lmasa — tur o'zgarmaydi, o'xshashlari ochiq belgilanadi
+  assert.strictEqual(q.intentFromTitles(guessed, 'Artel muzlatgich SE25', items), guessed);
+  assert.strictEqual(q.intentFromTitles(guessed, 'Artel ZX999', items), guessed);
+  assert.strictEqual(q.onlyRequestedModel(items, 'Artel ZX999').exact, false); assert.strictEqual(q.onlyRequestedModel(items, 'Artel').exact, null);
+});
+
 test('macbook laminat: sahifalar, 136 so‘m, 131 trln so‘m, Lenovo noutbuklar tashlanadi; plenkalar qoladi', () => {
   const intent = { ...q.ruleIntent('macbook laminat'), requiredTerms: [['macbook', 'макбук'], ['plenka', 'laminat', 'пленк', 'покрыти', 'наклейк', 'skin']], wantsAccessory: true, priceMin: 50000, priceMax: 400000, source: 'llm' };
   const r = q.assessResults([

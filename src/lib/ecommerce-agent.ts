@@ -1,4 +1,4 @@
-import { analyzeIntent, assessResults, enrichImages, writeAnalysis, factualSummary, alternativeIntent, pickAcrossStores, requestedSizes, extractBudget, normText, AssessedItem } from './search-quality';
+import { analyzeIntent, assessResults, enrichImages, writeAnalysis, factualSummary, alternativeIntent, pickAcrossStores, intentFromTitles, onlyRequestedModel, requestedSizes, extractBudget, normText, AssessedItem } from './search-quality';
 import { correctQuery, getAppliance } from './appliances';
 import { searchCatalogOffers, buildClarification, type ClarifyData } from './catalog';
 import { recordPrices } from './storage';
@@ -1479,10 +1479,9 @@ export async function runEcommerceAgentPipeline(
     // 1) AI so'rovni tuzilgan niyatga aylantiradi (OpenAI asosiy); yiqilsa qoidaga asoslangan niyat
     // AI so'rovni tahlil qilayotgan paytda do'konlar asl so'rov bo'yicha allaqachon qidirila boshlaydi (vaqt tejaladi)
     const prefetch = searchLocalProducts(searchQuery, undefined, targetRegion, [], { webFallback: false }).catch(() => [] as SerpProductItem[]);
-    const intent = await analyzeIntent(searchQuery);
-    const appliance = getAppliance(intent.applianceKey);
-    const categoryKey = detectCategoryKey(appliance ? appliance.uz : `${intent.product} ${searchQuery}`, intent.categoryKey);
-    const isElectronic = ['konditsioner', 'televizor', 'muzlatgich', 'kir_yuvish', 'elektr_choynak', 'telefon', 'noutbuk'].includes(categoryKey);
+    let intent = await analyzeIntent(searchQuery);
+    let appliance = getAppliance(intent.applianceKey);
+    let categoryKey = detectCategoryKey(appliance ? appliance.uz : `${intent.product} ${searchQuery}`, intent.categoryKey);
 
     // 2) Niyatdagi qidiruv iboralari bo'yicha parallel qidiruv
     const tIntent = Date.now() - t0;
@@ -1539,6 +1538,16 @@ export async function runEcommerceAgentPipeline(
     });
     raw = raw.concat(fromCatalog);
 
+    // Faqat brend va model yozilgan bo'lsa, tur AI taxminidan emas, shu modelni sotayotgan do'konlar sarlavhasidan olinadi
+    const real = intentFromTitles(intent, searchQuery, raw);
+    if (real !== intent) {
+      console.log('[agent] tur sarlavhalardan aniqlandi:', searchQuery, intent.applianceKey, '→', real.applianceKey);
+      intent = real;
+      appliance = getAppliance(intent.applianceKey);
+      categoryKey = detectCategoryKey(intent.product, null);
+    }
+    const isElectronic = ['konditsioner', 'televizor', 'muzlatgich', 'kir_yuvish', 'elektr_choynak', 'telefon', 'noutbuk'].includes(categoryKey);
+
     // 3) Har natijani baholash: moslik, narx, sahifa turi, aksessuar → ishonchsizlari tashlanadi
     let assessed = assessResults(raw, intent, searchQuery);
     let webUsed = webFirst;
@@ -1560,6 +1569,12 @@ export async function runEcommerceAgentPipeline(
         assessed = { items: altAssessed.items.map(i => ({ ...i, confidence: Math.min(i.confidence, 0.6), badges: ['O‘xshash model', ...(i.badges || [])] })), stats: { ...altAssessed.stats, relaxed: true } };
         alternatives = true;
       }
+    }
+    const asked = onlyRequestedModel(assessed.items, searchQuery);
+    if (asked.exact) assessed = { ...assessed, items: asked.items };
+    else if (asked.exact === false && !alternatives && assessed.items.length) {
+      alternatives = true;
+      assessed = { ...assessed, items: asked.items.map((i) => ({ ...i, confidence: Math.min(i.confidence, 0.6), badges: ['O‘xshash model', ...(i.badges || [])] })) };
     }
     const tSearch = Date.now() - t0 - tIntent;
     // Byudjet aytilgan bo'lsa — faqat shu narxgacha bo'lgan takliflar (bittasi ham bo'lmasa, hammasi ko'rsatiladi va ochiq aytiladi)
@@ -1615,7 +1630,7 @@ export async function runEcommerceAgentPipeline(
       const energy = calculateEnergyMetrics(categoryKey);
       const rule = CATEGORY_RULES[categoryKey] || CATEGORY_RULES['boshqa'];
       const regNote = rule.regional_insight[targetRegion] || rule.regional_insight['default'];
-      const headline = analysis.text;
+      const headline = alternatives && analysis.provider === 'deferred' ? `«${searchQuery}» modeli do‘konlarda topilmadi. O‘xshash modellar ko‘rsatildi. ${analysis.text}` : analysis.text;
 
       const economistInsight: EconomistInsight = {
         headline,

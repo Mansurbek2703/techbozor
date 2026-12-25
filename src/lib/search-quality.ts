@@ -249,6 +249,70 @@ export function alternativeIntent(intent: SearchIntent): SearchIntent | null {
   return { ...intent, model: null, requiredTerms: groups, queries: [q], confidence: Math.min(intent.confidence, 0.5) };
 }
 
+// ---------------------------------------------------------------- 1b) model bo'yicha aniqlik
+/** Model indeksi emas: gaz markasi, o'lcham, miqdor */
+const NOT_MODEL = /^(r(22|32|134a?|290|410a?|600a?)|\d+[a-z']+|\d+x\d+\w*|wifi\d*|ip[x\d]\d|usb\d*|hdmi\d*)$/;
+const NOT_MODEL_PREFIX = /^(tv|led|qled|oled|lcd|uhd|mi|tcl|aux|ram|ssd|hdd|usb|wifi|btu|ta|va|dan|eng|no|to|do|ot|na|dlya|uy|uchun|smart|full|mini|pro|max|plus|note|seri\w*|gen)$/;
+
+/** So'rovdagi model indeksi, ajratgichsiz: "Artel SE25" → "se25", "artel hs 228" → "hs228". Bo'lmasa null */
+export function queryModelCode(rawQuery: string): string | null {
+  const parsed = parseQueryType(rawQuery);
+  const words = normText(parsed.type ? parsed.rest.join(' ') : rawQuery).split(' ').filter(Boolean);
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (w.length >= 3 && /[a-z]/.test(w) && /\d/.test(w) && !NOT_MODEL.test(w)) return w;
+    const next = words[i + 1] || '';
+    if (/^[a-z]{1,4}$/.test(w) && /^\d{2,5}[a-z]*$/.test(next) && !BRANDS.test(w) && !STOP.has(w) && !NOT_MODEL_PREFIX.test(w) && !NOT_MODEL.test(w + next) && !/^\d+(kg|l|litr\w*|gb|tb|sm|vt|btu|dyuym\w*|duym\w*)$/.test(next)) return w + next;
+  }
+  return null;
+}
+
+/** Sarlavhada aynan shu indeks bormi: "SE 25", "SE-25", "SE25K" — ha; "SE250", "P12SP2" ("p12sp" uchun) — yo'q */
+export function titleHasModel(title: string, code: string): boolean {
+  const parts = code.match(/[a-z']+|\d+/g) || [];
+  // "ART-0660" sarlavhalarda "Artel 0660" deb ham yoziladi
+  if (parts[0] === 'art' && parts.length > 1) { parts[1] = `(?:art\\s*)?${parts[1]}`; parts.shift(); }
+  return new RegExp(`(^|[^a-z0-9])${parts.join('\\s*')}(?!\\d)`).test(normText(title)) || new RegExp(`(^|[^a-z])${parts.join('')}(?!\\d)`).test(compact(normText(title)));
+}
+
+/**
+ * Faqat brend va model yozilganda ("Artel SE25") mahsulot turini AI taxmin qiladi va ko'p adashadi (kir yuvish mashinasi
+ * o'rniga muzlatgich). Tur do'konlardagi shu indeksli sarlavhalardan olinadi: ular nima sotayotganini aniq aytadi.
+ */
+export function intentFromTitles(intent: SearchIntent, rawQuery: string, items: SerpProductItem[]): SearchIntent {
+  const code = queryModelCode(rawQuery);
+  if (!code || intent.wantsAccessory || parseQueryType(rawQuery).type) return intent;
+  const brand = brandGroup(intent);
+  const votes = new Map<string, number>();
+  let total = 0;
+  for (const item of items) {
+    if (!titleHasModel(item.title, code)) continue;
+    const n = normText(item.title);
+    if (brand && !brand.some((b) => termMatches(n, compact(n), b))) continue;
+    const cls = classifyTitle(item.title);
+    if (!cls.type || cls.kind === 'accessory') continue;
+    votes.set(cls.type.key, (votes.get(cls.type.key) || 0) + 1);
+    total++;
+  }
+  const top = Array.from(votes).sort((a, b) => b[1] - a[1])[0];
+  if (!top || top[1] < total * 0.6 || top[0] === intent.applianceKey) return intent;
+  const type = getAppliance(top[0]);
+  if (!type) return intent;
+  // AI boshqa turni o'ylagan: uning narx oralig'i, so'zlari va maslahatlari ham o'sha turniki
+  return { ...intent, product: type.uz, applianceKey: type.key, categoryKey: null, requiredTerms: [[code]], excludeTerms: [], priceMin: null, priceMax: null, refinements: [] };
+}
+
+/**
+ * Aniq model so'ralganda: do'konlarda shu modelning o'zi bo'lsa, faqat u qoladi — boshqa modelning arzonroq narxi "eng arzon" bo'lib
+ * chiqmaydi. Birortasi ham bo'lmasa, `exact: false` — ro'yxat o'xshash modellardan iborat va shunday deb aytiladi.
+ */
+export function onlyRequestedModel<T extends { title: string }>(items: T[], rawQuery: string): { items: T[]; exact: boolean | null } {
+  const code = queryModelCode(rawQuery);
+  if (!code) return { items, exact: null };
+  const exact = items.filter((i) => titleHasModel(i.title, code));
+  return exact.length ? { items: exact, exact: true } : { items, exact: false };
+}
+
 // ---------------------------------------------------------------- 2) baholash
 /** Foydalanuvchi brend aytgan bo'lsa (artel muzlatgich, macbook laminat) — brend har doim majburiy */
 function brandGroup(intent: SearchIntent): string[] | null {
