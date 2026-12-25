@@ -722,7 +722,8 @@ export async function getProductSpecs(title: string, url: string, category: stri
   // Turi va brendi har doim ko'rinadi (eski yozuvda brend o'rnida mamlakat turgan bo'lishi mumkin)
   const isHead = (f: SpecRow) => ['Mahsulot turi', 'Brend', 'Model'].includes(f.label);
   // Nomda yozilgan hajm yoki diagonal faqat sahifalardan topilgani yetmaganda qo'shiladi
-  const full = isEnough(type, rows) ? rows : mergeSpecs(rows, facts.filter((f) => !isHead(f)), false);
+  // Televizor diagonali yo'q bo'lsa, yozuv to'liq bo'lganda ham indeksdan qo'shiladi: xaridor birinchi shunga qaraydi
+  const full = mergeSpecs(rows, facts.filter((f) => (isEnough(type, rows) ? f.label === 'Ekran diagonali' : !isHead(f))), false);
   const complete = isEnough(type, full);
   const headed = mergeSpecs(facts.filter(isHead), complete ? full : rows, true);
   // Umumiy yozuv to'liq bo'lsa, shu e'lon uchun qayta qidirilmaydi

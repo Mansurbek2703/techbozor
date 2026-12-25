@@ -841,6 +841,8 @@ test('konditsioner: BTU bilan kVt zid bo‘lsa nomdagi quvvatga mosi qoladi, nom
   assert.deepStrictEqual(show(cleanRows([good0(), kw('1100 Vt')])), ['Sovutish quvvati (BTU)=12 000']);
   assert.strictEqual(normalizeSpec('Охлаждающая способность (BTU/ч)', '09 000').value, '9 000');
   assert.deepStrictEqual(normalizeSpec('Производительность, BTU', '09'), { label: 'Sovutish quvvati (BTU)', value: '9 000' });
+  assert.strictEqual(normalizeSpec('Охлаждающая способность (BTU/ч)', '18428(4430-19790)/19110(4780-20480)').value, '18 428 (4 430-19 790)');
+  assert.strictEqual(normalizeSpec('Охлаждающая способность (BTU/ч)', '13000 (683 ~ 14300)/15700').value, '13 000 (683 ~ 14 300)');
   assert.deepStrictEqual(normalizeSpec('Мощность', '09 BTU'), { label: 'Sovutish quvvati (BTU)', value: '9 000' });
   const good = [r('Sovutish quvvati (BTU)', '12 000'), r('Sovutish quvvati', '3510 Vt'), r('Isitish quvvati', '5.4 kVt'), r('Elektr sarfi (sovutish)', '1090 Vt')];
   assert.strictEqual(cleanRows(good).length, 4);

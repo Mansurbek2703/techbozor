@@ -472,5 +472,7 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   }
   // "9" — 9 000 BTU ning do'konlardagi qisqa yozilishi
   if (/ \(BTU\)$/.test(l)) { const n = v.match(/^(\d{1,2})$/); if (n) v = `${n[1]} 000`; else v = v.replace(/(^|\D)(\d{1,2})(\d{3})(?!\d)/g, '$1$2 $3'); }
+  // "18 428(4 430-19 790)/19 110(4 780-20 480)" — sovutish va isitish bitta katakda: sovutish qatorida birinchisi qoladi
+  if (l === 'Sovutish quvvati (BTU)') v = v.replace(/^(\d[\d ]*\d)\s*\(([\d ~–-]+)\)\s*\/\s*\d[\d ]*(?:\([\d ~–-]+\))?$/, '$1 ($2)');
   return { label: l, value: v };
 }
