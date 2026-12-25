@@ -15,8 +15,10 @@ import { BRAND_OFFICIAL_DOMAINS } from './uz-market';
 import { latin, tokens } from './text-normalize';
 import { classifyTitle, getAppliance } from './appliances';
 import { attributesOf, facetsFor, type SpecRow } from './smart-filters';
+import { modelCode } from './model-code';
 import { normalizeSpec } from './spec-names';
 import { factsFromTitle } from './title-facts';
+import { detectBrand, OTHER_BRAND } from '@/components/product/brand';
 
 export type { SpecRow };
 export interface SpecSource { url: string; official: boolean }
@@ -38,6 +40,9 @@ const MEM: Map<string, { at: number; status: Status; data: SpecsResult }> = (g._
 const JOBS: Map<string, Promise<SpecsResult>> = (g.__product_specs_jobs__ ||= new Map());
 const FAILED: Map<string, { at: number; data: SpecsResult }> = (g.__product_specs_failed__ ||= new Map());
 const TTL_MS = 90 * 24 * 3600e3;
+/** Kam qatorli natija (AI yoki do'kon vaqtincha ishlamagan bo'lishi mumkin) tez orada qayta qidiriladi */
+const THIN_TTL_MS = 6 * 3600e3;
+const ttlOf = (d: SpecsResult) => (d.specs.length < 8 ? THIN_TTL_MS : TTL_MS);
 const WORKING_MS = 4 * 60e3;
 const RETRY_FAILED_MS = 10 * 60e3;
 const hasDb = () => Boolean((process.env.DATABASE_URL || '').trim());
@@ -45,7 +50,7 @@ const hasDb = () => Boolean((process.env.DATABASE_URL || '').trim());
 // ---------------------------------------------------------------- saqlash
 async function load(key: string): Promise<{ at: number; status: Status; data: SpecsResult } | null> {
   const m = MEM.get(key);
-  if (m && m.status === 'full' && Date.now() - m.at < TTL_MS) return m;
+  if (m && m.status === 'full' && Date.now() - m.at < ttlOf(m.data)) return m;
   if (!hasDb()) return m || null;
   try {
     const [r] = await query('SELECT brand, model, specs, sources, status, updated_at FROM product_specs WHERE product_key = $1', [key]);
@@ -207,6 +212,39 @@ async function fromWeb(title: string, pageUrl: string, missing: string[], known:
   };
 }
 
+/** Aynan shu model boshqa do'konlarda: bozor bazasi va jonli qidiruvdan mahsulot sahifalari (AI'siz) */
+async function sameModelPages(title: string, type: string | null, ownUrl: string): Promise<string[]> {
+  const model = modelCode(title);
+  if (!model) return [];
+  const brand = detectBrand(title);
+  const word = getAppliance(type)?.uz || '';
+  const [stored, live] = await Promise.all([
+    hasDb()
+      ? query(
+          `SELECT title, url FROM catalog_offers
+            WHERE url <> '' AND NOT ai_found AND regexp_replace(lower(title), '[^a-z0-9]', '', 'g') LIKE $1 LIMIT 40`,
+          [`%${model.code}%`]
+        ).catch(() => [])
+      : [],
+    import('./serpapi')
+      .then((m) => m.searchLocalProducts(`${word} ${brand === OTHER_BRAND ? '' : brand} ${model.text}`.replace(/\s+/g, ' ').trim(), undefined, undefined, [], { webFallback: false }))
+      .catch(() => []),
+  ]);
+  const own = ownUrl.replace(/[?#].*$/, '');
+  const hosts = new Map<string, number>();
+  const out: string[] = [];
+  for (const o of [...live.map((p) => ({ title: p.title, url: p.directUrl || p.link })), ...(stored as Array<{ title: string; url: string }>)]) {
+    const url = String(o.url || '');
+    const host = hostOf(url);
+    if (!host || url.replace(/[?#].*$/, '') === own || out.includes(url) || modelCode(o.title)?.code !== model.code || detectBrand(o.title) !== brand) continue;
+    if ((hosts.get(host) || 0) >= 4) continue;
+    hosts.set(host, (hosts.get(host) || 0) + 1);
+    out.push(url);
+    if (out.length >= 6) break;
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- asosiy oqim
 async function gather(title: string, url: string, category: string | null, stored: SpecsResult | null): Promise<SpecsResult> {
   const type = classifyTitle(title).type?.key || getAppliance(category)?.key || null;
@@ -236,6 +274,19 @@ async function gather(title: string, url: string, category: string | null, store
     }
     if (!rows.length) rows = cleanRows(pairs);
     if (page && rows.length) sources.push({ url: page.url, official: isOfficialHost(hostOf(page.url)) });
+  }
+
+  if (!isEnough(type, rows)) {
+    const pages = await Promise.all((await sameModelPages(title, type, url)).map((u) => fetchPageHtml(u, 6000).catch(() => null)));
+    for (const page of pages) {
+      if (!page || isEnough(type, rows)) continue;
+      const extra = cleanRows(extractSpecPairs(page.html));
+      if (!extra.length) continue;
+      const before = rows.length;
+      const official = isOfficialHost(hostOf(page.url));
+      rows = mergeSpecs(rows, extra, official);
+      if (rows.length > before) sources.push({ url: page.url, official });
+    }
   }
 
   for (const wide of [false, true]) {
@@ -273,7 +324,7 @@ const keyOf = (title: string) => tokens(title).filter((w) => w !== '|').join(' '
 export async function getProductSpecs(title: string, url: string, category: string | null, mayStart = true, waitMs = 40_000): Promise<{ data: SpecsResult; pending: boolean }> {
   const key = keyOf(title);
   const hit = await load(key);
-  if (hit?.status === 'full' && Date.now() - hit.at < TTL_MS) return { data: hit.data, pending: false };
+  if (hit?.status === 'full' && Date.now() - hit.at < ttlOf(hit.data)) return { data: hit.data, pending: false };
   const facts = factsFromTitle(title, category);
   const partial: SpecsResult = {
     brand: hit?.data.brand || '', model: hit?.data.model || '', specs: mergeSpecs(hit?.data.specs || [], facts, false),

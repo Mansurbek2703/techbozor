@@ -12,7 +12,7 @@ const tsconfig = path.join(out, 'tsconfig.json');
 fs.writeFileSync(tsconfig, JSON.stringify({
   compilerOptions: { outDir: path.join(out, 'js'), rootDir: path.join(root, 'src'), module: 'commonjs', target: 'es2020', skipLibCheck: true,
     esModuleInterop: true, jsx: 'react-jsx', baseUrl: root, paths: { '@/*': ['src/*'] }, typeRoots: [path.join(root, 'node_modules', '@types')] },
-  files: ['search-quality', 'llm', 'circuit-breaker', 'appliances', 'smart-filters', 'title-facts', 'product-specs', 'page-text', 'anthropic'].map((f) => path.join(root, 'src', 'lib', `${f}.ts`)),
+  files: ['search-quality', 'llm', 'circuit-breaker', 'appliances', 'smart-filters', 'title-facts', 'product-specs', 'serpapi', 'model-code', 'page-text', 'anthropic'].map((f) => path.join(root, 'src', 'lib', `${f}.ts`)),
 }));
 execFileSync(process.execPath, [path.join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', tsconfig], { stdio: 'inherit' });
 // Kompilyatsiya qilingan kodda '@/…' yo'llari shu papkaga qaratiladi
@@ -210,6 +210,54 @@ test('parametrlar: ruscha nomlar o‘zbekchaga o‘tadi, zid sonlar va reklama q
     { label: 'Sovutish quvvati (BTU)', value: '9 000' },
     { label: 'Shovqin darajasi', value: '38 dB' },
   ]);
+});
+
+test('birliksiz o‘lcham: «samsung televizor 55» faqat 55 dyuym, «konditsioner 12» faqat 12 lik; model raqami o‘lcham emas', () => {
+  assert.deepStrictEqual(q.requestedSizes('samsung televizor 55'), ['55']);
+  assert.deepStrictEqual(q.requestedSizes('iphone 15'), []);
+  assert.deepStrictEqual(q.requestedSizes('muzlatgich artel hd 276'), []);
+  const tv = q.assessResults([
+    it('Телевизор Samsung 49N5500 Smart TV', 6466000, 'Glotr', 'https://glotr.uz/a-p-1/', 'glotr'),
+    it('Телевизор Samsung UE55DU7100UXUZ, Черный', 7299000, 'Alif Shop', 'https://alifshop.uz/moderated-offer/b', 'alif'),
+  ], q.ruleIntent('samsung televizor 55'), 'samsung televizor 55');
+  assert.deepStrictEqual(tv.items.map((x) => x.priceNumber), [7299000], JSON.stringify(tv.stats));
+  const ac = q.assessResults([
+    it('Кондиционер Artel ART-12HE', 4000000, 'Glotr', 'https://glotr.uz/a-p-3/', 'glotr'),
+    it('Кондиционер TCL 12 000 BTU', 4100000, 'Glotr', 'https://glotr.uz/a-p-4/', 'glotr'),
+    it('Кондиционер Shivaki SIH1W09HE', 3300000, 'Glotr', 'https://glotr.uz/a-p-5/', 'glotr'),
+  ], q.ruleIntent('konditsioner 12'), 'konditsioner 12');
+  assert.deepStrictEqual(ac.items.map((x) => x.priceNumber).sort(), [4000000, 4100000], JSON.stringify(ac.stats));
+});
+
+test('bitta sahifa ikki manbadan kelsa bitta taklif bo‘ladi', () => {
+  const r = q.assessResults([
+    it('Xolodilnik Premier PRM-211TFDF/W', 3000000, 'Olcha', 'https://olcha.uz/ru/product/view/kholodilnik-premier-prm-211tfdfw', 'maxprofit'),
+    it('Muzlatgich Premier PRM-211TFDF/W', 3000000, 'Olcha', 'https://olcha.uz/oz/product/view/kholodilnik-premier-prm-211tfdfw', 'olcha'),
+  ], q.ruleIntent('muzlatgich'), 'muzlatgich');
+  assert.strictEqual(r.items.length, 1);
+});
+
+test('model indeksi: bir harf farqi ham boshqa model', () => {
+  const { modelCode } = lib('model-code');
+  const c = (t) => modelCode(t)?.code;
+  assert.strictEqual(c('Muzlatgich Artel HD 276 FN 212 l oq'), 'hd276fn');
+  assert.strictEqual(c('Холодильник ARTEL HD-276FN, белый'), 'hd276fn');
+  assert.strictEqual(c('Холодильник Artel HD276FND ECO, белый'), 'hd276fndeco');
+  assert.strictEqual(c('Телевизор Samsung UE55DU7100UXUZ 55", Черный'), c('Televizor Samsung UE55DU7100UXCE'));
+  assert.strictEqual(c('Стиральная машина 7 кг, белая'), undefined);
+});
+
+test('asaxiy: 2026-12 dagi kartochka tuzilishi o‘qiladi, aksessuar tashlanadi, tuzilish o‘zgarsa xato beriladi', () => {
+  const { parseAsaxiyHtml } = lib('serpapi');
+  const card = (slug, name, price, hidden = true) => `<div class="product__item product-card d-flex flex-column justify-content-between product-installment-item " data-actual-price="${price}"> <a href="/product/${slug}" class="product-card__link"> <div class="product__item-img swiper-container"> <img class="img-fluid" src="https://cdn.asaxiy.uz/asaxiy-content/product/main_image/desktop/${slug}.jpg.webp" itemprop="image" data-fallback="https://assets.asaxiy.uz/product/main_image/desktop/${slug}.jpg.webp"> </div> <div class="product__item-info"> <span class="product__item-price product-main-price-id-1">${price.toLocaleString('ru-RU')} so'm</span> <span class="product__item__info-title product-name-id-1"> ${name} </span> </div> </a> ${hidden ? `<span id="product_cart_data_1" data-name="${name}" data-price="${price}" data-old-price="0" hidden> </span>` : ''} </div>`;
+  const r = parseAsaxiyHtml(card('m412', 'Muzlatgich Бирюса M412', 3089000) + card('hd', 'Muzlatgich Artel HD 276', 3500000, false) + card('barer', 'Muzlatgich uchun BARER hid yutuvchi Yesido EC33', 39000), 'muzlatgich', 'muzlatgich', 'Toshkent');
+  assert.deepStrictEqual(r.map((x) => [x.title, x.priceNumber, x.link]), [
+    ['Muzlatgich Бирюса M412', 3089000, 'https://asaxiy.uz/product/m412'],
+    ['Muzlatgich Artel HD 276', 3500000, 'https://asaxiy.uz/product/hd'],
+  ]);
+  assert(r[0].thumbnail.endsWith('/m412.jpg.webp') && r[1].thumbnail.endsWith('/hd.jpg.webp'));
+  assert.deepStrictEqual(parseAsaxiyHtml('<p>Hech narsa topilmadi</p>', 'muzlatgich', 'muzlatgich', 'Toshkent'), []);
+  assert.throws(() => parseAsaxiyHtml('<div class="product__item v3"><b>Muzlatgich</b></div>', 'muzlatgich', 'muzlatgich', 'Toshkent'));
 });
 
 let ok = 0;

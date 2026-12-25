@@ -1555,6 +1555,64 @@ async function searchOlchaDirect(query: string, catKey: string, targetRegion: st
   }
 }
 
+export function parseAsaxiyHtml(html: string, query: string, catKey: string, targetRegion: string): SerpProductItem[] {
+  // Kartochka chegarasi — "product__item" klassi (yonidagi bezak klasslari vaqti-vaqti bilan o'zgaradi)
+  const cards = html.split(/class="(?:[^"]*\s)?product__item(?:\s[^"]*)?"/).slice(1, 25);
+  let readable = 0;
+  const results: SerpProductItem[] = [];
+
+  for (const c of cards) {
+    // Kartochka oxiridagi yashirin savat ma'lumoti eng barqaror manba; bo'lmasa ko'rinadigan teglar o'qiladi
+    const attr = (n: string) => c.match(new RegExp(`\\s${n}="([^"]*)"`))?.[1] || '';
+    const titleM = c.match(/product__item__info-title[^>]*>([\s\S]*?)<\/span>/);
+    const rawTitle = (attr('data-name') || (titleM ? titleM[1].replace(/<[^>]+>/g, '') : '')).replace(/\s+/g, ' ').trim();
+    const title = rawTitle.replace(/&lsquo;|&rsquo;|&#039;/gi, '‘').replace(/&quot;/gi, '"').replace(/&amp;/gi, '&');
+    if (!title) continue;
+    const priceM = c.match(/product__item-price[^>]*>([\s\S]*?)<\/span>/);
+    const priceStr = attr('data-price') || attr('data-actual-price') || (priceM ? priceM[1].replace(/<[^>]+>/g, '').trim() : '');
+    const priceNum = parseInt(priceStr.replace(/\D/g, ''), 10);
+    if (!priceNum || priceNum < 1000) continue;
+    readable++;
+    if (!isRelevantDirectMatch(title, query, catKey)) continue;
+
+    // Mahsulot rasmi nomzodlari (CDN yangi tovarlarda 404 berishi mumkin — brauzer navbat bilan sinaydi)
+    const imgCandidates = Array.from(
+      new Set(
+        [
+          ...Array.from(c.matchAll(/(?:data-src|data-fallback|src)="(https?:\/\/(?:cdn|assets)\.asaxiy\.uz\/[^"]+\.(?:jpe?g|png|webp)[^"]*)"/g)).map((m) => m[1]),
+          attr('data-img'),
+        ].filter((u): u is string => Boolean(u) && !/\.svg(\?|$)/i.test(u as string))
+      )
+    ).slice(0, 4);
+    const img = imgCandidates[0] || '';
+
+    const hrefM = c.match(/href="([^"]*\/product\/[^"]+)"/);
+    const productUrl = hrefM
+      ? (hrefM[1].startsWith('http') ? hrefM[1] : `https://asaxiy.uz${hrefM[1]}`)
+      : `https://asaxiy.uz/product?key=${encodeURIComponent(title)}`;
+
+    results.push({
+      id: generateUniqueId(),
+      title: title.slice(0, 95),
+      price: `${priceNum.toLocaleString('uz-UZ').replace(/,/g, ' ')} so‘m`,
+      priceNumber: priceNum,
+      source: 'Asaxiy',
+      storeBadge: 'Yetkazib berish',
+      link: productUrl,
+      directUrl: productUrl,
+      thumbnail: img,
+      images: imgCandidates,
+      snippet: `Asaxiy internet do‘konida mavjud.`,
+      region: targetRegion,
+      keySpecs: extractKeySpecs(title, '', catKey),
+      badges: [],
+    });
+  }
+  // Sahifada mahsulot bor, lekin birortasi ham o'qilmadi: sayt tuzilishi o'zgargan — "topilmadi" emas, xato
+  if (readable === 0 && html.includes('product__item')) throw new Error('asaxiy: sahifa tuzilishi o‘zgargan, kartochkalar o‘qilmadi');
+  return results.slice(0, 14);
+}
+
 /**
  * ⚡ Asaxiy.uz Tezkor To'g'ridan-to'g'ri Qidiruvi (~900ms)
  */
@@ -1571,55 +1629,7 @@ async function searchAsaxiyDirect(query: string, catKey: string, targetRegion: s
     if (!res.ok) throw new Error(`asaxiy HTTP ${res.status}`);
 
     const html = await res.text();
-    const cards = html.split('product__item d-flex flex-column justify-content-between').slice(1, 13);
-    const results: SerpProductItem[] = [];
-
-    for (const c of cards) {
-      const titleM = c.match(/product__item__info-title[^>]*>([\s\S]*?)<\/span>/);
-      const rawTitle = (titleM ? titleM[1].replace(/<[^>]+>/g, '') : '').trim();
-      const title = rawTitle.replace(/&lsquo;|&rsquo;|&#039;/gi, '‘').replace(/&quot;/gi, '"').replace(/&amp;/gi, '&');
-      if (!title) continue;
-      if (!isRelevantDirectMatch(title, query, catKey)) continue;
-
-      const priceM = c.match(/product__item-price[^>]*>([\s\S]*?)<\/span>/);
-      const priceStr = priceM ? priceM[1].replace(/<[^>]+>/g, '').trim() : '';
-      const priceNum = parseInt(priceStr.replace(/\D/g, ''), 10);
-      if (!priceNum || priceNum < 1000) continue;
-
-      // Mahsulot rasmi nomzodlari (CDN yangi tovarlarda 404 berishi mumkin — brauzer navbat bilan sinaydi)
-      const imgCandidates = Array.from(
-        new Set(
-          [
-            c.match(/itemprop="image"[\s\S]*?src="(https?:\/\/[^"]+)"/)?.[1],
-            ...Array.from(c.matchAll(/(?:data-src|data-fallback|src)="(https?:\/\/(?:cdn|assets)\.asaxiy\.uz\/[^"]+\.(?:jpe?g|png|webp)[^"]*)"/g)).map((m) => m[1]),
-          ].filter((u): u is string => Boolean(u) && !/\.svg(\?|$)/i.test(u as string))
-        )
-      ).slice(0, 4);
-      const img = imgCandidates[0] || '';
-
-      const hrefM = c.match(/href="([^"]*\/product\/[^"]+)"/);
-      const productUrl = hrefM
-        ? (hrefM[1].startsWith('http') ? hrefM[1] : `https://asaxiy.uz${hrefM[1]}`)
-        : `https://asaxiy.uz/product?key=${encodeURIComponent(title)}`;
-
-      results.push({
-        id: generateUniqueId(),
-        title: title.slice(0, 95),
-        price: `${priceNum.toLocaleString('uz-UZ').replace(/,/g, ' ')} so‘m`,
-        priceNumber: priceNum,
-        source: 'Asaxiy',
-        storeBadge: 'Yetkazib berish',
-        link: productUrl,
-        directUrl: productUrl,
-        thumbnail: img,
-        images: imgCandidates,
-        snippet: `Asaxiy internet do‘konida mavjud.`,
-        region: targetRegion,
-        keySpecs: extractKeySpecs(title, '', catKey),
-        badges: [],
-      });
-    }
-    return results;
+    return parseAsaxiyHtml(html, query, catKey, targetRegion);
   } catch (e) {
     throw e; // circuit breaker hisoblashi uchun
   }

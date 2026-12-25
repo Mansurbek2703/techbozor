@@ -266,6 +266,13 @@ export function requestedSizes(rawQuery: string): string[] {
   const out = new Set<string>();
   const re = /(\d{1,4})\s*(?:dyuym\w*|duym\w*|inch\w*|дюйм[а-яё]*|"|''|″|kg|кг|gb|гб|tb|тб|litr\w*|литр[а-яё]*)(?![a-zа-яё0-9])/gi;
   for (let m = re.exec(q); m; m = re.exec(q)) out.add(m[1]);
+  // Birliksiz yozilgan o'lcham: "samsung televizor 55", "konditsioner 12"
+  if (!out.size) {
+    const type = parseQueryType(rawQuery).type?.key;
+    const ok = type === 'tv' ? (n: number) => n >= 19 && n <= 110 : type === 'ac' ? (n: number) => [7, 9, 12, 18, 24, 30, 36, 48, 60].includes(n) : null;
+    const bare = ok ? q.split(/[\s,]+/).filter((w) => /^\d{1,3}$/.test(w) && ok(Number(w))) : [];
+    if (bare.length === 1) out.add(String(Number(bare[0])));
+  }
   return Array.from(out).slice(0, 3);
 }
 
@@ -317,6 +324,13 @@ export function assessResults(items: SerpProductItem[], intent: SearchIntent, ra
     const dedupe = `${compact(tN).slice(0, 60)}|${normText(item.source)}|${price}`;
     if (seen.has(dedupe)) { drop('takror'); continue; }
     seen.add(dedupe);
+    // Bitta do'kon sahifasi ikki manbadan ("/oz/…" va "/ru/…") kelsa — bitta taklif
+    const slug = String(item.link || '').replace(/[?#].*$/, '').replace(/\/$/, '').split('/').pop() || '';
+    if (slug.length >= 12 && /[a-z]/i.test(slug)) {
+      const page = `${normText(item.source)}|${slug.toLowerCase()}|${price}`;
+      if (seen.has(page)) { drop('takror'); continue; }
+      seen.add(page);
+    }
     if (!item.title || price < 1000 || price > 5e9) { drop('narx_yaroqsiz'); continue; }
     if (isListingPage(item)) { drop('mahsulot_emas_sahifa'); continue; }
     const cls = classifyTitle(item.title);
@@ -355,6 +369,8 @@ export function assessResults(items: SerpProductItem[], intent: SearchIntent, ra
       if (new RegExp(`${n}\\s*(litr|литр)`, 'i').test(rawQuery)) {
         return Array.from(t.matchAll(/(\d{1,4})\s*(l|litr\w*)(?![a-z])/g)).some((m) => Math.abs(Number(m[1]) - Number(n)) <= Number(n) * 0.12);
       }
+      // Konditsionerda "12" — 12 000 BTU, modelda "09" ko'rinishida ham yoziladi
+      if (wanted?.key === 'ac') return new RegExp(`(^|[^0-9])0?${n}(?:[ .]?000)?([^0-9]|$)`).test(t);
       return new RegExp(`(^|[^0-9])${n}([^0-9]|$)`).test(t);
     }); });
     if (fits.length > 0) {
