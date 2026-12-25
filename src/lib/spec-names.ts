@@ -63,8 +63,8 @@ const LABELS: Array<[RegExp, string]> = [
   [/(потребл|расход).*(обогрев|нагрев|тепл)/, 'Elektr sarfi (isitish)'],
   [/^sarflash quvvati \(isitish\/sovitish\)/, 'Elektr sarfi (isitish/sovutish)'],
   [/^(maksimal )?sarflash quvvati$|^tok quvvati$/, 'Quvvat'],
-  [/^(холодо|хладо)производительность|^sovitish quvvati$/, 'Sovutish quvvati'],
-  [/^теплопроизводительность|^issiqlik quvvati$/, 'Isitish quvvati'],
+  [/^(холодо|хладо)производительность|^охлаждающая способность|^sov[ui]tish (quvvati|qobiliyati)$/, 'Sovutish quvvati'],
+  [/^теплопроизводительность|^(issiqlik quvvati|isitish qobiliyati)$/, 'Isitish quvvati'],
   [/^(воздухо)?производительность.*воздух|^воздухопроизводительность|^(расход|поток) воздуха/, 'Havo oqimi'],
   [/^вентиляция$/, 'Shamollatish'],
   [/^режим.*(лето|зима)/, 'Yoz/qish rejimi'],
@@ -394,7 +394,7 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   if (years && /^(да|есть|bor|ha|\+)$/i.test(value.trim())) return { label: 'Kafolat', value: `${years[1]} ${/^(мес|oy)/i.test(years[2]) ? 'oy' : 'yil'}` };
   const joinUnits = (s: string) => s.replace(/квт\s*[/·*]?\s*ч(?:ас)?(?![а-яё])/gi, 'кВт·ч').replace(/^расположение\s+(?=сверху|снизу|сбоку)/i, '');
   let l = joinUnits(label).replace(/\s*\([^)]*не (?:более|менее)[^)]*\)/i, '').replace(/[ВB]\s*[ТT]\s*[UУ](?![a-zа-я])/gi, 'BTU').trim();
-  let v = joinUnits(value.replace(/[\u2600-\u27BF\uD83C-\uDBFF\uDC00-\uDFFF\uFE0F]/g, '').trim()).replace(/\s+,/g, ',').trim();
+  let v = joinUnits(value.replace(/[\u2600-\u27BF\uD83C-\uDBFF\uDC00-\uDFFF\uFE0F]/g, '').trim()).replace(/\s+,/g, ',').replace(/(\d\s*)(?:БТЕ|[ВB][ТT][UУ])(?![a-zа-яё])(\s*\/\s*(?:ч|час)(?![а-яё]))?/gi, (_, n, h) => `${n}BTU${h ? '/soat' : ''}`).trim();
   // "60.0" → "60", lekin versiya (Bluetooth 5.0) o'zgarmaydi
   if (!/bluetooth|usb|hdmi|верси|versiya/i.test(l)) v = v.replace(/^(\d+)[.,]0+$/, '$1');
   const inLabel = takeAxes(l);
@@ -405,6 +405,7 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   if (inLabel) l = l.replace(/\s+(sm|mm|см|мм)\.?$/i, (_, un) => { if (!/[a-zа-я]/i.test(v.replace(/[xх×]/gi, ''))) v = `${v} ${un}`; return ''; }).trim();
   // Bitta sahifada quvvat ham BTU, ham kVt da yoziladi: birligi nomda bo'lsa alohida parametr
   const btu = /btu|бте/i.test(l);
+  if (btu) l = l.replace(/^(sov[ui]tish|isitish) quvvati[\s,(]*(?:btu|бте)(?:\s*\/\s*(?:soat|ч|час|h))?\)?$/i, (_, m) => `${/^i/i.test(m) ? 'Isitish' : 'Sovutish'} quvvati`);
   const unit = l.match(LABEL_UNIT);
   if (unit) {
     l = l.slice(0, unit.index).trim();
@@ -436,6 +437,8 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   if (l === 'Siqish tezligi' && Number((v.replace(/(\d)\s(?=\d{3})/g, '$1').match(/\d+/) || [0])[0]) > 2000) { l = 'Aylanish tezligi'; if (/^\d[\d ]*$/.test(v)) v = `${v} ayl/daq`; }
   if (l === 'Iqlim sinfi') v = v.replace(/^класс\s+/i, '');
   if (l === 'Energiya sinfi') v = v.replace(/^(klass|класс)\s+/i, '');
+  // "Quvvat: 1400 V" — vatt: maishiy texnikada bunday kuchlanish yo'q
+  if (/quvvat|мощност/i.test(l)) v = v.replace(/^(\d[\d ]*) V$/, (all, n) => (Number(n.replace(/ /g, '')) >= 300 ? `${n} Vt` : all));
   if (axes && /\d/.test(v)) v = `${v} (${axes})`;
   if (btu && (/^(sovutish|isitish) quvvati$/i.test(l) || /^btu$/i.test(l))) l = `${/^btu$/i.test(l) ? 'Sovutish quvvati' : l} (BTU)`;
   if (l === 'Havo oqimi' && /^\d+$/.test(v)) v = /м\s*[3³ᵌ]/i.test(label) ? `${v} m³/soat` : v;

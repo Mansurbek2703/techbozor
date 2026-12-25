@@ -78,20 +78,23 @@ async function main() {
   const stored = new Map((await pool.query("SELECT product_key, specs, sources FROM product_specs WHERE status <> 'working'")).rows.map((r) => [r.product_key, r]));
   await pool.end();
 
-  const gOld = oldGroups(O, offers);
-  const gNew = N.groupModels(offers.filter((o) => !/^https?:\/\/([^/]+\.)?zoodmall\./i.test(o.url)));
+  const open = offers.filter((o) => !/^https?:\/\/([^/]+\.)?zoodmall\./i.test(o.url));
+  const gOld = O.groupModels ? O.groupModels(open) : oldGroups(O, offers);
+  const gNew = N.groupModels(open);
   const newOf = new Map(); // sarlavha → yangi guruh
   const byKey = new Map(gNew.map((g) => [g.key, g]));
   for (const g of gNew) for (const k of g.also) byKey.set(k, g);
   for (const o of offers) { const k = N.modelStoreKey(o.title) || `t:${N.keyOf(o.title)}`; if (byKey.has(k)) newOf.set(o.title, byKey.get(k)); }
 
-  const readOld = (k) => (stored.has(k) ? O.cleanRows(stored.get(k).specs) : []);
+  // Ishlab turgan versiyaning o'z qoidalari bo'lsa (turkum sahifasi, eski kalitlar), "eski" tomoni ham shular bilan o'qiladi
+  const readOld = (k) => (stored.has(k) ? (O.storedRows ? O.storedRows(stored.get(k)) : O.cleanRows(stored.get(k).specs)) : []);
   const readNew = (k) => (stored.has(k) ? N.storedRows(stored.get(k)) : []);
   const seedOld = (g) => ((O.SEED[g.key.slice(2)] || {}).rows || []).map(([label, value]) => ({ label, value }));
   const direct = (g, read) => { const own = g.key.startsWith('t:'); const r = read(own ? g.key.slice(2) : g.key); return own ? r : N.withoutColour(r); };
   const withFacts = (L, g, rows) => L.mergeSpecs(rows, L.titleExtras(g), false);
   const memo = (f) => { const m = new Map(); return (g) => { if (!m.has(g)) m.set(g, f(g)); return m.get(g); }; };
-  const liveRows = memo((g) => withFacts(O, g, O.mergeSpecs(seedOld(g), readOld(g.key.startsWith('t:') ? g.key.slice(2) : g.key), false)));
+  const liveRows = memo((g) => (O.rowsOfGroup ? withFacts(O, g, O.mergeSpecs([g.key, ...g.also].reduce((all, k) => O.mergeSpecs(all, O.seedRows(k.slice(2)), false), []), O.rowsOfGroup(g, readOld), false)) : liveDirect(g)));
+  const liveDirect = (g) => withFacts(O, g, O.mergeSpecs(seedOld(g), readOld(g.key.startsWith('t:') ? g.key.slice(2) : g.key), false));
   const oldClean = memo((g) => withFacts(O, g, N.rowsOfGroup(g, readOld)));
   const noAlias = memo((g) => withFacts(N, g, direct(g, readNew)));
   const noSeed = memo((g) => withFacts(N, g, N.rowsOfGroup(g, readNew)));

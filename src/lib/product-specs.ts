@@ -249,13 +249,20 @@ export function cleanRows(list: unknown): SpecRow[] {
   const isAc = named.some((r) => /^(sovutish quvvati \(btu\)|xona maydoni|konditsioner turi|ichki blok|tashqi blok)|ichki\/tashqi/.test(latin(r.label)));
   // "Sovutish rejimidagi quvvati: 900 W" va "Isitish rejimidagi quvvati: 1950 Vt" juftligi: bittasi 1,8 kVt dan kam bo'lsa, ikkalasi ham elektr sarfi
   const pair = list.map((s) => latin(String(s?.label ?? '')).match(/^(sov[ui]tish|isitish) rejimida(?:gi)? quvvati?/)?.[1]);
-  if (named.some((r, i) => pair[i] && (watts(r.value) ?? 1800) < 1800)) named.forEach((r, i) => { if (pair[i]) r.label = pair[i] === 'isitish' ? 'Elektr sarfi (isitish)' : 'Elektr sarfi (sovutish)'; });
+  // Sahifada nom ikki marta ishlatilgan bo'lsa (sarfga ham, sovuqqa ham), juftlik yo'q: har qiymat 1,8 kVt chegarasi bo'yicha baholanadi
+  const twice = pair.filter((p) => p === 'isitish').length > 1 || pair.filter((p) => p && p !== 'isitish').length > 1;
+  if (!twice && named.some((r, i) => pair[i] && (watts(r.value) ?? 1800) < 1800)) named.forEach((r, i) => { if (pair[i]) r.label = pair[i] === 'isitish' ? 'Elektr sarfi (isitish)' : 'Elektr sarfi (sovutish)'; });
   const tooWeak = (r: SpecRow) => {
     const n = isAc && /^(sovutish|isitish) quvvati$/.test(latin(r.label)) ? singleNumber(r.value) : null;
     return n !== null && (/kvt|kw|квт/i.test(r.value) ? n < 1.8 : /vt|w|вт/i.test(r.value) ? n < 1800 : false);
   };
+  // Bitta son ham "isitish quvvati", ham "elektr sarfi (isitish)" bo'lolmaydi: bu sarf
+  const spent = (r: SpecRow) => {
+    const m = r.label.match(/^(Sovutish|Isitish) quvvati$/);
+    return Boolean(m && named.some((x) => x.label === `Elektr sarfi (${m[1].toLowerCase()})` && watts(x.value) !== null && watts(x.value) === watts(r.value)));
+  };
   for (const row of named) {
-    if (tooWeak(row)) continue;
+    if (tooWeak(row) || spent(row)) continue;
     // Belgi (emoji) bilan boshlangan qatorlar — reklama matni
     if (!/^[a-zа-яёўқғҳ\d]/i.test(row.label) || EMPTY_VALUE.test(row.value)) continue;
     // Tavsifdagi bo'lim sarlavhasi qiymat bo'lib qolmasin; sarf har doim son bilan yoziladi
@@ -286,6 +293,12 @@ function singleNumber(v: string): number | null {
   const n = (v.replace(/(\d)\s(?=\d{3}(?!\d))/g, '$1').match(/\d+(?:[.,]\d+)?/g) || []).map((x) => parseFloat(x.replace(',', '.')));
   if (n.length === 1) return n[0];
   return n.length === 2 && /\d\s*[-–—]\s*\d/.test(v) ? (n[0] + n[1]) / 2 : null;
+}
+
+/** Oraliqning yuqori qiymati: "2 000-12 800" → 12800. Bitta son — o'zi; boshqa ko'rinish — null */
+function upperNumber(v: string): number | null {
+  const n = (v.replace(/(\d)\s(?=\d{3}(?!\d))/g, '$1').match(/\d+(?:[.,]\d+)?/g) || []).map((x) => parseFloat(x.replace(',', '.')));
+  return n.length === 1 ? n[0] : n.length === 2 && /\d\s*[-–—~÷]\s*\d/.test(v) ? Math.max(n[0], n[1]) : null;
 }
 
 /** Bo'sh joylarni to'ldiradi; rasmiy manba qiymati do'konnikidan ustun turadi */
@@ -741,6 +754,8 @@ export function titleBtu(title: string): number | null {
   const found = new Set((t.match(/(?<![\d.])(0?7|0?9|12|18|24|30|36|48|60)(?![\d.])/g) || []).map(Number));
   return found.size === 1 ? Array.from(found)[0] : null;
 }
+/** 1 000 BTU ga 2,5–3 m² to'g'ri keladi; 12 lik sahifadan ko'chirilgan "28 m²" 18 lik modelniki emas */
+const fitsRoom = (m2: number, btu: number): boolean => m2 >= btu * 1.7 && m2 <= btu * 4.6;
 /**
  * Konditsioner sarlavhasiga zid qatorlar tashlanadi: "Inverter" deb nomlanganida "Inverter: Yo'q", 12 lik modelda "18 000 BTU".
  * Do'kon kartochkasi boshqa buyumdan ko'chirilgan bo'ladi; qolgan qatorlarga tegilmaydi.
@@ -749,16 +764,25 @@ export function agreesWithTitle(title: string, type: string | null, rows: SpecRo
   if (type !== 'ac') return rows;
   const inverter = /(^|[^a-z])inv([ei][rn]?t[eo]r|[^a-z]|$)/.test(latin(names)) && !/invertersiz|bez invert|ne invert/.test(latin(names));
   const btu = titleBtu(title);
-  return rows.filter((r) => {
+  const out: SpecRow[] = [];
+  for (const r of rows) {
     const l = latin(r.label);
     const v = latin(r.value);
-    if (inverter && (/^inv[ei][rn]?t[eo]r/.test(l) || /^(kompp?ressor|dvigatel|motor)( turi)?$/.test(l)) && /^(yoq|net|standart|oddiy|invertersiz|on\/off)/.test(v)) return false;
-    if (!btu || !/^sovutish quvvati/.test(l)) return true;
-    const n = singleNumber(r.value);
-    if (n === null) return true;
-    const thousands = /btu/.test(l + v) ? n / 1000 : (watts(r.value) as number) / 293;
-    return Math.abs(thousands - btu) <= btu * 0.3;
-  });
+    if (inverter && (/^inv[ei][rn]?t[eo]r/.test(l) || /^(kompp?ressor|dvigatel|motor)( turi)?$/.test(l)) && /^(yoq|net|standart|oddiy|invertersiz|on\/off)/.test(v)) continue;
+    const heat = /^isitish quvvati/.test(l);
+    const n = btu && (heat || /^sovutish quvvati|^(xona|sovutish) maydoni$/.test(l)) ? upperNumber(r.value) : null;
+    if (!btu || n === null) { out.push(r); continue; }
+    if (/maydoni$/.test(l)) { if ((r.value.match(/\d+(?:[.,]\d+)?/g) || []).some((x) => fitsRoom(parseFloat(x.replace(',', '.')), btu))) out.push(r); continue; }
+    const inBtu = /btu/.test(l + v);
+    const thousands = inBtu ? n / 1000 : (/\dkvt/.test(v.replace(/\s/g, '')) ? n * 1000 : n) / 293;
+    // Isitish odatda sovutishdan kuchliroq, inverterning eng yuqori qiymati ikki baravargacha boradi
+    const near = (x: number) => x >= btu * 0.7 && x <= btu * (heat ? 2 : 1.3);
+    if (near(thousands)) { out.push(r); continue; }
+    // "Isitish quvvati: 19300 Vt" 18 lik modelda — bu vatt emas, BTU
+    const label = `${heat ? 'Isitish' : 'Sovutish'} quvvati (BTU)`;
+    if (!inBtu && singleNumber(r.value) === n && n > 5000 && near(n / 1000) && !rows.some((x) => x.label === label)) out.push({ label, value: String(n).replace(/(\d)(?=(\d{3})+$)/g, '$1 ') });
+  }
+  return out;
 }
 
 /** Qatorlarda konditsioner inverter ekani yozilganmi ("Dvigatel turi: Inverter", "Inverter: Bor") */
@@ -766,7 +790,7 @@ const saysInverter = (rows: SpecRow[]): boolean => rows.some((r) => {
   const l = latin(r.label);
   const v = latin(r.value);
   if (/invertersiz|bez invert|ne invert|^(yoq|net|standart|oddiy)/.test(v)) return false;
-  return /inv[ei][rn]?t[eo]r/.test(v) ? /inverter|motor|dvigatel|kompres|turi|tip/.test(l) : /^inv[ei][rn]?t[eo]r/.test(l) && /^(bor|ha|da|est|mavjud|\+)/.test(v);
+  return /inv[ei][rn]?t[eo]r/.test(v) ? /inverter|motor|dvigatel|kompres|turi|tip|texnolog/.test(l) : /^inv[ei][rn]?t[eo]r/.test(l) && /^(bor|ha|da|est|mavjud|\+)/.test(v);
 });
 /**
  * Nomida "inverter" yo'q konditsionerning nomli kaliti ("12 bora gree"): shu nom bilan inverter ham sotiladi, shuning uchun
@@ -790,7 +814,8 @@ const titleExtras = (g: FillGroup) => factsFromTitle(g.title, g.type).filter((f)
 
 export async function fillStep(offset: number, limit: number, force = false) {
   const groups = await fillGroups();
-  const hosts: Record<string, { pages: number; read: number }> = {};
+  // closed — ochilmadi, other — sarlavhasi boshqa buyum, few — jadvali yo'q yoki 3 tadan kam qator
+  const hosts: Record<string, { pages: number; read: number; closed: number; other: number; few: number }> = {};
   const done = await Promise.all(
     groups.slice(offset, offset + limit).map(async (g) => {
       const own = g.key.startsWith('t:');
@@ -818,13 +843,15 @@ export async function fillStep(offset: number, limit: number, force = false) {
         if ((perHost.get(host) || 0) >= 3) continue;
         perHost.set(host, (perHost.get(host) || 0) + 1);
         read++;
-        const stat = (hosts[host] ||= { pages: 0, read: 0 });
+        const stat = (hosts[host] ||= { pages: 0, read: 0, closed: 0, other: 0, few: 0 });
         stat.pages++;
         const page = await fetchPageHtml(url, 9000).catch(() => null);
-        if (!page || !pageIsAbout(page.html, g.title)) continue;
+        if (!page) { stat.closed++; continue; }
+        if (!pageIsAbout(page.html, g.title)) { stat.other++; continue; }
         const all = agreesWithTitle(g.title, g.type, cleanRows(extractSpecPairs(page.html)));
         const found = own ? all : withoutColour(all);
-        if (found.length < 3 || foreignInverter(g.key, g.type, found)) continue;
+        if (found.length < 3) { stat.few++; continue; }
+        if (foreignInverter(g.key, g.type, found)) { stat.other++; continue; }
         stat.read++;
         const official = isOfficialHost(host);
         const n = rows.length;

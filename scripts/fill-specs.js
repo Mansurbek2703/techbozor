@@ -69,15 +69,15 @@ async function main() {
     total = r.total;
     let fetched = 0;
     for (const [h, v] of Object.entries(r.hosts)) {
-      const x = (hosts[h] ||= { pages: 0, read: 0 });
-      x.pages += v.pages; x.read += v.read; fetched += v.pages;
+      const x = (hosts[h] ||= { pages: 0, read: 0, closed: 0, other: 0, few: 0 });
+      for (const k of Object.keys(x)) x[k] += v[k] || 0; fetched += v.pages;
     }
     offset += STEP;
     if (offset % 100 === 0) console.log(`${Math.min(offset, total)}/${total}`);
     if (fetched) await sleep(600); // do'kon saytlariga yuklamani kamaytirish
   }
-  console.log('Do‘konlar (sahifa / o‘qildi):');
-  for (const [h, v] of Object.entries(hosts).sort((a, b) => b[1].pages - a[1].pages)) console.log(`  ${h}: ${v.pages} / ${v.read}`);
+  console.log('Do‘konlar (sahifa / o‘qildi; ochilmadi, boshqa buyum, parametri kam):');
+  for (const [h, v] of Object.entries(hosts).sort((a, b) => b[1].pages - a[1].pages)) console.log(`  ${h}: ${v.pages} / ${v.read}; ${v.closed}, ${v.other}, ${v.few}`);
   await status();
 }
 main().catch((e) => { console.error('XATO:', e.message); process.exit(1); });

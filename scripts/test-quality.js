@@ -566,7 +566,17 @@ test('parametrlar: konditsioner nomiga zid qatorlar tashlanadi, BTU nomi ostidag
   assert.deepStrictEqual(clean(['Sovitish rejimida quvvati', '1040 W']), ['Elektr sarfi (sovutish)=1040 W']);
   assert.deepStrictEqual(clean(['Sovutish quvvati (BTU)', '3510']), ['Sovutish quvvati=3510 Vt']);
   assert.deepStrictEqual(clean(['Sovutish quvvati (BTU)', '12000']), ['Sovutish quvvati (BTU)=12 000']);
-  assert.deepStrictEqual(clean(['Maksimal quvvat', '700 V']), []);
+  assert.deepStrictEqual(clean(['Maksimal quvvat', '700 V'], ['Kuchlanish', '380 V']), ['Maksimal quvvat=700 Vt', 'Kuchlanish=380 V']);
+  // Nom ikki marta: juftlik qoidasi ishlamaydi, har son o'zicha baholanadi (Olcha, LG B12TS)
+  assert.deepStrictEqual(clean(['Isitish rejimidagi quvvati', '975 Vt'], ['Sovutish rejimidagi quvvati', '3520 W'], ['Isitish rejimidagi quvvati', '3520 W']), ['Elektr sarfi (isitish)=975 Vt', 'Sovutish quvvati=3520 W', 'Isitish quvvati=3520 W']);
+  assert.deepStrictEqual(clean(['Elektr sarfi (isitish)', '1950 Vt'], ['Isitish quvvati', '1950 Vt']), ['Elektr sarfi (isitish)=1950 Vt']);
+  const both = (t, ...rows) => agreesWithTitle(t, 'ac', cleanRows(rows.map(([l, v]) => r(l, v)))).map((x) => `${x.label}=${x.value}`);
+  assert.deepStrictEqual(both('Кондиционер Artel Marvarid Inverter 12', ['Sovutish quvvati (BTU)', '2 000-12 800']), ['Sovutish quvvati (BTU)=2 000-12 800']);
+  assert.deepStrictEqual(both('Кондиционер Avalon ART-09 FG', ['Sovutish quvvati', '8900 БТЕ/ч']), ['Sovutish quvvati=8900 BTU/soat']);
+  assert.deepStrictEqual(both('Кондиционер Artel SID3AW12HE', ['Sovutish quvvati, BTU/soat', '3510'], ['Isitish quvvati, BTU/soat', '3540']), ['Sovutish quvvati=3510 Vt', 'Isitish quvvati=3540 Vt']);
+  assert.deepStrictEqual(both('Кондиционер Midea White 18', ['Sovutish qobiliyati', '12000 BTU'], ['Охлаждающая способность', '12000 BTU']), []);
+  assert.deepStrictEqual(both('Кондиционер Sensei 18BE', ['Isitish quvvati', '19300 Vt']), ['Isitish quvvati (BTU)=19 300']);
+  assert.deepStrictEqual(both('Кондиционер Shivaki Elegant 18000', ['Isitish quvvati (BTU)', '12 000'], ['Xona maydoni', '28 m²'], ['Shovqin darajasi', '40 dB']), ['Shovqin darajasi=40 dB']);
   assert(!/r3212/.test(modelStoreKey('Кондиционер Gree Pular Inverter R32 12')));
 });
 
