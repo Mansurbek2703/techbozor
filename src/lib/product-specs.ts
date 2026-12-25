@@ -772,7 +772,7 @@ export function agreesWithTitle(title: string, type: string | null, rows: SpecRo
     const heat = /^isitish quvvati/.test(l);
     const n = btu && (heat || /^sovutish quvvati|^(xona|sovutish) maydoni$/.test(l)) ? upperNumber(r.value) : null;
     if (!btu || n === null) { out.push(r); continue; }
-    if (/maydoni$/.test(l)) { if ((r.value.match(/\d+(?:[.,]\d+)?/g) || []).some((x) => fitsRoom(parseFloat(x.replace(',', '.')), btu))) out.push(r); continue; }
+    if (/maydoni$/.test(l)) { if (Array.from(r.value.matchAll(/\d+(?:[.,]\d+)?/g)).some(([x]) => fitsRoom(parseFloat(x.replace(',', '.')), btu))) out.push(r); continue; }
     const inBtu = /btu/.test(l + v);
     const thousands = inBtu ? n / 1000 : (/\dkvt/.test(v.replace(/\s/g, '')) ? n * 1000 : n) / 293;
     // Isitish odatda sovutishdan kuchliroq, inverterning eng yuqori qiymati ikki baravargacha boradi
