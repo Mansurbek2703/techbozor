@@ -553,6 +553,23 @@ test('parametrlar: "Sovutish rejimidagi quvvati" 1,8 kVt dan boshlab — sovutis
   assert.strictEqual(clean('БТЕ/BTU', '24'), 'Sovutish quvvati (BTU)=24 000');
 });
 
+test('parametrlar: konditsioner nomiga zid qatorlar tashlanadi, BTU nomi ostidagi vatt va elektr sarfi juftligi to‘g‘ri nomlanadi', () => {
+  const { agreesWithTitle, titleBtu, cleanRows, modelStoreKey } = lib('product-specs');
+  const r = (label, value) => ({ label, value });
+  const left = (t, ...rows) => agreesWithTitle(t, 'ac', rows).map((x) => `${x.label}=${x.value}`);
+  assert.deepStrictEqual(left('Кондиционер Artel SIB1W12BE Inverter', r('Inverter', 'Yo‘q'), r('Sovutish quvvati (BTU)', '12 000')), ['Sovutish quvvati (BTU)=12 000']);
+  assert.deepStrictEqual(left('Кондиционер Midea ALBA PRO 18LV', r('Sovutish quvvati (BTU)', '24 000'), r('Inverter', 'Yo‘q')), ['Inverter=Yo‘q']);
+  assert.deepStrictEqual(left('Кондиционер LG 09 AC09BK', r('Sovutish quvvati (BTU)', '24 000'), r('Sovutish quvvati', '2.6 kVt')), ['Sovutish quvvati=2.6 kVt']);
+  for (const [t, n] of [['LG PROCOOL 18.000 Inverter', 18], ['Premier PRMFR-12', 12], ['Pular Inverter R32 12', 12], ['Artel Marvarid 12000 BTU Standart', 12], ['Samsung AR09TXHQASINUA', 9], ['Shivaki 9/12', null], ['Haier AS35S2SF1FA', null]]) assert.strictEqual(titleBtu(t), n, t);
+  const clean = (...rows) => cleanRows(rows.map(([l, v]) => r(l, v))).map((x) => `${x.label}=${x.value}`);
+  assert.deepStrictEqual(clean(['Sovutish rejimidagi quvvati', '900 W'], ['Isitish rejimidagi quvvati', '1950 Vt']), ['Elektr sarfi (sovutish)=900 W', 'Elektr sarfi (isitish)=1950 Vt']);
+  assert.deepStrictEqual(clean(['Sovitish rejimida quvvati', '1040 W']), ['Elektr sarfi (sovutish)=1040 W']);
+  assert.deepStrictEqual(clean(['Sovutish quvvati (BTU)', '3510']), ['Sovutish quvvati=3510 Vt']);
+  assert.deepStrictEqual(clean(['Sovutish quvvati (BTU)', '12000']), ['Sovutish quvvati (BTU)=12 000']);
+  assert.deepStrictEqual(clean(['Maksimal quvvat', '700 V']), []);
+  assert(!/r3212/.test(modelStoreKey('Кондиционер Gree Pular Inverter R32 12')));
+});
+
 test('market.beeline.uz sahifasi o‘qishga ruxsat etilgan do‘konlar qatorida', () => {
   assert(lib('page-text').allowedPageUrl('https://market.beeline.uz/product/1'));
   assert.strictEqual(lib('page-text').allowedPageUrl('https://market.beeline.uz.evil.com/product/1'), null);

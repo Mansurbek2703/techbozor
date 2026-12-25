@@ -131,13 +131,14 @@ async function loadModel(title: string): Promise<{ rows: SpecRow[]; sources: Spe
   const key = modelStoreKey(title);
   if (!key) return { rows: [], sources: [] };
   const seed = SEED[key.slice(2)];
+  const type = classifyTitle(title).type?.key || null;
   const seeded = {
     rows: seedRows(key.slice(2)),
     sources: (seed?.sources || []).map((url) => ({ url, official: isOfficialHost(hostOf(url)) })),
   };
   const hit = await load(key);
   if (!hit || hit.status === 'working' || !hit.data.specs.length) return seeded;
-  return { rows: withoutColour(mergeSpecs(seeded.rows, hit.data.specs, false)), sources: [...seeded.sources, ...hit.data.sources] };
+  return { rows: withoutColour(mergeSpecs(seeded.rows, agreesWithTitle(title, type, hit.data.specs), false)), sources: [...seeded.sources, ...hit.data.sources] };
 }
 
 // ---------------------------------------------------------------- qoidalar
@@ -190,6 +191,7 @@ const SHAPE: Array<[RegExp, (v: string) => boolean]> = [
   [/ soni$|^(shovqin darajasi|quvvat|siqish tezligi|yuklash hajmi|chang idishi hajmi|suv idishi hajmi|foydali hajm|kafolat|energiya sarfi|yangilanish chastotasi|xona maydoni|eni|balandligi|chuqurligi|(sovutish|muzlatish) kamerasi hajmi|sovutish quvvati.*|isitish quvvati|elektr sarfi.*|suv sarfi|vesa olchami|ekran diagonali)$/, (v) => /\d/.test(v)],
   // Birligi yozilmagan kichik son ("Quvvati: 18") nimani bildirishi noma'lum
   [/^quvvati?$/, (v) => /\d/.test(v) && !/^\d{1,2}$/.test(v)],
+  [/^(maksimal )?quvvat$/, (v) => !/^\d+\s*[vв]$/i.test(v)],
   [/^(izoh|kommentariy|sharh)/, () => false],
   // Ikki kamerali muzlatgichda "Расположение: внутри" nimaniki ekani noma'lum
   [/^raspolojenie$/, (v) => !/ichkarida|внутри/i.test(v)],
@@ -243,6 +245,9 @@ export function cleanRows(list: unknown): SpecRow[] {
   });
   // Konditsionerning sovutish quvvati 1,8 kVt dan kam bo'lmaydi: bunday son aslida elektr sarfi, qaysi biri ekani noma'lum — ko'rsatilmaydi
   const isAc = named.some((r) => /^(sovutish quvvati \(btu\)|xona maydoni|konditsioner turi|ichki blok|tashqi blok)|ichki\/tashqi/.test(latin(r.label)));
+  // "Sovutish rejimidagi quvvati: 900 W" va "Isitish rejimidagi quvvati: 1950 Vt" juftligi: bittasi 1,8 kVt dan kam bo'lsa, ikkalasi ham elektr sarfi
+  const pair = list.map((s) => latin(String(s?.label ?? '')).match(/^(sov[ui]tish|isitish) rejimida(?:gi)? quvvati?/)?.[1]);
+  if (named.some((r, i) => pair[i] && (watts(r.value) ?? 1800) < 1800)) named.forEach((r, i) => { if (pair[i]) r.label = pair[i] === 'isitish' ? 'Elektr sarfi (isitish)' : 'Elektr sarfi (sovutish)'; });
   const tooWeak = (r: SpecRow) => {
     const n = isAc && /^(sovutish|isitish) quvvati$/.test(latin(r.label)) ? singleNumber(r.value) : null;
     return n !== null && (/kvt|kw|квт/i.test(r.value) ? n < 1.8 : /vt|w|вт/i.test(r.value) ? n < 1800 : false);
@@ -461,11 +466,12 @@ async function gather(title: string, url: string, category: string | null, store
       model = String(parsed?.model || model).slice(0, 80);
     }
     if (!rows.length) rows = cleanRows(pairs);
+    rows = agreesWithTitle(title, type, rows);
     if (page && rows.length) sources.push({ url: page.url, official: isOfficialHost(hostOf(page.url)) });
   }
 
   // Oldin topilganlari yo'qolmaydi: sahifa bu safar ochilmagan bo'lishi mumkin
-  rows = mergeSpecs(rows, stored?.specs || [], false);
+  rows = mergeSpecs(rows, agreesWithTitle(title, type, stored?.specs || []), false);
   for (const s of stored?.sources || []) if (!sources.some((x) => x.url === s.url)) sources.push(s);
 
   const model0 = await loadModel(title);
@@ -479,7 +485,7 @@ async function gather(title: string, url: string, category: string | null, store
     const pages = await Promise.all((await sameModelPages(title, type, url)).map((u) => fetchPageHtml(u, 6000).catch(() => null)));
     for (const page of pages) {
       if (!page || isEnough(type, rows) || !pageIsAbout(page.html, title)) continue;
-      const extra = withoutColour(cleanRows(extractSpecPairs(page.html)));
+      const extra = agreesWithTitle(title, type, withoutColour(cleanRows(extractSpecPairs(page.html))));
       if (!extra.length || foreignInverter(modelStoreKey(title), type, extra)) continue;
       const before = rows.length;
       const official = isOfficialHost(hostOf(page.url));
@@ -522,7 +528,8 @@ const keyOf = (title: string) => tokens(title).filter((w) => w !== '|').join(' '
  */
 export async function getProductSpecs(title: string, url: string, category: string | null, mayStart = true, waitMs = 40_000): Promise<{ data: SpecsResult; pending: boolean }> {
   const key = keyOf(title);
-  const hit = await load(key);
+  const saved = await load(key);
+  const hit = saved && { ...saved, data: { ...saved.data, specs: agreesWithTitle(title, classifyTitle(title).type?.key || getAppliance(category)?.key || null, saved.data.specs) } };
   const facts = factsFromTitle(title, category);
   // Turi va brendi har doim ko'rinadi (eski yozuvda brend o'rnida mamlakat turgan bo'lishi mumkin)
   if (hit?.status === 'full' && Date.now() - hit.at < ttlOf(hit.data)) return { data: { ...hit.data, complete: isEnough(classifyTitle(title).type?.key || getAppliance(category)?.key || null, hit.data.specs), specs: mergeSpecs(facts.filter((f) => ['Mahsulot turi', 'Brend', 'Model'].includes(f.label)), hit.data.specs, true) }, pending: false };
@@ -569,7 +576,9 @@ export async function getKnownSpecs(items: Array<{ title: string; url: string }>
     Array.from({ length: Math.min(4, queue.length) }, async () => {
       for (let it = queue.shift(); it; it = queue.shift()) {
         const key = keyOf(it.title);
-        const hit = await load(key);
+        const type = classifyTitle(it.title).type?.key || null;
+        const saved = await load(key);
+        const hit = saved && { ...saved, data: { ...saved.data, specs: agreesWithTitle(it.title, type, saved.data.specs) } };
         const model = await loadModel(it.title);
         if (model.rows.length >= MIN_ROWS) { out[it.title] = mergeSpecs(hit?.data.specs || [], model.rows, false); continue; }
         if (hit && hit.status !== 'working' && Date.now() - hit.at < ttlOf(hit.data)) { out[it.title] = mergeSpecs(hit.data.specs, model.rows, false); continue; }
@@ -581,7 +590,7 @@ export async function getKnownSpecs(items: Array<{ title: string; url: string }>
           if (!hit && (page || isListingUrl(it.url))) await store(key, it.title, 'page', { brand: '', model: '', specs: [], sources: [], source: '', sourceIsOfficial: false, complete: false });
           continue;
         }
-        const specs = cleanRows(extractSpecPairs(page.html));
+        const specs = agreesWithTitle(it.title, type, cleanRows(extractSpecPairs(page.html)));
         out[it.title] = mergeSpecs(specs, model.rows, false);
         const source = { url: page.url, official: isOfficialHost(hostOf(page.url)) };
         await store(key, it.title, 'page', { brand: '', model: '', specs, sources: [source], source: page.url, sourceIsOfficial: source.official, complete: false });
@@ -715,6 +724,32 @@ const regionKey = (title: string): string | null => {
   return m && brand !== OTHER_BRAND && !/_\d+l$/.test(modelStoreKey(title) || '') ? `m:${brand.toLowerCase()}|${m.code}` : null;
 };
 
+/** Sarlavhadagi konditsioner quvvati, ming BTU: "ALBA PRO 18LV" → 18, "PROCOOL 24.000" → 24. Ikki xil son bo'lsa — noma'lum */
+export function titleBtu(title: string): number | null {
+  const t = latin(title).replace(/(\d{1,2})[ .]?000(?!\d)/g, ' $1 ').replace(/(^|[^a-z0-9])r-?\d{2,3}a?(?![a-z0-9])/g, ' ').replace(/\d+\s*(m2|m²|kv|v|w|vt)(?![a-z0-9])/g, ' ');
+  const found = new Set((t.match(/(?<![\d.])(0?7|0?9|12|18|24|30|36|48|60)(?![\d.])/g) || []).map(Number));
+  return found.size === 1 ? Array.from(found)[0] : null;
+}
+/**
+ * Konditsioner sarlavhasiga zid qatorlar tashlanadi: "Inverter" deb nomlanganida "Inverter: Yo'q", 12 lik modelda "18 000 BTU".
+ * Do'kon kartochkasi boshqa buyumdan ko'chirilgan bo'ladi; qolgan qatorlarga tegilmaydi.
+ */
+export function agreesWithTitle(title: string, type: string | null, rows: SpecRow[], names = title): SpecRow[] {
+  if (type !== 'ac') return rows;
+  const inverter = /(^|[^a-z])inv([ei][rn]?t[eo]r|[^a-z]|$)/.test(latin(names)) && !/invertersiz|bez invert|ne invert/.test(latin(names));
+  const btu = titleBtu(title);
+  return rows.filter((r) => {
+    const l = latin(r.label);
+    const v = latin(r.value);
+    if (inverter && (/^inv[ei][rn]?t[eo]r/.test(l) || /^(kompp?ressor|dvigatel|motor)( turi)?$/.test(l)) && /^(yoq|net|standart|oddiy|invertersiz|on\/off)/.test(v)) return false;
+    if (!btu || !/^sovutish quvvati/.test(l)) return true;
+    const n = singleNumber(r.value);
+    if (n === null) return true;
+    const thousands = /btu/.test(l + v) ? n / 1000 : (watts(r.value) as number) / 293;
+    return Math.abs(thousands - btu) <= btu * 0.3;
+  });
+}
+
 /** Qatorlarda konditsioner inverter ekani yozilganmi ("Dvigatel turi: Inverter", "Inverter: Bor") */
 const saysInverter = (rows: SpecRow[]): boolean => rows.some((r) => {
   const l = latin(r.label);
@@ -732,8 +767,9 @@ const foreignInverter = (key: string | null, type: string | null, rows: SpecRow[
 /** Model uchun saqlangan hamma qatorlar: yangi kalit, keyin eski kalitlar */
 export function rowsOfGroup(g: FillGroup, read: (key: string) => SpecRow[]): SpecRow[] {
   const own = g.key.startsWith('t:');
-  const safe = (k: string) => { const r = withoutColour(read(k)); return foreignInverter(g.key, g.type, r) ? [] : r; };
-  let rows = own ? read(g.key.slice(2)) : safe(g.key);
+  const names = [g.title, ...g.aliases.filter((a) => !a.startsWith('m:'))].join(' | ');
+  const safe = (k: string) => { const r = agreesWithTitle(g.title, g.type, withoutColour(read(k)), names); return foreignInverter(g.key, g.type, r) ? [] : r; };
+  let rows = own ? agreesWithTitle(g.title, g.type, read(g.key.slice(2))) : safe(g.key);
   if (!own) for (const a of [...g.also, ...g.aliases]) rows = mergeSpecs(rows, safe(a), false);
   return rows;
 }
@@ -775,7 +811,7 @@ export async function fillStep(offset: number, limit: number, force = false) {
         stat.pages++;
         const page = await fetchPageHtml(url, 9000).catch(() => null);
         if (!page || !pageIsAbout(page.html, g.title)) continue;
-        const all = cleanRows(extractSpecPairs(page.html));
+        const all = agreesWithTitle(g.title, g.type, cleanRows(extractSpecPairs(page.html)));
         const found = own ? all : withoutColour(all);
         if (found.length < 3 || foreignInverter(g.key, g.type, found)) continue;
         stat.read++;

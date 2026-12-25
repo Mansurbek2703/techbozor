@@ -7,6 +7,8 @@ const NOT_CODE = new Set(['LED', 'TV', 'UHD', '4K', '8K', 'FHD', 'QLED', 'OLED',
 const REGION = new Set(['EU', 'UZ', 'RU', 'CN', 'KR', 'GL', 'UK']);
 const CAPACITY = /^(\d+[.,]\d+(L|KG|W|V|M)|\d{1,2}(L|KG)|\d{1,3}K?BTU|\d+V([-/]\d+V)?)$/;
 /** "55E7Q" va "55E7Q Pro" — ikki xil model, kichik harfda yozilgan bo'lsa ham */
+/** Sovutish moddasi (R32, R410A) ham indeks emas: "Pular Inverter R32 12" → "r3212" bo'lib qolardi */
+const REFRIGERANT = /^R(22|32|134A?|290|407C|410A?|600A?)$/;
 const VARIANT = /^(pro|max|plus|lite|ultra)$/i;
 
 const TO_LATIN: Record<string, string> = { а: 'a', в: 'b', е: 'e', к: 'k', м: 'm', н: 'h', о: 'o', р: 'p', с: 'c', т: 't', у: 'y', х: 'x', А: 'A', В: 'B', Е: 'E', К: 'K', М: 'M', Н: 'H', О: 'O', Р: 'P', С: 'C', Т: 'T', У: 'Y', Х: 'X' };
@@ -59,7 +61,7 @@ export function modelCode(raw: string, variants = true, regions = false): { code
     const isUnitNumber = /^\d+([.,]\d+)?$/.test(w) && /^(l|л|litr\w*|литр\w*|kg|кг|btu|vt|вт|w|gb|гб|dyuym\w*|дюйм\S*|sm|см|hz|гц|,)$/i.test(words[i + 1] || '')
       || /^\d$/.test(w) && /^(in|в)$/i.test(words[i + 1] || '') && /^\d/.test(words[i + 2] || ''); // "2 in 1"
     if (variants && VARIANT.test(w) && !/^u?hd$/i.test(words[i + 1] || '') && run.length && /\d/.test(run.join('')) && /[A-Z]/.test(run.join(''))) { run.push(w.toUpperCase()); continue; }
-    if (/^[A-Z0-9][A-Z0-9/.-]*$/.test(w) && (regions || !REGION.has(w)) && !CAPACITY.test(w) && !NOT_CODE.has(w) && !isUnitNumber && (brand === OTHER_BRAND.toUpperCase() || w !== brand)) { run.push(w); continue; }
+    if (/^[A-Z0-9][A-Z0-9/.-]*$/.test(w) && (regions || !REGION.has(w)) && !CAPACITY.test(w) && !REFRIGERANT.test(w) && !NOT_CODE.has(w) && !isUnitNumber && (brand === OTHER_BRAND.toUpperCase() || w !== brand)) { run.push(w); continue; }
     const hit = done();
     if (hit) return hit;
   }

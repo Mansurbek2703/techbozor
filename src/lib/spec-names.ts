@@ -96,8 +96,8 @@ const LABELS: Array<[RegExp, string]> = [
   [/^tashqi blokning (vazni|ogirligi)/, 'Tashqi blok og‘irligi'],
   [/^ichki blokning shovqin/, 'Ichki blok shovqini'],
   [/^tashqi blokning shovqin/, 'Tashqi blok shovqini'],
-  [/^isitish rejimidagi quvvati/, 'Elektr sarfi (isitish)'],
-  [/^sovutish rejimidagi quvvati/, 'Elektr sarfi (sovutish)'],
+  [/^isitish rejimida(gi)? quvvati?/, 'Elektr sarfi (isitish)'],
+  [/^sov[ui]tish rejimida(gi)? quvvati?/, 'Elektr sarfi (sovutish)'],
   [/^(tavsiya etilgan hudud|xona hajmi, m2)/, 'Xona maydoni'],
   [/^asosiy rejimlar/, 'Ish rejimlari'],
   [/^maksimal havo oqimi/, 'Havo oqimi'],
@@ -354,7 +354,7 @@ const UNITS: Array<[RegExp, string]> = [
   [/(\d)\s*полк[иа]?(?![а-яё])/gi, '$1 tokcha'], [/(\d)\s*ящик(?:а|ов)?(?![а-яё])/gi, '$1 tortma'],
   [/(\d)\s*мин(?![а-яё])/gi, '$1 daqiqa'], [/(\d)\s*комплект\S*/gi, '$1 komplekt'], [/(\d)\s*шт\.?(?![а-яё])/gi, '$1 dona'], [/(\d)\s*программ\S*/gi, '$1 dastur'], [/(\d)\s*°\s*с(?![а-яёa-z])/gi, '$1 °C'],
   [/(\d)\s*kvts?\s*\/\s*(?:yiliga|yil)/gi, '$1 kVt·soat/yil'], [/\/\s*kuniga/gi, '/sutka'], [/(\d)\s*gts(?![a-z])/gi, '$1 Hz'], [/(\d)\s*l(?![a-z])/gi, '$1 litr'],
-  [/(\d)\s*(?:квт[·*⋅ ]?ч(?:ас)?)(\/год)?(?![а-яё])/gi, '$1 kVt·soat$2'], [/(\d)\s*квт(?![а-яё])/gi, '$1 kVt'], [/(\d)\.?\s*вт(?![а-яё])/gi, '$1 Vt'], [/(\d)\s*м[ᵌ3³]\s*\/\s*ч(?:ас)?(?![а-яё])/gi, '$1 m³/soat'], [/(\d)\s*(?:в|v)(?![а-яёa-z])/g, '$1 V'], [/(\d)\s*В(?![а-яёa-z])/g, '$1 V'], [/(\d)\s*мач/gi, '$1 mAh'], [/(\d)\s*мгц/gi, '$1 MHz'], [/(\d)\s*[рpп][аa](?![а-яёa-z])/gi, '$1 Pa'], [/(\d)\s*мпа/gi, '$1 MPa'], [/(\d)\s*динамик\S*/gi, '$1 dinamik'], [/(\d)\s*кд\/м[²2]/gi, '$1 kd/m²'], [/(\d)\s*комлект\S*/gi, '$1 komplekt'],
+  [/(\d)\s*(?:квт[·*⋅ ]?ч(?:ас)?)(\/год)?(?![а-яё])/gi, '$1 kVt·soat$2'], [/(\d)\s*квт(?![а-яё])/gi, '$1 kVt'], [/(\d)\.?\s*вт(?![а-яё])/gi, '$1 Vt'], [/(\d)\s*м[ᵌ3³]\s*\/\s*ч(?:ас)?(?![а-яё])/gi, '$1 m³/soat'], [/(\d)\s*(?:в|v)(?![а-яёa-z])/g, '$1 V'], [/(\d)\s*В(?![а-яёa-z])/g, '$1 V'], [/(\d)\s*мач/gi, '$1 mAh'], [/(\d)\s*мгц/gi, '$1 MHz'], [/(\d)\s*[рpп][аa](?![а-яёa-z])/gi, '$1 Pa'], [/(\d)\s*мпа/gi, '$1 MPa'], [/(\d)\s*кпа/gi, '$1 kPa'], [/(\d)\s*динамик\S*/gi, '$1 dinamik'], [/(\d)\s*кд\/м[²2]/gi, '$1 kd/m²'], [/(\d)\s*комлект\S*/gi, '$1 komplekt'],
   [/(\d)\s*(?:литр(?:ов|а)?|л)(?![а-яё])/gi, '$1 litr'], [/(\d)\s*кг(?![а-яё])/gi, '$1 kg'], [/(\d)\s*мм(?![а-яё])/gi, '$1 mm'], [/(\d)\s*см(?![а-яё])/gi, '$1 sm'],
   [/(\d)\s*(?:дб|db)(?:\s*\([аa]\))?(?![а-яёa-z])/gi, '$1 dB'], [/(\d)\s*гц(?![а-яё])/gi, '$1 Hz'], [/(\d)\s*об(?:\.|оротов)?\s*\/?\s*мин(?![а-яё])/gi, '$1 ayl/daq'], [/(\d)\s*(?:кв\.?\s*м|м²|м2)(?![а-яё])/gi, '$1 m²'],
   [/(\d)\s*(?:часов|часа|час|ч)(?![а-яё])/gi, '$1 soat'], [/(\d)\s*(?:лет|года|год)(?![а-яё])/gi, '$1 yil'], [/((?:19|20)\d\d)\s*г\.?(?![а-яё])/gi, '$1 yil'], [/(\d)\s*гр?(?![а-яё])/gi, '$1 g'], [/(\d g|\d ml|\d litr)\s*\/\s*мин(?![а-яё])/gi, '$1/daq'], [/(\d)\s*бар(?![а-яё])/gi, '$1 bar'], [/(\d)\s*(?:месяцев|месяца|мес\.?)(?![а-яё])/gi, '$1 oy'], [/(\d)\s*гб(?![а-яё])/gi, '$1 GB'], [/(\d)\s*м(?![а-яё²2])/gi, '$1 m'],
@@ -426,9 +426,9 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   // Kafolat va xizmat muddatida "1 г" — gramm emas, yil
   if (/^(kafolat|xizmat muddati)/i.test(l)) v = v.replace(/(\d) g(?![a-z])/g, '$1 yil');
   // "Sovutish rejimidagi quvvati: 3520 W" — berilayotgan sovuq (1,8 kVt dan boshlab), "1040 W" — elektr sarfi
-  const mode = low.match(/^(sovutish|isitish) rejimidagi quvvati/);
+  const mode = low.match(/^(sov[ui]tish|isitish) rejimida(?:gi)? quvvati?/);
   const w = mode && v.replace(/(\d)\s(?=\d{3}(?!\d))/g, '$1').match(/^(\d+(?:[.,]\d+)?)\s*(kvt|kw|квт|vt|w|вт)?$/i);
-  if (mode && w && Number(w[1].replace(',', '.')) * (/^k|^к/i.test(w[2] || '') ? 1000 : 1) >= 1800) l = mode[1] === 'sovutish' ? 'Sovutish quvvati' : 'Isitish quvvati';
+  if (mode && w && Number(w[1].replace(',', '.')) * (/^k|^к/i.test(w[2] || '') ? 1000 : 1) >= 1800) l = mode[1] !== 'isitish' ? 'Sovutish quvvati' : 'Isitish quvvati';
   if (l === 'Kompressor turi' && COMPRESSOR_BRAND.test(v)) l = 'Kompressor brendi';
   if (l === 'Aylanish tezligi' && /^\d[\d ]*$/.test(v)) v = `${v} ayl/daq`;
   if (l === 'Kompressor turi' && /^\d+( dona)?$/.test(v)) l = 'Kompressorlar soni';
@@ -444,6 +444,11 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   // "12 BTU" — 12 000 BTU (konditsionerlar 7 000–60 000 oralig'ida)
   const small = v.match(/^(\d{1,2})\s*(btu|bte|бте)$/i);
   if (small && Number(small[1]) >= 7 && Number(small[1]) <= 60) { l = 'Sovutish quvvati (BTU)'; v = `${small[1]} 000`; }
+  // BTU nomi ostida vatt yozilgan: "BTU/soat = 3510", "90 Vt". Eng kichik konditsioner 5 000 BTU
+  if (/ \(BTU\)$/.test(l)) {
+    const n = v.replace(/(\d)\s(?=\d{3}(?!\d))/g, '$1').match(/^(\d{4,5}|\d+(?= ?(?:vt|w)))\s*(vt|w)?$/i);
+    if (n && (n[2] || (Number(n[1]) >= 1800 && Number(n[1]) < 5000))) { l = l.replace(/ \(BTU\)$/, ''); v = `${n[1]} Vt`; }
+  }
   // "9" — 9 000 BTU ning do'konlardagi qisqa yozilishi
   if (/ \(BTU\)$/.test(l)) { const n = v.match(/^(\d{1,2})$/); if (n) v = `${n[1]} 000`; else v = v.replace(/(^|\D)(\d{1,2})(\d{3})(?!\d)/g, '$1$2 $3'); }
   return { label: l, value: v };
