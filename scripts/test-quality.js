@@ -869,7 +869,15 @@ test('konditsioner: BTU bilan kVt zid bo‘lsa nomdagi quvvatga mosi qoladi, nom
 test('televizor diagonali indeksdan o‘qiladi, boshqa texnikada va noaniq indeksda yozilmaydi', () => {
   const { factsFromTitle } = lib('title-facts');
   const inch = (t) => factsFromTitle(t).find((x) => x.label === 'Ekran diagonali')?.value ?? null;
-  for (const [t, v] of [['Televizor LG 49LK5100 Full HD', '49 dyuym'], ['Televizor SAMSUNG QE77S95DAUXUZ', '77 dyuym'], ['Televizor Sony KD-65XE9305 Smart', '65 dyuym'], ['Телевизор Shivaki US43H3303', '43 dyuym'], ['Televizor TCL 43 Smart TV, 43S65A', '43 dyuym'], ['Televizor Samsung QEQN90DAUXUZ', null], ['Кондиционер LG P12SP 43LK5100', null]]) assert.strictEqual(inch(t), v, t);
+  for (const [t, v] of [['Televizor LG 49LK5100 Full HD', '49 dyuym'], ['Televizor SAMSUNG QE77S95DAUXUZ', '77 dyuym'], ['Televizor Sony KD-65XE9305 Smart', '65 dyuym'], ['Телевизор Shivaki US43H3303', '43 dyuym'], ['Televizor TCL 43 Smart TV, 43S65A', '43 dyuym'], ['Televizor Samsung QEQN90DAUXUZ', null], ['Кондиционер LG P12SP 43LK5100', null],
+    ['Кондиционер "Beko BBVCM 095/BBVCM 096" Inverter', null], ['Утюг "Shivaki SH-SI 932"', null], ['Televizor Artel A55PUCH010', '55 dyuym'], ['Монитор Samsung 27" IPS', '27 dyuym']]) assert.strictEqual(inch(t), v, t);
+  const { agreesWithTitle } = lib('product-specs');
+  const left = (t, v) => agreesWithTitle(t, 'tv', [{ label: 'Ekran diagonali', value: v }]).length;
+  for (const [t, v, n] of [['Televizor Artel A55PUCH010', '50"', 0], ['Телевизор Shivaki US50H3501', '43', 0], ['Телевизор TCL 55P635', '39"-48"', 0], ['Телевизор Hisense 43M5010UW', '39"-48"', 0], ['Телевизор TCL 55P635', '139 см', 1],
+    ['Телевизор TCL 55P635', '55" (139.7 см)', 1], ['Телевизор LG 43UQ80', '42.5"', 1], ['Телевизор Shivaki A9000', '32"', 1]]) assert.strictEqual(left(t, v), n, `${t} ${v}`);
+  const { normalizeSpec } = lib('spec-names');
+  assert.strictEqual(normalizeSpec('Мощность', '110-240 В').label, 'Kuchlanish');
+  assert.strictEqual(normalizeSpec('Мощность', '110 Вт').label, 'Quvvat');
 });
 
 test('og‘irlikka o‘lchov tartibi yozilmaydi, havo sarfi soatiga', () => {

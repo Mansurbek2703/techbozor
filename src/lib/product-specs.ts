@@ -19,7 +19,7 @@ import { attributesOf, facetsFor, type SpecRow } from './smart-filters';
 import seedJson from '../data/model-specs.json';
 import { heaterLitres, isGenericWord, isSeriesCode, modelCode, nameKey, plusWord, sameName, unmix } from './model-code';
 import { normalizeSpec } from './spec-names';
-import { factsFromTitle } from './title-facts';
+import { factsFromTitle, titleInch } from './title-facts';
 import { memoText, pauser, runInTurns, runNow, sharedResult } from './chunked';
 import { detectBrand, OTHER_BRAND } from '@/components/product/brand';
 import { badOfferLink, isListingLink, isOtherProductLink } from './offer-link';
@@ -954,6 +954,12 @@ export function agreesWithTitle(title: string, type: string | null, rows: SpecRo
   if (!rows.every(own)) rows = rows.filter(own);
   // Robot changyutgichda "2500 Vt" — so'rish bosimi (Pa) noto'g'ri nom bilan yozilgan: robotning o'zi 100 Vt gacha sarflaydi
   if (type === 'robot_vacuum') return rows.filter((r) => !/^(maksimal )?quvvat$/i.test(r.label) || (watts(r.value) ?? 0) <= 300);
+  // "Artel A55PUCH010" sahifasida 50", filtr oralig'i "39-48": televizor o'lchamini indeks aytadi, u titleInch orqali qo'shiladi
+  if (type === 'tv') {
+    const inch = titleInch(title, type);
+    const fits = (v: string) => !/^\D*\d{2}\D{0,3}[-–—]\s*\d{2}\D*$/.test(v) && (v.replace(/,/g, '.').match(/\d+(?:\.\d+)?/g) || []).some((x) => [1, 2.54, 25.4].some((k) => Math.abs(Number(x) / k - inch!) <= 1.5));
+    return inch ? rows.filter((r) => r.label !== 'Ekran diagonali' || fits(r.value)) : rows;
+  }
   if (type !== 'ac') return rows;
   const inverter = /(^|[^a-z])inv([ei][rn]?t[eo]r|[^a-z]|$)/.test(latin(names)) && !/invertersiz|bez invert|ne invert/.test(latin(names));
   const btu = titleBtu(title);
