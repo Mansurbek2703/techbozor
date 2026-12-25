@@ -667,8 +667,14 @@ async function shareWithModel(title: string, type: string | null, found: SpecRow
 
 const sameRows = (a: SpecRow[], b: SpecRow[]): boolean => a.length === b.length && a.every((r, i) => r.label === b[i].label && r.value === b[i].value && Boolean(r.official) === Boolean(b[i].official));
 
+/** Ilgari ikki model ("Pro" va "Pro+") bitta kalitda aralashib saqlangan yozuvlar: ular o'qilmaydi, yangi kalitda qaytadan yig'iladi */
+const MIXED_KEYS = new Set(['robot pilesos xiaomi mi robot vacuum mop 2 pro']);
 /** Butun sarlavha kalit bo'ladi: qisqartirilsa turli modellar bitta kalitga tushib qolishi mumkin */
-const keyOf = (title: string) => tokens(title).filter((w) => w !== '|').join(' ').slice(0, 300);
+// "+" ham kalitda qoladi: "Mop 2 Pro" va "Mop 2 Pro+" — boshqa-boshqa modellar
+const keyOf = (title: string) => {
+  const key = tokens(plusWord(title)).filter((w) => w !== '|').join(' ').slice(0, 300);
+  return MIXED_KEYS.has(key) ? `${key} ~2` : key;
+};
 
 /**
  * Parametrlarni qaytaradi. Uzoq davom etsa pending=true va hozircha ma'lum qatorlar qaytadi — mijoz qayta so'raydi.

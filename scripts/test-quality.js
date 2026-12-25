@@ -770,6 +770,14 @@ test('parametrlar: konditsioner nomiga zid qatorlar tashlanadi, BTU nomi ostidag
   assert.deepStrictEqual(kept('Кондиционер Samsung 18K Geo', ['Охлаждающая способность (BTU/ч)', '12000'], ['Sovutish quvvati (BTU)', '18 000']), ['Sovutish quvvati (BTU)=18 000']);
 });
 
+test('og‘irlikka o‘lchov tartibi yozilmaydi, havo sarfi soatiga', () => {
+  const { normalizeSpec } = lib('spec-names');
+  assert.strictEqual(normalizeSpec('Вес (ВхШхГ)', '9.72 кг').value, '9.72 kg');
+  assert.strictEqual(normalizeSpec('Vazni', '18.5 kg (balandligi × eni × chuqurligi)').value, '18.5 kg');
+  assert(/balandligi × eni × chuqurligi/.test(normalizeSpec('Размеры (ВхШхГ)', '850x600x600 мм').value));
+  assert.strictEqual(normalizeSpec('Производительность', '800 м³/с').value, '800 m³/soat');
+});
+
 test('market.beeline.uz sahifasi o‘qishga ruxsat etilgan do‘konlar qatorida', () => {
   assert(lib('page-text').allowedPageUrl('https://market.beeline.uz/product/1'));
   assert.strictEqual(lib('page-text').allowedPageUrl('https://market.beeline.uz.evil.com/product/1'), null);

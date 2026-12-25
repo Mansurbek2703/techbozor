@@ -443,7 +443,12 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   if (l === 'Energiya sinfi') v = v.replace(/^(klass|класс)\s+/i, '');
   // "Quvvat: 1400 V" — vatt: maishiy texnikada bunday kuchlanish yo'q
   if (/quvvat|мощност/i.test(l)) v = v.replace(/^(\d[\d ]*?)\s*[VВ]$/, (all, n) => (Number(n.replace(/ /g, '')) >= 300 ? `${n} Vt` : all));
-  if (axes && /\d/.test(v)) v = `${v} (${axes})`;
+  // O'lchov tartibi faqat uch tomonli o'lchamga yoziladi: "Вес (ВхШхГ): 9.72 кг" — og'irlik
+  const sides = (v.replace(/\([^)]*\)/g, '').match(/\d+(?:[.,]\d+)?/g) || []).length;
+  if (axes && sides >= 3) v = `${v} (${axes})`;
+  else if (sides < 3) v = v.replace(/\s*\([a-z]+ × [a-z]+ × [a-z]+\)$/, '');
+  // Uy texnikasi sekundiga o'nlab kub havo haydamaydi: "800 м³/с" — soatiga
+  if (/^(havo oqimi|unumdorligi|so‘rish quvvati)$/i.test(l)) v = v.replace(/^(\d{2,}(?:[.,]\d+)?)\s*(?:m|м)[³3ᵌ]\s*\/\s*(?:s|с)(?:ek|ек)?\.?$/i, '$1 m³/soat');
   if (btu && (/^(sovutish|isitish) quvvati$/i.test(l) || /^btu$/i.test(l))) l = `${/^btu$/i.test(l) ? 'Sovutish quvvati' : l} (BTU)`;
   if (l === 'Havo oqimi' && /^\d+$/.test(v)) v = /м\s*[3³ᵌ]/i.test(label) ? `${v} m³/soat` : v;
   // "Quvvati: 12 BTU" — konditsionerning sovutish quvvati
