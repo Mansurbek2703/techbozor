@@ -11,7 +11,7 @@ const PRODUCT_PATH: Record<string, RegExp> = {
   'mediapark.uz': /\/products\/view\/[^/]/i,
   'texnomart.uz': /\/product\/detail\/\d/i,
   'olcha.uz': /\/product\/view\/[^/]/i,
-  'glotr.uz': /-p-\d+\/?$/i,
+  'glotr.uz': /-p-?\d+\/?$/i,
   'uzum.uz': /\/product\/[^/]/i,
 };
 
@@ -22,7 +22,7 @@ const brandOf = (text: string): string => {
   return known === OTHER_BRAND ? text.toLowerCase().match(MORE_BRANDS)?.[1] || OTHER_BRAND : known;
 };
 
-const slugWords = (path: string): string[] => (path.replace(/\/feedback\/?$/, '').replace(/\/+$/, '').split('/').pop() || '').toLowerCase().split(/[-_.]+/).filter(Boolean);
+const slugWords = (path: string): string[] => (path.replace(/\/(feedback|characteristics|available-shops|xarakteristiki|otziv)\/?$/, '').replace(/\/+$/, '').split('/').pop() || '').toLowerCase().split(/[-_.]+/).filter(Boolean);
 
 /** Turkum, brend, qidiruv yoki maqola sahifasi: undagi narx va rasm aniq bitta mahsulotniki emas */
 export function isListingLink(link: string): boolean {
@@ -38,7 +38,7 @@ export function isListingLink(link: string): boolean {
     // Mahsulot: /product/<uzun nom>. Turkum: "/product/kuhnya/aerogrili", "utyugi-2", "brand=artel", "?key=…"
     if (path.includes('=') || u.searchParams.has('key') || !/\/product\/[^/]/i.test(path)) return true;
     const name = /^\d$/.test(last[last.length - 1] || '') ? last.slice(0, -1) : last;
-    return !branded && name.length <= 5 && !name.some((w) => /\d/.test(w));
+    return !branded && name.length <= 4 && !name.some((w) => /\d/.test(w));
   }
   // Elmakon: "/bytovaya-tehnika-ru/kondicionery/samsung/", "/philips-ru/" — papka; mahsulot nomi uzun yoki raqamli
   if (host === 'elmakon.uz') return u.searchParams.has('category_id') || (last.length <= 3 && !last.some((w) => /\d/.test(w)));

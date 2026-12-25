@@ -450,6 +450,7 @@ test('havola: turkum, brend yoki boshqa mahsulot sahifasiga olib boradigan AI ta
     ['Холодильник Artel HD 117 RN', 'asaxiy.uz/product/holodilnik-artel-hs-117-rn'], ['Konditsioner Samsung AR12BSFCMWKX', 'asaxiy.uz/product/samsung-refrigerator-rb29fsrndsa'],
     ['Плита электрическая HANSA FCEW53001', 'creditasia.uz/uz/product/plita-elektricheskaya-hansa-fcew67033010/'], ['Haier ES80H-D3 80 L suv isitgichi', 'asaxiy.uz/product/vodonagrevatel-haier-es80v-a3-80l-dlya-rassrochki-v-oblast'],
     ['Погружной блендер Gorenje HBC807QB', 'uzum.uz/ru/product/pogruzhnoj-blender-gorenje-hbc804qw-1843570?skuId=6445220'], ['Кулер для воды Artel WD3996 B', 'mediapark.uz/products/view/kuler-dlya-vody-artel-1745-b-16984'],
+    ['Blender Bosch MMBV625M', 'mediapark.uz/products/view/blender-bosch-mmb65g5m-8128/characteristics'], ['Фен Rowenta CV7930F0', 'mediapark.uz/products/view/fen-rowenta-cv8810f0-17029/available-shops'],
   ]) assert.strictEqual(kind(title, url), 'other', url);
   for (const [title, url, ai] of [
     ['Холодильник Artel HD316FND ECO', 'olcha.uz/ru/product/view/klaviatura-i-mys-rapoo-nx2000', false], ['Кондиционер Shivaki S32HY10', 'glotr.uz/televizor-shivaki-s75lu7500-p-100001/', false],
@@ -459,6 +460,8 @@ test('havola: turkum, brend yoki boshqa mahsulot sahifasiga olib boradigan AI ta
     ['Beko RCNK365E20ZXR sovutgichi', 'asaxiy.uz/product/holodilnik-beko-rcnk365e20zxr'], ['Утюг Philips DST5020/26', 'elmakon.uz/bytovaya-tehnika-ru/dst5020-26-parovoy-utyug-philips/'],
     ['Вытяжка Artel ART-0860 Prima (White, Brown)', 'asaxiy.uz/product/bytovaya-tehnika/vytyazhki/vytyazhka-artel-art-0860-prima-white-brown?language=ru'],
     ['Шуруповерт Bosch GSR 120', 'asaxiy.uz/product/dyuymovyi-shurupovert-bosch'], ['Noutbuk Lenovo 15AMN8', 'mediapark.uz/products/view/noutbuk-lenovo-ideapad-slim-82xq00k3-20111'],
+    ['Кондиционер AVTECH F2-7110T', 'glotr.uz/kondicioner-avtech-f2-7110t-p468429/'], ['Холодильник Hofmann RF251CDBS', 'glotr.uz/holodilnik-hofmann-rf251cdbs-p797670/'],
+    ['Smart soat Mibro Watch GS', 'asaxiy.uz/product/smart-chasy-mibro-watch-gs'], ['Фен Rowenta CV7930F0', 'mediapark.uz/products/view/fen-rowenta-cv7930f0-17030/characteristics'],
   ]) assert.strictEqual(kind(title, url, ai), null, url);
 });
 
