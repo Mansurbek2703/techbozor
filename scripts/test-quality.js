@@ -613,6 +613,55 @@ test('parametrlar: muzlatgich hajmlari bitta manbadan to‘plam bo‘lib olinadi
   assert.strictEqual(get(joinRecords('Muzlatgich X', R({ 'Foydali hajm': '310 litr' }), [{ rows: V(330), sources: shop }]).rows)['Umumiy hajm'], '330 litr');
 });
 
+test('parametrlar: aralash yozuvda faqat rasmiy sahifadan olingan qator ustun turadi', () => {
+  const { joinRecords, cleanRows } = lib('product-specs');
+  const R = (o) => Object.entries(o).map(([label, value]) => ({ label, value }));
+  const get = (rows) => Object.fromEntries(rows.map((r) => [r.label, r.value]));
+  const shop = [{ url: 'https://olcha.uz/ru/product/view/x-1', official: false }]; const maker = [{ url: 'https://artelelectronics.com/uz/x', official: true }];
+  const mixed = joinRecords('Changyutgich Artel X1', [], [{ rows: R({ 'Kafolat': '1 yil', 'Quvvat': '900 Vt' }), sources: shop }, { rows: R({ 'Quvvat': '1200 Vt' }), sources: maker }]);
+  assert.deepStrictEqual(mixed.rows, [{ label: 'Quvvat', value: '1200 Vt', official: true }, { label: 'Kafolat', value: '1 yil' }]);
+  // Bazaga yozilib, qayta o'qilganda ham belgi saqlanadi
+  const again = { rows: cleanRows(JSON.parse(JSON.stringify(mixed.rows))), sources: mixed.sources };
+  assert.deepStrictEqual(again.rows, mixed.rows);
+  // Do'kon qatori "1 yil" endi rasmiy hisoblanmaydi, "1200 Vt" esa ustun qoladi
+  const next = joinRecords('Changyutgich Artel X1', [], [{ rows: R({ 'Kafolat': '3 yil', 'Quvvat': '1000 Vt' }), sources: shop }, again]);
+  assert.deepStrictEqual(get(next.rows), { 'Quvvat': '1200 Vt', 'Kafolat': '3 yil' });
+  assert.deepStrictEqual(joinRecords('Changyutgich Artel X1', [], [next, again]).rows, next.rows);
+});
+
+test('parametrlar: kameralar umumiy hajmga to‘g‘ri kelsa, boshqa yozuvdan ham olinadi; zid va begona qatorlar tashlanadi', () => {
+  const { joinRecords, agreesWithTitle, recordOfGroup } = lib('product-specs');
+  const R = (o) => Object.entries(o).map(([label, value]) => ({ label, value }));
+  const get = (rows) => Object.fromEntries(rows.map((r) => [r.label, r.value]));
+  const S = [{ url: 'https://olcha.uz/ru/product/view/x-1', official: false }];
+  const join = (a, b) => get(joinRecords('Muzlatgich Premier PRM-211TFDF-DI', [], [{ rows: R(a), sources: S }, { rows: R(b), sources: S }]).rows);
+  const chambers = { 'Sovutish kamerasi hajmi': '170 litr', 'Muzlatish kamerasi hajmi': '41 litr' };
+  assert.deepStrictEqual(join({ 'Umumiy hajm': '211 litr' }, chambers), { 'Umumiy hajm': '211 litr', ...chambers });
+  assert.deepStrictEqual(join({ 'Umumiy hajm': '300 litr' }, chambers), { 'Umumiy hajm': '300 litr' });
+  assert.deepStrictEqual(join({ 'Muzdan tushirish tizimi': 'Tomchili' }, { 'Qo‘shimcha funksiyalar': 'No Frost, LED yoritish' }), { 'Muzdan tushirish tizimi': 'Tomchili', 'Qo‘shimcha funksiyalar': 'LED yoritish' });
+  const lg = R({ 'Texnologiyalar': 'InstaView Door-in-Door', 'Sovutish turi': 'DoorCooling+', 'Shovqin darajasi': '39 dB' });
+  assert.strictEqual(agreesWithTitle('Muzlatgich Samsung RB31FERNDWW', 'fridge', lg).length, 1);
+  assert.strictEqual(agreesWithTitle('Muzlatgich LG GC-X22', 'fridge', lg).length, 3);
+  // Panasonic 24: "8600 Vt" — berilayotgan issiq
+  assert.deepStrictEqual(get(agreesWithTitle('Konditsioner Panasonic CS/CU-E24RKDW', 'ac', R({ 'Elektr sarfi (isitish)': '8600 Vt' }))), { 'Isitish quvvati': '8600 Vt' });
+  // Qo'lda to'ldirilganida inverter ekani tasdiqlangan model: do'kondagi "Inverter: Bor" begona emas
+  const g = { key: 'm:hofmann|12 3d compact hofmann', title: 'Konditsioner Hofmann Compact 3D-12 (WIFI)', type: 'ac', offers: 1, urls: [], also: [], aliases: [] };
+  assert.strictEqual(recordOfGroup(g, () => ({ rows: R({ 'Inverter': 'Bor', 'Kafolat': '3 yil' }), sources: S })).rows.length, 2);
+});
+
+test('parametrlar: qo‘lda to‘ldirilgan model rangi boshqacha yozilsa ham topiladi; nomdagi kg/min unumdorlik', () => {
+  const { seedRows, modelStoreKey, groupModels } = lib('product-specs');
+  const { factsFromTitle } = lib('title-facts');
+  const n = (t) => seedRows(modelStoreKey(t).slice(2)).find((r) => r.label === 'Og‘irligi')?.value;
+  assert.strictEqual(n('Кухонная вытяжка Artel ART-0760 Prima Lux beige'), '9.5 kg');
+  assert.strictEqual(n('Кухонная вытяжка Artel ART-0660 Rainbow (White, Black, Inox)'), '11.7 kg');
+  assert.strictEqual(n('Вытяжка Artel Art-0760 Prima ( Черная, Серая)'), undefined, 'Prima va Prima Lux — ikki model');
+  const f = factsFromTitle("Go'sht maydalagich BQ MG1002, 1.6 kg/min, quvvat 1400 Vt").map((r) => `${r.label}=${r.value}`);
+  assert(f.includes('Unumdorligi=1.6 kg/daq') && !f.some((x) => x.startsWith('Sig‘imi')), f.join(' | '));
+  assert(factsFromTitle('Kir yuvish mashinasi Artel 7 kg').some((r) => r.value === '7 kg'));
+  assert.strictEqual(groupModels([{ category_key: 'hair', title: 'Мышь беспроводная Defender MM-275', url: 'https://glotr.uz/a-p-1/' }]).length, 0);
+});
+
 test('parametrlar: BTU sarf emas, robotning 2500 Vt i quvvat emas, R400a degan modda yo‘q', () => {
   const { agreesWithTitle, cleanRows } = lib('product-specs');
   const use = agreesWithTitle('Konditsioner Midea All Easy Pro Inverter 24', 'ac', [{ label: 'Elektr sarfi (sovutish)', value: '24000/12000' }, { label: 'Elektr sarfi (isitish)', value: '2100 Vt' }]);

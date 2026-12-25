@@ -96,8 +96,19 @@ async function store(key: string, title: string, status: Status, data: SpecsResu
 // ---------------------------------------------------------------- model bo'yicha umumiy ma'lumot
 /** Qo'lda tekshirib to'ldirilgan parametrlar (src/data/model-specs.json): har birining manbasi bor */
 const SEED = seedJson as unknown as Record<string, { sources: string[]; rows: Array<[string, string]> }>;
+/** Rang va "oshxona/kamin" so'zi modelni o'zgartirmaydi: "0660 artel inox kuxonnaya rainbow" = "0660 artel rainbow" */
+const LOOSE_WORDS = /^(bel(aya|iy)|ch[yoe]*rn(aya|iy)|ser(aya|iy)|serebrist(aya|iy)|bejev(aya|iy)|korichnev(aya|iy)|krasn(aya|iy)|sin(yaya|iy)|white|black|gr[ae]y|silver|beige|brown|red|blue|inox|ku(x|h)onnaya|kaminnaya)$/;
+const looseCode = (code: string): string => { const [brand, name = ''] = code.split('|'); return `${brand}|${name.split(' ').filter((w) => !LOOSE_WORDS.test(w)).join(' ')}`; };
+/** Bir so'zdan ortiq nomli modellar uchun: rangsiz nom → yozuv. Qatorlari boshqa-boshqa yozuvlar bitta nomga tushsa, olinmaydi */
+const LOOSE_SEED = new Map<string, (typeof SEED)[string] | null>();
+for (const [k, v] of Object.entries(SEED)) {
+  if (!/\|.* /.test(k)) continue;
+  const l = looseCode(k); const had = LOOSE_SEED.get(l);
+  LOOSE_SEED.set(l, had === undefined || (had && JSON.stringify(had.rows) === JSON.stringify(v.rows)) ? v : null);
+}
+export const seedOf = (code: string): (typeof SEED)[string] | undefined => SEED[code] || (/\|.* /.test(code) ? LOOSE_SEED.get(looseCode(code)) : null) || undefined;
 /** Qo'lda, manba sahifasidan ko'chirilgan parametrlar; do'kondan olinganlari bilan bir xil tekshiruvdan o'tadi */
-export const seedRows = (code: string) => withoutColour(cleanRows((SEED[code]?.rows || []).map(([label, value]) => ({ label, value }))));
+export const seedRows = (code: string) => withoutColour(cleanRows((seedOf(code)?.rows || []).map(([label, value]) => ({ label, value }))));
 
 /** Turkum yoki qidiruv sahifasi: undagi "parametrlar" bitta mahsulotniki emas */
 const LISTING_URL = /\/(katalog|catalog|category|categories|search)(\/|\?|#|$)/i;
@@ -139,30 +150,53 @@ const withoutColour = (rows: SpecRow[]) => rows.filter((r) => !/^rangi?$/.test(l
 
 /** Bitta yozuvdagi qatorlar va manbalari. Manbalarning birinchisi — qatorlarning asosiy manbasi */
 export interface SpecRecord { rows: SpecRow[]; sources: SpecSource[] }
-/** 0 — ishlab chiqaruvchining rasmiy sahifasi, 1 — do'kon, 2 — manbalari orasida manzili boshqa modelni ko'rsatadigani bor */
-export const recordRank = (sources: SpecSource[], title: string): number =>
-  sources[0]?.official ? 0 : sources.some((s) => s?.url && isOtherProductLink(String(s.url), title)) ? 2 : 1;
+/** Manzili boshqa modelni ko'rsatadigan manbasi bor yozuv (2) oddiy do'konnikidan (1) keyin turadi */
+const shopRank = (sources: SpecSource[], title: string): number => (sources.some((s) => s?.url && isOtherProductLink(String(s.url), title)) ? 2 : 1);
+/**
+ * Yozuvning ishonchlilik bo'yicha qismlari: 0 — rasmiy sahifadan olingan qatorlar, 0.5 — belgisi qo'yilmagan eski aralash yozuv
+ * (birinchi manbasi rasmiy, qaysi qator undan ekani noma'lum), 1 va 2 — do'kondan olinganlari.
+ */
+function partsOf(x: SpecRecord, title: string): Array<{ rows: SpecRow[]; sources: SpecSource[]; rank: number }> {
+  if (!x.rows.some((r) => r.official)) return [{ ...x, rank: !x.sources[0]?.official ? shopRank(x.sources, title) : x.sources.length === 1 ? 0 : 0.5 }];
+  const shops = x.sources.filter((s) => !s.official);
+  return [
+    { rows: x.rows.filter((r) => r.official), sources: x.sources.filter((s) => s.official), rank: 0 },
+    { rows: x.rows.filter((r) => !r.official), sources: shops, rank: shopRank(shops, title) },
+  ].filter((p) => p.rows.length);
+}
 /**
  * Bir modelning yozuvlarini birlashtirish — kartochka, filtr va bazaga yozishda shu bitta qoida: qo'lda to'ldirilgani, keyin rasmiy
- * sahifa, keyin model bo'yicha umumiy yozuv, keyin e'lonning o'zi (`records` shu tartibda beriladi). Pastdagisi faqat bo'sh joyni to'ldiradi.
+ * sahifadagi qatorlar, keyin model bo'yicha umumiy yozuv, keyin e'lonning o'zi (`records` shu tartibda beriladi). Pastdagisi faqat
+ * bo'sh joyni to'ldiradi. Rasmiy sahifadan olingan har qator belgilanadi: aralash yozuvdagi do'kon qatori keyin rasmiy hisoblanmaydi.
  */
 export function joinRecords(title: string, seed: SpecRow[], records: SpecRecord[]): SpecRecord {
-  const list = records.filter((x) => x.rows.length).map((x) => ({ ...x, rank: recordRank(x.sources, title) })).sort((a, b) => a.rank - b.rank);
-  const fits = [seed, ...list.map((x) => x.rows)].map(volumesFit);
+  const list = records.flatMap((x) => { const fit = volumesFit(x.rows); return partsOf(x, title).map((p) => ({ ...p, whole: x.rows, fit })); }).sort((a, b) => a.rank - b.rank);
+  const someFit = volumesFit(seed) === true || list.some((x) => x.fit === true);
   // Hajmlar bitta manbadan to'plam bo'lib olinadi: kameralari umumiy hajmga to'g'ri kelmaydigani yoki to'liq emasi tashlanadi
-  const trim = (rows: SpecRow[], i: number, official: boolean): SpecRow[] => {
-    if (fits[i] === true || (fits[i] === null && (official || !fits.includes(true)))) return rows;
-    const drop = fits.includes(true) ? VOLUME : CHAMBER;
-    return rows.filter((x) => !drop.test(latin(x.label)));
+  const trim = (x: (typeof list)[number]): SpecRow[] => {
+    if (x.fit === true || (x.fit === null && (x.rank === 0 || !someFit))) return x.rows;
+    const drop = someFit ? VOLUME : CHAMBER;
+    return x.rows.filter((r) => !drop.test(latin(r.label)));
   };
   let rows = seed;
   const sources: SpecSource[] = [];
-  list.forEach((x, i) => {
+  for (const x of list) {
     const before = rows.length;
-    rows = mergeSpecs(rows, trim(x.rows, i + 1, x.rank === 0), false);
+    rows = mergeSpecs(rows, trim(x).map((r) => (x.rank === 0 ? { ...r, official: true as const } : r)), false, x.whole);
     if (rows.length > before) for (const s of x.sources) if (!sources.some((o) => o.url === s.url)) sources.push(s);
+  }
+  return { rows: withoutContradiction(rows), sources };
+}
+/** "Muzdan tushirish tizimi: Tomchili" yonida boshqa qatorda "No Frost" qolmaydi */
+function withoutContradiction(rows: SpecRow[]): SpecRow[] {
+  const defrost = rows.find((r) => latin(r.label) === 'muzdan tushirish tizimi');
+  if (!defrost || !/tomchi|qo.?lda/i.test(defrost.value) || /frost/i.test(defrost.value)) return rows;
+  const NO_FROST = /\b(total |full )?no[ -]?frost\b/i;
+  return rows.flatMap((r) => {
+    if (r === defrost || !NO_FROST.test(r.value)) return [r];
+    const value = r.value.split(/\s*[,;]\s*/).filter((x) => !NO_FROST.test(x)).join(', ');
+    return value ? [{ ...r, value }] : [];
   });
-  return { rows, sources };
 }
 const VOLUME = /^(umumiy hajm|foydali hajm|sovutish kamerasi hajmi|muzlatish kamerasi hajmi)$/;
 const CHAMBER = /^(sovutish|muzlatish) kamerasi hajmi$/;
@@ -196,10 +230,10 @@ async function loadModel(title: string): Promise<{ seed: SpecRecord; shared: Spe
   const key = modelStoreKey(title);
   // Brendi ro'yxatda yo'q buyum: qo'lda to'ldirilgani to'liq nomi bo'yicha
   const seedKey = key ? key.slice(2) : keyOf(title);
-  const seeds = [seedKey, ...(key ? sameKeys(key).map((k) => k.slice(2)) : [])].filter((k) => SEED[k]);
+  const seeds = [seedKey, ...(key ? sameKeys(key).map((k) => k.slice(2)) : [])].filter((k) => seedOf(k));
   const seed = {
     rows: seeds.reduce<SpecRow[]>((all, k) => mergeSpecs(all, seedRows(k), false), []),
-    sources: seeds.flatMap((k) => SEED[k].sources).map((url) => ({ url, official: isOfficialHost(hostOf(url)) })),
+    sources: Array.from(new Set(seeds.flatMap((k) => seedOf(k)?.sources || []))).map((url) => ({ url, official: isOfficialHost(hostOf(url)) })),
   };
   const type = classifyTitle(title).type?.key || null;
   const hit = key ? await load(key) : null;
@@ -298,10 +332,11 @@ export function cleanRows(list: unknown, title = '', type: string | null = null)
   const at = new Map<string, number>();
   const conflict = new Set<string>();
   const out: SpecRow[] = [];
-  const named = list.map((s) => normalizeSpec(
+  const named: SpecRow[] = list.map((s) => normalizeSpec(
     String(s?.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 60),
     String(s?.value ?? '').replace(/\s+/g, ' ').trim().slice(0, 160)
   ));
+  named.forEach((r, i) => { if (list[i]?.official === true) r.official = true; });
   // Eng yuqori quvvat oddiysi bilan bir xil parametr emas. "Eng yuqori" qiymat oddiysidan kichik bo'lsa, u boshqa narsaniki — tashlanadi
   const isMax = list.map((s) => /максимальн|макс\.|maksimal|peak|пиков/i.test(String(s?.label ?? '')));
   const usual = named.find((r, i) => r.label === 'Quvvat' && !isMax[i] && watts(r.value) !== null);
@@ -373,6 +408,15 @@ function upperNumber(v: string): number | null {
 const FAMILIES = [/^(olchamlari|balandligi|eni|chuqurligi)$/, /^(umumiy hajm|foydali hajm|sovutish kamerasi hajmi|muzlatish kamerasi hajmi)$/];
 const familyNumbers = (rows: SpecRow[], re: RegExp): number[] =>
   rows.filter((r) => re.test(latin(r.label))).flatMap((r) => (r.value.match(/\d+(?:[.,]\d+)?/g) || []).map((n) => Number(n.replace(',', '.')) / (/\d\s*(mm|мм)/i.test(r.value) ? 10 : 1)));
+/** Birida umumiy hajm, ikkinchisida kameralar: umumiysi 211 litr, kameralar 170 va 41 litr bo'lsa, bular bitta to'plam */
+function chambersFit(base: SpecRow[], extra: SpecRow[]): boolean {
+  const volumes = (rows: SpecRow[]) => new Map(rows.filter((r) => VOLUME.test(latin(r.label))).map((r) => [latin(r.label), singleNumber(r.value)]));
+  const [a, b] = [volumes(base), volumes(extra)];
+  if (Array.from(a).some(([k, v]) => b.has(k) && (v === null || Math.abs(v - (b.get(k) as number)) > v * 0.01))) return false;
+  const all = new Map([...Array.from(b), ...Array.from(a)]);
+  const [cold, ice] = [all.get('sovutish kamerasi hajmi'), all.get('muzlatish kamerasi hajmi')];
+  return Boolean(cold && ice) && [all.get('umumiy hajm'), all.get('foydali hajm')].some((t) => t && Math.abs((cold as number) + (ice as number) - t) <= t * 0.02);
+}
 function conflictingFamilies(base: SpecRow[], extra: SpecRow[]): RegExp[] {
   return FAMILIES.filter((re) => {
     const theirs = familyNumbers(extra, re);
@@ -380,8 +424,9 @@ function conflictingFamilies(base: SpecRow[], extra: SpecRow[]): RegExp[] {
   });
 }
 
-export function mergeSpecs(base: SpecRow[], extra: SpecRow[], extraIsOfficial: boolean): SpecRow[] {
-  const clash = conflictingFamilies(base, extra);
+/** `whole` — `extra` bitta yozuvning bir qismi bo'lsa, o'sha yozuvning hammasi: zidlik butun yozuv bo'yicha tekshiriladi */
+export function mergeSpecs(base: SpecRow[], extra: SpecRow[], extraIsOfficial: boolean, whole: SpecRow[] = extra): SpecRow[] {
+  const clash = conflictingFamilies(base, whole).filter((re) => re !== FAMILIES[1] || !chambersFit(base, whole));
   // Rasmiy manba bilan zid bo'lsa — o'sha guruh to'liq rasmiysidan olinadi
   const fromOfficial = clash.filter((re) => extraIsOfficial && extra.some((r) => re.test(latin(r.label))));
   const skip = extraIsOfficial ? [] : clash;
@@ -560,16 +605,19 @@ async function gather(title: string, url: string, category: string | null, store
   rows = joined.rows;
   sources.splice(0, sources.length, ...joined.sources, ...model0.seed.sources.filter((s) => !joined.sources.some((x) => x.url === s.url)));
 
+  const add = (found: SpecRecord) => {
+    const all = joinRecords(title, model0.seed.rows, [{ rows, sources: [...sources] }, found]);
+    const seeds = sources.filter((s) => !all.sources.some((x) => x.url === s.url) && model0.seed.sources.some((x) => x.url === s.url));
+    rows = all.rows;
+    sources.splice(0, sources.length, ...all.sources, ...seeds);
+  };
   if (!isEnough(type, rows)) {
     const pages = await Promise.all((await sameModelPages(title, type, url)).map((u) => fetchPageHtml(u, 6000).catch(() => null)));
     for (const page of pages) {
       if (!page || isEnough(type, rows) || !pageIsAbout(page.html, title)) continue;
       const extra = agreesWithTitle(title, type, withoutColour(cleanRows(extractSpecPairs(page.html), title, type)));
       if (!extra.length || foreignInverter(modelStoreKey(title), type, extra)) continue;
-      const before = rows.length;
-      const official = isOfficialHost(hostOf(page.url));
-      rows = mergeSpecs(rows, extra, official);
-      if (rows.length > before) sources.push({ url: page.url, official });
+      add({ rows: extra, sources: [{ url: page.url, official: isOfficialHost(hostOf(page.url)) }] });
     }
   }
 
@@ -577,10 +625,9 @@ async function gather(title: string, url: string, category: string | null, store
     if (!hasAnthropic() || (wide ? rows.length >= 6 && missingCore(type, rows).length <= 2 : isEnough(type, rows))) continue;
     const web = await fromWeb(title, url, missingCore(type, rows), rows, wide).catch(() => null);
     if (!web || !web.rows.length) continue;
-    rows = mergeSpecs(rows, web.rows, web.source.official);
+    add({ rows: web.rows, sources: [web.source] });
     brand = brand || web.brand;
     model = web.model || model;
-    if (web.source.official) sources.unshift(web.source); else sources.push(web.source);
   }
 
   const settled = rows.length >= 4;
@@ -618,7 +665,7 @@ async function shareWithModel(title: string, type: string | null, found: SpecRow
   });
 }
 
-const sameRows = (a: SpecRow[], b: SpecRow[]): boolean => a.length === b.length && a.every((r, i) => r.label === b[i].label && r.value === b[i].value);
+const sameRows = (a: SpecRow[], b: SpecRow[]): boolean => a.length === b.length && a.every((r, i) => r.label === b[i].label && r.value === b[i].value && Boolean(r.official) === Boolean(b[i].official));
 
 /** Butun sarlavha kalit bo'ladi: qisqartirilsa turli modellar bitta kalitga tushib qolishi mumkin */
 const keyOf = (title: string) => tokens(title).filter((w) => w !== '|').join(' ').slice(0, 300);
@@ -741,6 +788,8 @@ function* groupSteps(rows: OfferRow[]): Generator<void, FillGroup[]> {
     if (cls.kind === 'accessory') continue;
     const type = cls.type || classifyTitle(getMarketCategory(r.category_key)?.label || '').type;
     if (!type?.household) continue;
+    // Do'kon "fen" bo'limiga qo'ygan kompyuter sichqonchasi maishiy texnika emas
+    if (!cls.type && /(^| )(mish|mishka|sichqoncha\S*|mouse|klaviatura|igrovoy|igrovaya)( |$)/.test(latin(r.title))) continue;
     const key = modelStoreKey(r.title) || `t:${keyOf(r.title)}`;
     const g = map.get(key) || { key, title: r.title, type: type.key, urls: [], offers: 0, aliases: [], also: [] };
     g.offers++;
@@ -858,7 +907,12 @@ const fitsRoom = (m2: number, btu: number): boolean => m2 >= btu * 1.7 && m2 <= 
  * Konditsioner sarlavhasiga zid qatorlar tashlanadi: "Inverter" deb nomlanganida "Inverter: Yo'q", 12 lik modelda "18 000 BTU".
  * Do'kon kartochkasi boshqa buyumdan ko'chirilgan bo'ladi; qolgan qatorlarga tegilmaydi.
  */
+const BRAND_TECH: Array<[string, RegExp]> = [['lg', /insta\s?view|door[- ]in[- ]door|door\s?cooling|linear\s?cooling|turbowash/i], ['samsung', /space\s?max|twin cooling plus|eco\s?bubble|add\s?wash/i]];
 export function agreesWithTitle(title: string, type: string | null, rows: SpecRow[], names = title): SpecRow[] {
+  // Boshqa brendning o'ziga xos texnologiyasi yozilgan qator: do'kon kartochkasi o'sha brendning buyumidan ko'chirilgan
+  const brand = detectBrand(title).toLowerCase();
+  const own = (r: SpecRow) => !BRAND_TECH.some(([owner, re]) => brand !== owner && brand !== OTHER_BRAND.toLowerCase() && re.test(`${r.label} ${r.value}`));
+  if (!rows.every(own)) rows = rows.filter(own);
   // Robot changyutgichda "2500 Vt" — so'rish bosimi (Pa) noto'g'ri nom bilan yozilgan: robotning o'zi 100 Vt gacha sarflaydi
   if (type === 'robot_vacuum') return rows.filter((r) => !/^(maksimal )?quvvat$/i.test(r.label) || (watts(r.value) ?? 0) <= 300);
   if (type !== 'ac') return rows;
@@ -876,11 +930,15 @@ export function agreesWithTitle(title: string, type: string | null, rows: SpecRo
   for (const r of rows) {
     // Sarf deb yozilgan son nomdagi quvvatga to'g'ri kelsa, u berilayotgan sovuq yoki issiq: sarf undan ikki-uch baravar kam
     const use = r.label.match(/^Elektr sarfi \((sovutish|isitish)\)$/)?.[1];
-    // "Elektr sarfi: 24000" — bu BTU. Maishiy konditsioner 8 kVt dan ko'p sarflamaydi
-    if (use && Math.max(watts(r.value) ?? 0, ...(/^[\d\s/.,–-]+$/.test(r.value) ? r.value.replace(/(\d)\s(?=\d{3})/g, '$1').match(/\d+/g) || [] : []).map(Number)) > 8000) continue;
     if (use && output(r, use === 'isitish') && !surelyUse(r, use)) {
       const label = `${use === 'isitish' ? 'Isitish' : 'Sovutish'} quvvati`;
-      if (!rows.some((x) => x.label === label && output(x, use === 'isitish'))) out.push({ label, value: /^[\d ]+$/.test(r.value) ? `${r.value} Vt` : r.value });
+      if (!rows.some((x) => x.label === label && output(x, use === 'isitish'))) out.push({ ...r, label, value: /^[\d ]+$/.test(r.value) ? `${r.value} Vt` : r.value });
+      continue;
+    }
+    // "Elektr sarfi: 24000" — bu BTU, "8600 Vt" — berilayotgan issiq. Maishiy konditsioner 8 kVt dan ko'p sarflamaydi
+    if (use && Math.max(watts(r.value) ?? 0, ...(/^[\d\s/.,–-]+$/.test(r.value) ? r.value.replace(/(\d)\s(?=\d{3})/g, '$1').match(/\d+/g) || [] : []).map(Number)) > 8000) {
+      const label = `${use === 'isitish' ? 'Isitish' : 'Sovutish'} quvvati`;
+      if (/\d\s*(vt|kvt|w|kw)(?![a-z])/i.test(r.value) && !rows.some((x) => x.label === label)) out.push({ ...r, label });
       continue;
     }
     // Bitta son ham "isitish quvvati", ham "elektr sarfi (isitish)" bo'lolmaydi: nomga to'g'ri kelmasa, bu sarf
@@ -915,7 +973,7 @@ const saysInverter = (rows: SpecRow[]): boolean => rows.some((r) => {
  * inverter deb yozilgan ma'lumot unga qo'shilmaydi. To'liq indeksli kalitlarga (b12ts) tegishli emas.
  */
 const foreignInverter = (key: string | null, type: string | null, rows: SpecRow[]): boolean =>
-  type === 'ac' && Boolean(key?.startsWith('m:') && / /.test(key)) && !/(\||\s)inverter(\s|$)/.test(key as string) && saysInverter(rows);
+  type === 'ac' && Boolean(key?.startsWith('m:') && / /.test(key)) && !/(\||\s)inverter(\s|$)/.test(key as string) && saysInverter(rows) && !saysInverter(seedRows((key as string).slice(2)));
 
 /** Model uchun saqlangan hamma yozuvlar bitta qoida bilan (joinRecords): umumiy kalit, keyin shu modelning boshqa kalitlari */
 export function recordOfGroup(g: FillGroup, read: (key: string) => SpecRecord, seed: SpecRow[] = []): SpecRecord {

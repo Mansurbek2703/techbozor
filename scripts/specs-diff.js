@@ -218,7 +218,7 @@ async function main() {
   const from = (g, t, label, value) => {
     const has = (rows) => rows.some((r) => lt(r.label) === lt(label) && r.value === value);
     const site = (k) => { const x = ((stored.get(k) || {}).sources || [])[0]; return x ? `${x.url}${x.official ? ' (rasmiy)' : ''}` : k; };
-    if (has(N.seedOfGroup(g))) return `qo‘lda: ${[g.key, ...g.also].flatMap((k) => (N.SEED[k.slice(2)] || {}).sources || [])[0]}`;
+    if (has(N.seedOfGroup(g))) return `qo‘lda: ${[g.key, ...g.also].flatMap((k) => (N.seedOf(k.slice(2)) || {}).sources || [])[0]}`;
     if (has(seedsIn(O, g))) return 'qo‘lda (eski)';
     for (const [name, k] of [['e’lon', N.keyOf(t)], ...[g.key, ...g.also, ...g.aliases].map((x) => ['model', x])]) if (has(readNew(k)) || has(readOld(k))) return `${name}: ${site(k)}`;
     return 'nomdan yoki hisoblangan';

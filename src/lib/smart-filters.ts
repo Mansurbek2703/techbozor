@@ -6,7 +6,8 @@
 import { latin } from './text-normalize';
 import { classifyTitle, getAppliance } from './appliances';
 
-export interface SpecRow { label: string; value: string }
+/** `official` — qator ishlab chiqaruvchining rasmiy sahifasidan olingan */
+export interface SpecRow { label: string; value: string; official?: true }
 export interface FilterableItem { title: string; source: string; category?: string; keySpecs?: string[]; specs?: SpecRow[] }
 
 interface Ctx { title: string; specs: Array<{ l: string; v: string }>; all: string }
