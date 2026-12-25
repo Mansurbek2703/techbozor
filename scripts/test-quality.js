@@ -870,7 +870,7 @@ test('televizor diagonali indeksdan o‘qiladi, boshqa texnikada va noaniq indek
   const { factsFromTitle } = lib('title-facts');
   const inch = (t) => factsFromTitle(t).find((x) => x.label === 'Ekran diagonali')?.value ?? null;
   for (const [t, v] of [['Televizor LG 49LK5100 Full HD', '49 dyuym'], ['Televizor SAMSUNG QE77S95DAUXUZ', '77 dyuym'], ['Televizor Sony KD-65XE9305 Smart', '65 dyuym'], ['Телевизор Shivaki US43H3303', '43 dyuym'], ['Televizor TCL 43 Smart TV, 43S65A', '43 dyuym'], ['Televizor Samsung QEQN90DAUXUZ', null], ['Кондиционер LG P12SP 43LK5100', null],
-    ['Кондиционер "Beko BBVCM 095/BBVCM 096" Inverter', null], ['Утюг "Shivaki SH-SI 932"', null], ['Televizor Artel A55PUCH010', '55 dyuym'], ['Монитор Samsung 27" IPS', '27 dyuym']]) assert.strictEqual(inch(t), v, t);
+    ['Кондиционер "Beko BBVCM 095/BBVCM 096" Inverter', null], ['Утюг "Shivaki SH-SI 932"', null], ['Televizor Artel A55PUCH010', '55 dyuym'], ['Монитор Samsung 27" IPS', '27 dyuym'], ['Планшет Apple iPad Air 13" 128GB', '13 dyuym'], ['Моноблок HP 24" i5', '24 dyuym'], ['Планшет "Samsung Galaxy Tab X205"', null], ['Телевизор TCL 43V6C', '43 dyuym']]) assert.strictEqual(inch(t), v, t);
   const { agreesWithTitle } = lib('product-specs');
   const left = (t, v) => agreesWithTitle(t, 'tv', [{ label: 'Ekran diagonali', value: v }]).length;
   for (const [t, v, n] of [['Televizor Artel A55PUCH010', '50"', 0], ['Телевизор Shivaki US50H3501', '43', 0], ['Телевизор TCL 55P635', '39"-48"', 0], ['Телевизор Hisense 43M5010UW', '39"-48"', 0], ['Телевизор TCL 55P635', '139 см', 1],

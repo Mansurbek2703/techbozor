@@ -9,11 +9,11 @@ import { detectBrand, OTHER_BRAND } from '@/components/product/brand';
  */
 export function titleInch(title: string, type: string | null): number | null {
   const lt = latin(title);
-  if (type ? !['tv', 'monitor', 'laptop'].includes(type) : !/\b(monitor|monoblok|kompyuter|planshet|tablet|noutbuk|ipad|imac|displey|ekran)/.test(lt)) return null;
+  if (type ? !['tv', 'monitor', 'laptop', 'tablet', 'computer'].includes(type) : !/\b(monitor|monoblok|kompyuter|planshet|tablet|noutbuk|ipad|imac|displey|ekran)/.test(lt)) return null;
   const said = Number(lt.match(/(?:^|[^\d.])(\d{2,3})[\s-]?(?:"|″|dyuym|duym|dyum|inch)/)?.[1] || 0);
   if (said >= 7 && said <= 120) return said;
   if (type !== 'tv') return null;
-  const inch = new Set(Array.from(lt.matchAll(/(?:^|[^a-z0-9])(?:[a-z]{1,3}-?)?(24|28|32|39|40|42|43|48|49|50|55|58|60|65|70|75|77|83|85|86|97|98|100)(?=[a-z]{1,4}\d)[a-z0-9]{4,}/g)).map((m) => Number(m[1])));
+  const inch = new Set(Array.from(lt.matchAll(/(?:^|[^a-z0-9])(?:[a-z]{1,3}-?)?(24|28|32|39|40|42|43|48|49|50|55|58|60|65|70|75|77|83|85|86|97|98|100)(?=[a-z]{1,4}\d)[a-z0-9]{3,}/g)).map((m) => Number(m[1])));
   return inch.size === 1 ? Array.from(inch)[0] : null;
 }
 
