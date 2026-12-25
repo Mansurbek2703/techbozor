@@ -349,3 +349,42 @@ export const CATALOG_TREE: CatalogGroup[] = GROUP_DEFS.map((g) => ({
     return { key: k, label: c.label, icon: CAT_META[k]?.icon || '📦', query: CAT_META[k]?.query || c.label, brands };
   }),
 }));
+
+/* ------------------------------------------------------------------ */
+/* Bozor bazasi (katalog) yig'uvchisi uchun: toifalar va ularning ma'lum brendlari */
+/* ------------------------------------------------------------------ */
+
+export interface MarketCategory {
+  key: string;
+  label: string;
+  /** do'kon qidiruviga yuboriladigan so'z */
+  query: string;
+  keywords: string[];
+  /** shu toifada bozorda uchrashi ma'lum brendlar (AI yig'uvchi yana qo'shadi) */
+  brands: string[];
+}
+
+export const MARKET_CATEGORIES: MarketCategory[] = CATS.map((c) => ({
+  key: c.key,
+  label: c.label,
+  query: CAT_META[c.key]?.query || c.label,
+  keywords: c.keywords,
+  brands: COMBOS.filter(([, ck]) => ck === c.key).map(([bk]) => BRANDS.find((b) => b.key === bk)!.label),
+}));
+
+export function getMarketCategory(key: string): MarketCategory | undefined {
+  return MARKET_CATEGORIES.find((c) => c.key === key);
+}
+
+/** Matn qaysi texnika toifasiga tegishli (kalit so'zlar bo'yicha; topilmasa null) */
+export function detectMarketCategory(text: string): MarketCategory | null {
+  const t = normalizeText(text);
+  // Aniqroq (uzunroq kalitli) toifa ustun: "robot changyutkich" oddiy "changyutkich"dan oldin tekshiriladi
+  let best: { c: MarketCategory; len: number } | null = null;
+  for (const c of MARKET_CATEGORIES) {
+    for (const k of c.keywords) {
+      if (hasKeyword(t, [k]) && (!best || k.length > best.len)) best = { c, len: k.length };
+    }
+  }
+  return best ? best.c : null;
+}

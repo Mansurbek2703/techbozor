@@ -4,6 +4,8 @@
  * shuning uchun `next build` sirlarsiz ham ishlaydi, lekin ish vaqtida yo'q bo'lsa aniq xato beradi.
  */
 
+import crypto from 'crypto';
+
 export class ConfigError extends Error {
   constructor(name: string) {
     super(`${name} .env faylida sozlanmagan`);
@@ -94,4 +96,20 @@ export async function sendTelegramMessage(
     console.warn('[telegram] sendMessage xatosi:', err?.message || err);
     return false;
   }
+}
+
+/**
+ * Ichki (server ichidagi) chaqiruvlar kaliti: bot va skriptlar ham shu bot tokenidan bir xil kalitni hisoblaydi.
+ * Kalit hech qayerga yozilmaydi; tashqaridan kelgan so'rov bot tokenini bilmasdan uni topa olmaydi.
+ */
+export function internalKey(): string {
+  return crypto.createHmac('sha256', 'arzon-oling-cron-v1').update(getBotToken()).digest('hex');
+}
+
+export function hasInternalKey(request: Request): boolean {
+  const given = request.headers.get('x-cron-key') || '';
+  if (!hasBotToken() || given.length !== 64) return false;
+  const a = Buffer.from(given, 'hex');
+  const b = Buffer.from(internalKey(), 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }

@@ -1,5 +1,6 @@
-import { analyzeIntent, assessResults, enrichImages, writeAnalysis, factualSummary, alternativeIntent, pickAcrossStores, requestedSizes, AssessedItem } from './search-quality';
+import { analyzeIntent, assessResults, enrichImages, writeAnalysis, factualSummary, alternativeIntent, pickAcrossStores, requestedSizes, extractBudget, normText, AssessedItem } from './search-quality';
 import { correctQuery, getAppliance } from './appliances';
+import { searchCatalogOffers, buildClarification, type ClarifyData } from './catalog';
 import { recordPrices } from './storage';
 import { llmCompleteJson } from './llm';
 import { claudeText, hasAnthropic } from './anthropic';
@@ -158,6 +159,12 @@ export interface AgentPipelineResponse {
   dynamic_facets: DynamicFilterFacet[];
   search_quality?: any;
   analysis_pending?: boolean;
+  /** Keng so'rov uchun aniqlashtirish variantlari (brend / o'lcham / byudjet) */
+  clarify?: ClarifyData | null;
+  /** So'rovda aytilgan byudjet (so'm) */
+  budget_max?: number | null;
+  /** Byudjetga sig'adigan taklif topilmadi — qimmatroqlari ko'rsatilmoqda */
+  over_budget?: boolean;
 }
 
 /**
@@ -1456,11 +1463,17 @@ export async function runEcommerceAgentPipeline(
 
   // ⚡ AI MAZMUNIY QIDIRUV (currentTurn >= 2): Avval AI so'rov ma'nosini tushunadi, keyin parallel qidiradi
   if (currentTurn >= 2) {
-    // Imlo xatosi do'konlarga yuborilishdan OLDIN tuzatiladi ("muzlagich" → "muzlatgich")
-    const typed = stripRegionFromQuery(userMessage);
-    const searchQuery = correctQuery(typed).query || typed;
-    const correctedQuery = searchQuery !== typed ? searchQuery : null;
+    // Byudjet ("5 mln gacha") so'rovdan ajratiladi: do'konlarga mahsulot nomi yuboriladi, natijalar narx bo'yicha saralanadi
+    const budget = extractBudget(stripRegionFromQuery(userMessage));
+    // Imlo xatosi do'konlarga va bozor bazasiga yuborilishdan OLDIN tuzatiladi ("muzlagich" → "muzlatgich")
+    const searchQuery = correctQuery(budget.query).query || budget.query;
+    // Xaridorga ko'rinadigan va keyingi qidiruvlarga o'tadigan matn: byudjet yo'qolmaydi
+    const correctedQuery = searchQuery === budget.query ? null : budget.maxSom ? `${searchQuery} ${budget.maxSom / 1e6} mln gacha` : searchQuery;
     const t0 = Date.now();
+    // Bozor bazasi (katalog): oldindan yig'ilgan takliflar — jonli qidiruv bilan parallel, bir necha millisekundda
+    const catalogHits = process.env.DATABASE_URL
+      ? searchCatalogOffers(searchQuery, { limit: 200, region: targetRegion }).catch((e) => { console.warn('[catalog]', e?.message); return [] as SerpProductItem[]; })
+      : Promise.resolve([] as SerpProductItem[]);
 
     // 1) AI so'rovni tuzilgan niyatga aylantiradi (OpenAI asosiy); yiqilsa qoidaga asoslangan niyat
     // AI so'rovni tahlil qilayotgan paytda do'konlar asl so'rov bo'yicha allaqachon qidirila boshlaydi (vaqt tejaladi)
@@ -1511,6 +1524,19 @@ export async function runEcommerceAgentPipeline(
       webFirst ? searchWebStores(queries[0], categoryKey, targetRegion) : Promise.resolve([] as SerpProductItem[]),
     ]);
     let raw: SerpProductItem[] = [...batchResults.flat(), ...webFirstItems];
+    // Bazadagi takliflar qo'shiladi; jonli qidiruvda xuddi shu do'konning shu mahsuloti bo'lsa — yangisi (jonlisi) qoladi
+    const liveKeys = new Set<string>();
+    for (const it of raw) {
+      const store = normText(it.source);
+      liveKeys.add(`${store}|${String(it.directUrl || it.link || '').replace(/[?#].*$/, '').toLowerCase()}`);
+      liveKeys.add(`${store}|${normText(it.title).replace(/\s+/g, '').slice(0, 60)}`);
+    }
+    const fromCatalog = (await catalogHits).filter((it) => {
+      const store = normText(it.source);
+      return !liveKeys.has(`${store}|${String(it.link || '').replace(/[?#].*$/, '').toLowerCase()}`) &&
+        !liveKeys.has(`${store}|${normText(it.title).replace(/\s+/g, '').slice(0, 60)}`);
+    });
+    raw = raw.concat(fromCatalog);
 
     // 3) Har natijani baholash: moslik, narx, sahifa turi, aksessuar → ishonchsizlari tashlanadi
     let assessed = assessResults(raw, intent, searchQuery);
@@ -1535,7 +1561,24 @@ export async function runEcommerceAgentPipeline(
       }
     }
     const tSearch = Date.now() - t0 - tIntent;
+    // Byudjet aytilgan bo'lsa — faqat shu narxgacha bo'lgan takliflar (bittasi ham bo'lmasa, hammasi ko'rsatiladi va ochiq aytiladi)
+    let overBudget = false;
+    if (budget.maxSom) {
+      const within = assessed.items.filter((i) => Number(i.priceNumber) > 0 && Number(i.priceNumber) <= (budget.maxSom as number));
+      if (within.length > 0) assessed = { ...assessed, items: within };
+      else overBudget = assessed.items.length > 0;
+    }
+    // Ko'proq variant: 48 tagacha taklif, do'konlar bo'yicha teng taqsimlangan
     let cleanProducts: SerpProductItem[] = pickAcrossStores(assessed.items, 48);
+    // Keng so'rovda (faqat toifa) brend / o'lcham / byudjet bo'yicha aniqlashtirish variantlari
+    const clarify: ClarifyData | null = process.env.DATABASE_URL
+      ? await buildClarification(searchQuery, {
+          brand: intent.brand,
+          model: intent.model,
+          hasSize: requestedSizes(searchQuery).length > 0,
+          hasBudget: Boolean(budget.maxSom),
+        }).catch(() => null)
+      : null;
 
     // 4) Rasm + AI xulosa parallel
     const deferAnalysis = params?.defer_analysis === true;
@@ -1547,7 +1590,8 @@ export async function runEcommerceAgentPipeline(
         : writeAnalysis(searchQuery, intent, cleanProducts as AssessedItem[], { alternatives }),
     ]);
     console.log('[agent]', JSON.stringify({
-      q: searchQuery, corrected: Boolean(correctedQuery), type: intent.applianceKey, intent: intent.source, cat: intent.categoryKey, queries, web: webUsed, alternatives, raw: raw.length, kept: assessed.stats.kept,
+      q: searchQuery, corrected: Boolean(correctedQuery), type: intent.applianceKey, intent: intent.source, cat: intent.categoryKey, queries, web: webUsed, alternatives, raw: raw.length, catalog: fromCatalog.length,
+      budget: budget.maxSom, clarify: clarify?.groups.map((g) => g.id) || null, kept: assessed.stats.kept,
       dropped: assessed.stats.dropped, relaxed: assessed.stats.relaxed, imagesFound, ai: analysis.provider,
       ms: { intent: tIntent, search: tSearch, post: Date.now() - t0 - tIntent - tSearch, total: Date.now() - t0 },
     }));
@@ -1622,8 +1666,11 @@ export async function runEcommerceAgentPipeline(
         extracted_filters: { budget_max: null, region: targetRegion, specific_feature: null },
         expanded_serpapi_query: searchQuery,
         dynamic_facets: generateAdaptiveFacets(cleanProducts),
-        search_quality: { intent, corrected_query: correctedQuery, alternatives, stats: assessed.stats, images_found: imagesFound, analysis_provider: analysis.provider },
+        search_quality: { intent, corrected_query: correctedQuery, alternatives, stats: assessed.stats, images_found: imagesFound, analysis_provider: analysis.provider, catalog: fromCatalog.length },
         analysis_pending: deferAnalysis,
+        clarify,
+        budget_max: budget.maxSom,
+        over_budget: overBudget,
       };
     }
 
