@@ -716,7 +716,7 @@ export async function getProductSpecs(title: string, url: string, category: stri
   const sources = [...model.seed.sources, ...joined.sources.filter((s) => !model.seed.sources.some((x) => x.url === s.url))].slice(0, 6);
   const facts = factsFromTitle(title, category);
   const known = (specs: SpecRow[], complete: boolean): SpecsResult => ({
-    brand: hit?.data.brand || '', model: hit?.data.model || '', specs,
+    brand: hit?.data.brand || '', model: hit?.data.model || '', specs: withNominalBtu(title, type, specs),
     sources, source: sources[0]?.url || '', sourceIsOfficial: Boolean(sources[0]?.official), complete,
   });
   // Turi va brendi har doim ko'rinadi (eski yozuvda brend o'rnida mamlakat turgan bo'lishi mumkin)
@@ -1003,6 +1003,15 @@ export function agreesWithTitle(title: string, type: string | null, rows: SpecRo
     if (!inBtu && singleNumber(r.value) === n && n > 5000 && near(n / 1000, heat) && !rows.some((x) => x.label === label)) out.push({ label, value: String(n).replace(/(\d)(?=(\d{3})+$)/g, '$1 ') });
   }
   return powerAgrees(out);
+}
+
+/**
+ * Hech bir sahifada sovutish quvvati yozilmagan bo'lsa, nomdagi o'lcham ko'rsatiladi ("Iceberg 24" — 24 000 BTU sinfi).
+ * O'lchangan qiymat emas, shuning uchun qayerdan olingani yoziladi, bazaga saqlanmaydi va to'liqlik hisobiga qo'shilmaydi.
+ */
+export function withNominalBtu(title: string, type: string | null, rows: SpecRow[]): SpecRow[] {
+  const size = type === 'ac' && !rows.some((r) => /^Sovutish quvvati/.test(r.label)) ? titleBtu(title) : null;
+  return size ? [...rows, { label: 'Sovutish quvvati (BTU)', value: `${size} 000 (nomi bo‘yicha)` }] : rows;
 }
 
 /** Qatorlarda konditsioner inverter ekani yozilganmi ("Dvigatel turi: Inverter", "Inverter: Bor") */
