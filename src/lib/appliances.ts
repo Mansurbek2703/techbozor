@@ -4,6 +4,7 @@
  *   2) classifyTitle  — sarlavha texnikaning O'ZImi yoki u UCHUN narsami (tozalagich, polka, g'ilof…)
  *   3) canAskCheaper  — «Yanada arzonroq olish» faqat platforma shug'ullanadigan texnikada chiqadi
  */
+import { memoText } from './chunked';
 import { editDistance, latin, phonetic, tokens } from './text-normalize';
 
 export interface ApplianceType {
@@ -117,11 +118,15 @@ const COMPILED = APPLIANCES.flatMap((type) =>
   type.patterns.map((p) => ({ type, parts: p.split(' ').map((w) => (w.endsWith('$') ? { w: w.slice(0, -1), exact: true } : { w, exact: false })) }))
 );
 
+/** Birinchi harfi bo'yicha: har so'z faqat mos kelishi mumkin bo'lgan andozalar bilan solishtiriladi (tartibi saqlanadi) */
+const BY_LETTER = new Map<string, typeof COMPILED>();
+for (const c of COMPILED) { const k = c.parts[0].w[0]; const list = BY_LETTER.get(k); if (list) list.push(c); else BY_LETTER.set(k, [c]); }
+
 function findHits(tk: string[]): Hit[] {
   const hits: Hit[] = [];
   for (let i = 0; i < tk.length; i++) {
     let best: Hit | null = null;
-    for (const { type, parts } of COMPILED) {
+    for (const { type, parts } of BY_LETTER.get(tk[i][0]) || []) {
       if (i + parts.length > tk.length) continue;
       if (!parts.every((p, j) => (p.exact ? tk[i + j] === p.w : tk[i + j].startsWith(p.w)))) continue;
       const end = i + parts.length;
@@ -156,7 +161,8 @@ export interface TitleClass {
   type: ApplianceType | null;
 }
 
-export function classifyTitle(title: string): TitleClass {
+export const classifyTitle = memoText(classify);
+function classify(title: string): TitleClass {
   const tk = tokens(title);
   const flat = tk.join(' ');
   const hits = findHits(tk);

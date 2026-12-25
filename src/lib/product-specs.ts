@@ -20,6 +20,7 @@ import seedJson from '../data/model-specs.json';
 import { heaterLitres, isGenericWord, isSeriesCode, modelCode, nameKey, plusWord, sameName, unmix } from './model-code';
 import { normalizeSpec } from './spec-names';
 import { factsFromTitle } from './title-facts';
+import { memoText, pauser, runInTurns, runNow, sharedResult } from './chunked';
 import { detectBrand, OTHER_BRAND } from '@/components/product/brand';
 
 export type { SpecRow };
@@ -112,7 +113,8 @@ function fullCode(title: string) {
   return !type || type === 'ac' ? null : m;
 }
 /** Bir model turli do'konlarda turlicha nomlanadi: ma'lumot brend va to'liq model indeksi bo'yicha saqlanadi */
-export function modelStoreKey(title: string): string | null {
+export const modelStoreKey = memoText(storeKeyOf);
+function storeKeyOf(title: string): string | null {
   const m = fullCode(title);
   const brand = detectBrand(title);
   if (brand === OTHER_BRAND) return null;
@@ -608,22 +610,25 @@ export interface FillGroup {
   /** Shu modelning boshqa yozilishidan chiqqan kalitlar ("Artel VCC 0120" va "Artel Vcc 0120 Sky"): natija ularga ham yoziladi */
   also: string[];
 }
-let groupsCache: { at: number; list: FillGroup[] } | null = null;
-
 /** Bozor bazasidagi maishiy texnika: bir model = bitta guruh (do'konlardagi hamma sahifalari bilan) */
-async function fillGroups(): Promise<FillGroup[]> {
-  if (groupsCache && Date.now() - groupsCache.at < 30 * 60e3) return groupsCache.list;
+// globalThis: Next har manzil uchun modulning alohida nusxasini yaratadi, hisob esa bitta bo'lsin
+const groupsOf: { get(stale?: boolean): Promise<FillGroup[]> } = (g.__spec_groups__ ||= sharedResult(async () => {
   const rows = await query("SELECT category_key, title, url, ai_found FROM catalog_offers WHERE url <> '' AND url !~* '^https?://([^/]+\\.)?zoodmall\\.' ORDER BY ai_found, id");
-  const list = groupModels(rows as any[]);
-  groupsCache = { at: Date.now(), list };
-  return list;
-}
+  return groupModelsInTurns(rows as OfferRow[]);
+}, 30 * 60e3));
+const fillGroups = (): Promise<FillGroup[]> => groupsOf.get();
 
-export function groupModels(rows: Array<{ category_key: string | null; title: string; url: string }>): FillGroup[] {
+type OfferRow = { category_key: string | null; title: string; url: string };
+export const groupModels = (rows: OfferRow[]): FillGroup[] => runNow(groupSteps(rows));
+/** Ishlab turgan saytda: hisob bo'laklarga bo'linadi, boshqa so'rovlar kutib qolmaydi */
+export const groupModelsInTurns = (rows: OfferRow[]): Promise<FillGroup[]> => runInTurns(groupSteps(rows));
+
+function* groupSteps(rows: OfferRow[]): Generator<void, FillGroup[]> {
   const map = new Map<string, FillGroup>();
   const owners = new Map<string, Set<string>>();
   const regions = new Map<string, Set<string>>();
   for (const r of rows) {
+    yield;
     const cls = classifyTitle(r.title);
     if (cls.kind === 'accessory') continue;
     const type = cls.type || classifyTitle(getMarketCategory(r.category_key)?.label || '').type;
@@ -632,8 +637,9 @@ export function groupModels(rows: Array<{ category_key: string | null; title: st
     const g = map.get(key) || { key, title: r.title, type: type.key, urls: [], offers: 0, aliases: [], also: [] };
     g.offers++;
     const region = regionKey(r.title);
-    if (region && !oldKeys(r.title).includes(region)) regions.set(key, (regions.get(key) || new Set<string>()).add(region));
-    for (const old of [...oldKeys(r.title), ...(region ? [region] : [])]) {
+    const before = oldKeys(r.title);
+    if (region && !before.includes(region)) regions.set(key, (regions.get(key) || new Set<string>()).add(region));
+    for (const old of [...before, ...(region ? [region] : [])]) {
       if (old === key || `t:${old}` === key) continue;
       const o = owners.get(old) || new Set<string>();
       owners.set(old, o.add(key));
@@ -642,7 +648,10 @@ export function groupModels(rows: Array<{ category_key: string | null; title: st
     if (!g.urls.includes(r.url)) g.urls.push(r.url);
     map.set(key, g);
   }
-  const into = sameModels(map, rows);
+  const joins = sameModels(map, rows);
+  let step = joins.next();
+  while (!step.done) { yield; step = joins.next(); }
+  const into = step.value as Map<string, string>;
   for (const [k, target] of Array.from(into)) {
     const from = map.get(k) as FillGroup;
     const g = map.get(target) as FillGroup;
@@ -666,12 +675,13 @@ export function groupModels(rows: Array<{ category_key: string | null; title: st
  * Ortiqcha so'z faqat mahsulotni ajratmaydigan bo'lsa mumkin (SAME_PRODUCT); "gril", "iceberg", "eco" — boshqa model bo'lishi mumkin.
  */
 const SAME_PRODUCT = /^(solo|siklonn\w*|doorcooling|uvlajnitel\w*|art|shiv)$/;
-function sameModels(map: Map<string, FillGroup>, rows: Array<{ title: string }>): Map<string, string> {
+function* sameModels(map: Map<string, FillGroup>, rows: Array<{ title: string }>): Generator<void, Map<string, string>> {
   const out = new Map<string, string>();
   const codes = new Map<string, string[]>();
-  for (const k of Array.from(map.keys())) if (/^m:[^|]+\|[a-z0-9_]+$/.test(k)) { const b = k.split('|')[0]; codes.set(b, [...(codes.get(b) || []), k]); }
+  for (const k of Array.from(map.keys())) if (/^m:[^|]+\|[a-z0-9_]+$/.test(k)) { const b = k.split('|')[0]; const own = codes.get(b); if (own) own.push(k); else codes.set(b, [k]); }
   const titles = new Map<string, Set<string>>();
   for (const t of Array.from(new Set(rows.map((r) => r.title)))) {
+    yield;
     const key = modelStoreKey(t);
     if (key && map.has(key)) { const w = tokens(plusWord(unmix(t))).filter((x) => x !== '|').join(' '); titles.set(w, (titles.get(w) || new Set<string>()).add(key)); }
   }
@@ -681,6 +691,7 @@ function sameModels(map: Map<string, FillGroup>, rows: Array<{ title: string }>)
     if (own.length === 2 && coded.length === 1 && map.get(own[0])?.type === map.get(own[1])?.type) out.set(own.find((k) => k !== coded[0]) as string, coded[0]);
   }
   for (const [k, g] of Array.from(map)) {
+    yield;
     if (out.has(k) || !/^m:[^|]+\|.*[ ]/.test(k)) continue;
     const [b, name] = k.split('|');
     const brand = b.slice(2).split(/[^a-z0-9]+/);
@@ -839,13 +850,16 @@ const readable = (t: string) => t.replace(/&amp;/g, '&').replace(/&#0?39;/g, "'"
 /** Holat va hali to'lmagan modellar ro'yxati (qo'lda to'ldirish uchun) */
 export async function fillStatus() {
   const groups = await fillGroups();
-  const stored = new Map<string, SpecRow[]>(
-    (await query("SELECT product_key, specs, sources FROM product_specs WHERE status <> 'working'")).map((r: any) => [r.product_key, storedRows(r)])
-  );
+  const saved = await query("SELECT product_key, specs, sources FROM product_specs WHERE status <> 'working'");
+  const stored = new Map<string, SpecRow[]>();
+  const pause = pauser();
+  for (const r of saved) { stored.set(r.product_key, storedRows(r)); const p = pause(); if (p) await p; }
   const left: Array<{ key: string; title: string; type: string; offers: number; rows: number; missing: string[]; urls: string[] }> = [];
   const byType: Record<string, { total: number; enough: number }> = {};
   const count = { total: groups.length, enough: 0, partial: 0, empty: 0 };
   for (const g of groups) {
+    const p = pause();
+    if (p) await p;
     const seed = [g.key, ...g.also].reduce<SpecRow[]>((all, k) => mergeSpecs(all, seedRows(k.slice(2)), false), []);
     const known = mergeSpecs(seed, rowsOfGroup(g, (k) => stored.get(k) || []), false);
     const rows = mergeSpecs(known, titleExtras(g), false);

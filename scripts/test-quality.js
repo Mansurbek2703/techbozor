@@ -575,7 +575,30 @@ test('market.beeline.uz sahifasi o‘qishga ruxsat etilgan do‘konlar qatorida'
   assert.strictEqual(lib('page-text').allowedPageUrl('https://market.beeline.uz.evil.com/product/1'), null);
 });
 
+test('modellarni guruhlash: bo‘laklab hisoblanganda ham natija bir xil, bir vaqtdagi so‘rovlar bitta hisobni kutadi', async () => {
+  const { groupModels, groupModelsInTurns } = lib('product-specs');
+  const { sharedResult } = lib('chunked');
+  const { performance } = require('perf_hooks');
+  const names = ['Пылесос Artel VCC 0120', 'Пылесос Artel Vcc 0120 Sky', 'Кондиционер Gree Bora 12', 'Кондиционер Gree Bora 12 Inverter', 'Водонагреватель Royal RWH 2.0 80L', 'Телевизор Hisense 55E7Q EU', 'Холодильник LG GC-B459SLCL', 'Вытяжка Artel 0120'];
+  const offers = Array.from({ length: 6000 }, (_, i) => ({ category_key: null, title: i < 40 ? names[i % 8] : `${names[i % 8]} ${i % 8 === 6 ? `GB${i}` : i}`, url: `https://texnomart.uz/product/detail/${i}/` }));
+  let last = performance.now();
+  let longest = 0;
+  const timer = setInterval(() => { longest = Math.max(longest, performance.now() - last); last = performance.now(); }, 1);
+  const inTurns = await groupModelsInTurns(offers);
+  clearInterval(timer);
+  assert.deepStrictEqual(inTurns, groupModels(offers));
+  assert(longest < 200, `boshqa so‘rovlar ${Math.round(longest)} ms kutdi`);
+  let runs = 0;
+  const shared = sharedResult(async () => { runs++; await new Promise((r) => setTimeout(r, 10)); return runs; }, 1);
+  assert.deepStrictEqual(await Promise.all([shared.get(), shared.get()]), [1, 1]);
+  await new Promise((r) => setTimeout(r, 5));
+  assert.strictEqual(await shared.get(true), 1); // eskirgani darhol, yangisi orqada
+  assert.strictEqual(await shared.get(), 2);
+});
+
+(async () => {
 let ok = 0;
-for (const [n, f] of tests) { try { f(); ok++; console.log('  ✓', n); } catch (e) { console.log('  ✗', n, '\n     ', e.message); } }
+for (const [n, f] of tests) { try { await f(); ok++; console.log('  ✓', n); } catch (e) { console.log('  ✗', n, '\n     ', e.message); } }
 console.log(`\n${ok} o'tdi, ${tests.length - ok} yiqildi`);
 process.exit(ok === tests.length ? 0 : 1);
+})();
