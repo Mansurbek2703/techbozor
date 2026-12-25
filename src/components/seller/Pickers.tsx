@@ -7,7 +7,7 @@ import { REGION_DISTRICTS, districtKey } from '@/lib/districts';
 import { SPECIALTY_OPTIONS, SPECIALTY_GROUPS, makeCustomSpecialty, specialtyLabel, normalizeText } from '@/lib/specialties';
 
 const chip = (on: boolean) =>
-  `px-3 py-2 rounded-xl text-xs font-bold border transition text-left ${
+  `min-w-0 break-words px-3 py-3 rounded-xl text-sm font-bold border transition text-left ${
     on ? 'border-brand-600 bg-brand-50 text-brand-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
   }`;
 
@@ -102,7 +102,7 @@ export function RegionDistrictPicker({
                     <div className="flex gap-2">
                       <button
                         type="button"
-                        className="text-[11px] font-bold text-brand-700 underline"
+                        className="text-xs font-bold text-brand-700 underline"
                         onClick={() => onChange(regions, [...districts.filter((d) => !d.startsWith(`${r}|`)), ...list.map((d) => districtKey(r, d))])}
                       >
                         Barcha tumanlarni belgilash
@@ -110,7 +110,7 @@ export function RegionDistrictPicker({
                       {picked.length > 0 && (
                         <button
                           type="button"
-                          className="text-[11px] font-bold text-slate-500 underline"
+                          className="text-xs font-bold text-slate-500 underline"
                           onClick={() => onChange(regions, districts.filter((d) => !d.startsWith(`${r}|`)))}
                         >
                           Tozalash (butun viloyat)
@@ -121,7 +121,7 @@ export function RegionDistrictPicker({
                       {list.map((d) => {
                         const on = districts.includes(districtKey(r, d));
                         return (
-                          <button key={d} type="button" onClick={() => toggleDistrict(r, d)} className={chip(on) + ' !py-1.5 !text-[11px]'}>
+                          <button key={d} type="button" onClick={() => toggleDistrict(r, d)} className={chip(on) + ' !py-1.5 !text-xs'}>
                             {on ? '✓ ' : ''}
                             {d}
                           </button>
@@ -173,7 +173,7 @@ export function SpecialtyPicker({ value, onChange }: { value: string[]; onChange
       {value.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {value.map((v) => (
-            <span key={v} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-brand-50 border border-brand-200 text-[11px] font-bold text-brand-800">
+            <span key={v} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-brand-50 border border-brand-200 text-xs font-bold text-brand-800">
               {specialtyLabel(v)}
               <button type="button" onClick={() => toggle(v)} aria-label="Olib tashlash">
                 <X className="w-3 h-3" />
@@ -207,7 +207,7 @@ export function SpecialtyPicker({ value, onChange }: { value: string[]; onChange
               >
                 <span className="text-base shrink-0">{g.icon}</span>
                 <span className="flex-1 text-[13px] font-extrabold text-slate-800 leading-snug">{g.title}</span>
-                <span className={`text-[11px] font-bold shrink-0 ${picked > 0 ? 'text-brand-700' : 'text-slate-400'}`}>
+                <span className={`text-xs font-bold shrink-0 ${picked > 0 ? 'text-brand-700' : 'text-slate-400'}`}>
                   {picked}/{ids.length}
                 </span>
                 {isOpen ? <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" /> : <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />}
@@ -217,7 +217,7 @@ export function SpecialtyPicker({ value, onChange }: { value: string[]; onChange
                   <button
                     type="button"
                     onClick={() => onChange(allOn ? value.filter((v) => !ids.includes(v)) : Array.from(new Set([...value, ...ids])))}
-                    className="text-[11px] font-bold text-brand-700 underline"
+                    className="text-xs font-bold text-brand-700 underline"
                   >
                     {allOn ? 'Guruhdan hammasini olib tashlash' : '✓ Guruhdagi hammasini belgilash'}
                   </button>
@@ -261,7 +261,7 @@ export function SpecialtyPicker({ value, onChange }: { value: string[]; onChange
             <Plus className="w-4 h-4" /> Qo‘shish
           </button>
         </div>
-        {customs.length > 0 && <p className="text-[11px] text-slate-500">O‘zingiz qo‘shgan: {customs.map(specialtyLabel).join(', ')}</p>}
+        {customs.length > 0 && <p className="text-xs text-slate-500">O‘zingiz qo‘shgan: {customs.map(specialtyLabel).join(', ')}</p>}
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getRequestById, updateRequestStatus, getOffersByRequestId, getSellerStats } from '@/lib/storage';
 import { getTelegramUserFromRequest, isAdmin, verifySellerRequest } from '@/lib/seller-auth';
+import { offerForBuyer } from '@/lib/offer-privacy';
 import { PurchaseRequest, Offer, SellerPublicStats } from '@/types';
 
 export const dynamic = 'force-dynamic';
@@ -28,7 +29,8 @@ async function whoIsViewing(request: Request, req: PurchaseRequest, offers: Offe
 
 /**
  * Kim nimani ko'radi:
- *  - talab egasi va admin: barcha takliflar (sotuvchi raqami faqat qabul qilingan taklifda), savdo kodi;
+ *  - admin: hammasi;
+ *  - talab egasi: barcha takliflar, lekin sotuvchi nomi va raqami faqat qabul qilingan taklifda; savdo kodi;
  *  - sotuvchi: faqat O'Z taklifi (boshqa sotuvchilarning narxi ko'rinmaydi), xaridor raqami va manzili faqat bitimdan keyin;
  *  - begona (havola orqali): takliflar ko'rsatilmaydi, faqat soni.
  */
@@ -40,6 +42,11 @@ function withoutDealCode(r: PurchaseRequest): PurchaseRequest {
   const { dealCode: _c, ...rest } = r;
   return rest as PurchaseRequest;
 }
+/** Admin biriktirgan sotuvchi nomi ham xaridorga oldindan ko'rsatilmaydi */
+function withoutAssignedSeller(r: PurchaseRequest): PurchaseRequest {
+  const { assignedSellerId: _i, assignedSellerName: _n, ...rest } = r;
+  return rest as PurchaseRequest;
+}
 function publicStats(s: SellerPublicStats | undefined): SellerPublicStats | undefined {
   return s ? { verified: s.verified, deals: s.deals, rating: s.rating, ratings: s.ratings, avgResponseMinutes: s.avgResponseMinutes } : undefined;
 }
@@ -48,7 +55,7 @@ export async function GET(request: Request, { params }: { params: { id: string }
   try {
     const reqItem = await getRequestById(params.id);
     if (!reqItem) {
-      return NextResponse.json({ success: false, error: 'Talab topilmadi' }, { status: 404 });
+      return NextResponse.json({ success: false, error: 'So‘rov topilmadi' }, { status: 404 });
     }
     const offers = await getOffersByRequestId(params.id);
     const { viewer, sellerId } = await whoIsViewing(request, reqItem, offers);
@@ -58,23 +65,24 @@ export async function GET(request: Request, { params }: { params: { id: string }
       const stats = await getSellerStats(offers.map((o) => o.sellerId));
       visible = offers.map((o) => {
         const withStats = { ...o, sellerStats: publicStats(stats.get(o.sellerId)) };
-        // Sotuvchi raqami xaridorga faqat shu taklif qabul qilingach (bitim) ko'rinadi
-        return viewer === 'admin' || (o.status === 'accepted' && reqItem.acceptedOfferId === o.id) ? withStats : { ...withStats, sellerPhone: '' };
+        return viewer === 'admin' ? withStats : offerForBuyer(withStats, reqItem);
       });
     } else if (sellerId) {
       visible = offers.filter((o) => o.sellerId === sellerId);
     }
 
     const requestOut =
-      viewer === 'admin' || viewer === 'owner'
+      viewer === 'admin'
         ? reqItem
+        : viewer === 'owner'
+          ? withoutAssignedSeller(reqItem)
         : viewer === 'assigned_seller' || viewer === 'accepted_seller'
           ? withoutDealCode(reqItem)
           : redactRequest(reqItem);
 
     return NextResponse.json({
       success: true,
-      data: { request: requestOut, offers: visible, offersCount: offers.length, viewer },
+      data: { request: requestOut, offers: visible, offersCount: offers.length, viewer, serverTime: new Date().toISOString() },
     });
   } catch (error) {
     console.error('Error fetching request detail:', error);
@@ -91,22 +99,22 @@ export async function PATCH(request: Request, { params }: { params: { id: string
     }
     const reqItem = await getRequestById(params.id);
     if (!reqItem) {
-      return NextResponse.json({ success: false, error: 'Talab topilmadi' }, { status: 404 });
+      return NextResponse.json({ success: false, error: 'So‘rov topilmadi' }, { status: 404 });
     }
     const { viewer } = await whoIsViewing(request, reqItem, []);
     if (viewer !== 'owner' && viewer !== 'admin') {
-      return NextResponse.json({ success: false, error: 'Faqat talab egasi yoki admin holatni o‘zgartira oladi' }, { status: 403 });
+      return NextResponse.json({ success: false, error: 'Faqat so‘rov egasi yoki admin holatni o‘zgartira oladi' }, { status: 403 });
     }
     // Bitim bosqichidagi talabni xaridor to'g'ridan-to'g'ri yopa olmaydi: avval bitim tasdiqlanadi yoki bekor qilinadi
     if (viewer === 'owner' && reqItem.status === 'accepted') {
       return NextResponse.json({ success: false, error: 'Avval bitimni tasdiqlang yoki bekor qiling' }, { status: 400 });
     }
     if (viewer === 'owner' && status !== 'closed') {
-      return NextResponse.json({ success: false, error: 'Talabni faqat yopish mumkin' }, { status: 400 });
+      return NextResponse.json({ success: false, error: 'So‘rovni faqat yopish mumkin' }, { status: 400 });
     }
     await updateRequestStatus(params.id, status);
     const updated = await getRequestById(params.id);
-    return NextResponse.json({ success: true, data: updated, message: 'Talab holati yangilandi' });
+    return NextResponse.json({ success: true, data: updated && viewer === 'owner' ? withoutAssignedSeller(updated) : updated, message: 'So‘rov holati yangilandi' });
   } catch (error) {
     console.error('Error updating request:', error);
     return NextResponse.json({ success: false, error: 'Server xatoligi' }, { status: 500 });

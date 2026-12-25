@@ -46,11 +46,17 @@ const test = (name, fn) => tests.push([name, fn]);
 const uniq = crypto.randomBytes(3).toString('hex');
 
 test('so‘rov faqat maishiy texnikaga qabul qilinadi', async () => {
+  const tgId = '900000009';
+  await pool.query(`INSERT INTO tg_users (tg_id, phone) VALUES ($1, '+998900000009') ON CONFLICT (tg_id) DO UPDATE SET phone = EXCLUDED.phone`, [tgId]);
+  const headers = { 'x-telegram-init-data': initData(tgId) };
   for (const productTitle of ['Smartfon Samsung Galaxy A16', 'Perchatka XL', 'Diversey muzlatgich tozalash vositasi']) {
-    const r = await api('POST', '/api/requests', { buyerPhone: '+998900000009', productTitle });
+    const r = await api('POST', '/api/requests', { productTitle }, headers);
     assert.strictEqual(r.status, 400, productTitle);
     assert.strictEqual(r.json.code, 'NOT_APPLIANCE');
   }
+  // Maishiy texnika bu tekshiruvdan o'tadi va keyingisida (hudud) to'xtaydi
+  const ok = await api('POST', '/api/requests', { productTitle: 'Muzlatgich Artel HD 276' }, headers);
+  assert.strictEqual(ok.json.error, 'Viloyatni tanlang');
 });
 
 // ---------------- 1-bosqich: PostgreSQL ----------------

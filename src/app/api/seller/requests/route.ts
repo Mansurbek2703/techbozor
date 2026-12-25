@@ -49,6 +49,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       success: true,
       data: {
+        serverTime: new Date().toISOString(),
         matching,
         assigned: assigned.map((r) => { const { dealCode: _c, ...rest } = r; return rest; }),
         offers,

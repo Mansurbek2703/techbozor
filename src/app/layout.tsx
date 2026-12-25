@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 import Link from 'next/link';
 import TelegramInit from '@/components/TelegramInit';
+import BackNavigation from '@/components/BackNavigation';
 import { 
   ShoppingBag, 
   Store
@@ -33,6 +34,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-screen flex flex-col bg-[#F7F8FC] text-[#0F172A] antialiased selection:bg-[#6366F1] selection:text-white" style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}>
         <TelegramInit />
+        <BackNavigation />
         {children}
       </body>
     </html>

@@ -180,7 +180,7 @@ ${found}` : ''}`;
       reply:
         `AI maslahatchi hozir vaqtincha javob bera olmayapti. ` +
         `Shu orada ilovadagi qidiruv orqali ${region} bo‘yicha do‘konlardagi real narxlarni ko‘rishingiz ` +
-        `yoki mahsulot sahifasidagi **«Yanada arzonroq olish ⚡»** tugmasi orqali talab qoldirishingiz mumkin. ` +
+        `yoki mahsulot sahifasidagi **«Yanada arzonroq olish ⚡»** tugmasi orqali so‘rov yuborishingiz mumkin. ` +
         `Birozdan so‘ng qayta urinib ko‘ring.`,
     });
 

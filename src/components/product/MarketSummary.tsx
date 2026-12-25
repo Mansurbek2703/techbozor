@@ -75,7 +75,7 @@ export default function MarketSummary({
         </span>
         <span className="flex-1 min-w-0">
           <span className="block text-sm font-extrabold text-[#0F172A]">Brendlar va do‘konlar bo‘yicha taqqoslash</span>
-          <span className="block text-[11px] text-[#64748B] font-medium">
+          <span className="block text-xs text-[#64748B] font-medium">
             {brandCount} ta brend · {storeCount} ta do‘kon · {products.length} ta taklif
           </span>
         </span>
@@ -134,7 +134,7 @@ export default function MarketSummary({
               </tbody>
             </table>
           </div>
-          <p className="text-[11px] text-[#94A3B8] mt-2">Qatorni bosing: natijalar shu {mode === 'brand' ? 'brend' : 'do‘kon'} bo‘yicha filtrlanadi.</p>
+          <p className="text-xs text-[#94A3B8] mt-2">Qatorni bosing: natijalar shu {mode === 'brand' ? 'brend' : 'do‘kon'} bo‘yicha filtrlanadi.</p>
         </div>
       )}
     </div>

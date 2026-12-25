@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { markReplace } from '@/lib/back-stack';
 import { Store, Phone, MapPin, ListChecks, ShieldCheck, AlertCircle, Loader2 } from 'lucide-react';
 import { saveSellerSession, getTelegramInitData, telegramSellerLogin } from '@/lib/seller-client';
 import { fetchMyTelegramPhone, requestTelegramPhone } from '@/lib/tg-client';
@@ -37,6 +38,7 @@ export default function SellerRegisterPage() {
       if (!ok) return;
       const existing = await telegramSellerLogin();
       if (existing) {
+        markReplace();
         router.replace('/seller/dashboard');
         return;
       }
@@ -83,7 +85,8 @@ export default function SellerRegisterPage() {
       const data = await res.json();
       if (data.success && data.token) {
         saveSellerSession({ seller: data.data, token: data.token });
-        router.push('/seller/dashboard');
+        markReplace();
+        router.replace('/seller/dashboard');
       } else {
         if (data.code === 'PHONE_REQUIRED') setPhone(null);
         setError(data.error || 'Xatolik yuz berdi');
@@ -158,7 +161,7 @@ export default function SellerRegisterPage() {
               {phoneBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Phone className="w-4 h-4" />} Telegram raqamimni ulashish
             </button>
           )}
-          <p className="text-[11px] text-slate-500">Raqam qo‘lda yozilmaydi — faqat siz ishlayotgan Telegram akkaunt raqami olinadi.</p>
+          <p className="text-xs text-slate-500">Raqam qo‘lda yozilmaydi — faqat siz ishlayotgan Telegram akkaunt raqami olinadi.</p>
         </div>
 
         <div className={section}>
@@ -175,7 +178,7 @@ export default function SellerRegisterPage() {
 
         <div className={section}>
           <div className={title}><ListChecks className="w-4 h-4 text-brand-600" /> 4. Qanday talablarni qabul qilasiz?</div>
-          <p className="text-[11px] text-slate-500">
+          <p className="text-xs text-slate-500">
             Faqat shu yo‘nalishlarga mos talablar sizga keladi. Masalan faqat «Gaz plitalar»ni tanlasangiz, televizor talablari kelmaydi.
           </p>
           <SpecialtyPicker value={specialties} onChange={setSpecialties} />

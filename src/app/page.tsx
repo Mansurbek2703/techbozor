@@ -54,7 +54,11 @@ import CheaperButton from '@/components/product/CheaperButton';
 import { factsFromTitle } from '@/lib/title-facts';
 import { canAskCheaper } from '@/lib/appliances';
 import { groupSameModel, modelKey } from '@/components/product/model-key';
-import { telegramHeaders } from '@/lib/seller-client';
+import { getTelegramInitData, telegramHeaders } from '@/lib/seller-client';
+import { pushStep, useBackClose, useStepChange } from '@/lib/back-stack';
+import { useGoBack } from '@/components/BackNavigation';
+import RegionModal from '@/components/RegionModal';
+import { isValidDistrict } from '@/lib/districts';
 
 interface ChatMessage {
   id: string;
@@ -68,6 +72,9 @@ interface ChatMessage {
 // =========================================================================
 
 // OMMABOP MAHSULOTLAR SARALANMASI (KATALOG VIEW UCHUN)
+
+/** Qidiruv natijalari xotirasi: boshqa sahifadan orqaga qaytilganda natijalar qayta qidirilmasdan darhol chiqadi */
+const searchCache: Record<string, any> = {};
 
 export default function ArzonOlingSearchPage() {
   // 1. Search Query State (Boshlang'ich holatda televizor qidirmaydi, foydalanuvchi yozganini qidiradi)
@@ -105,7 +112,11 @@ export default function ArzonOlingSearchPage() {
 
   // 5. Hududiy kontekst & AI yetkazib berish
   const [selectedRegion, setSelectedRegion] = useState<string>('Toshkent shahri');
+  // Qidiruv so'rovlari doim eng so'nggi hudud bilan ketadi (sahifa endi ochilganda state hali yangilanmagan bo'ladi)
+  const regionRef = useRef('Toshkent shahri');
+  const [selectedDistrict, setSelectedDistrict] = useState<string>('');
   const [isRegionModalOpen, setIsRegionModalOpen] = useState(false);
+  const [hasSavedRegion, setHasSavedRegion] = useState(false);
 
   // 6. Modellarni solishtirish (Compare Tray)
   const [compareItems, setCompareItems] = useState<SerpProductItem[]>([]);
@@ -119,7 +130,7 @@ export default function ArzonOlingSearchPage() {
   const [specsProduct, setSpecsProduct] = useState<SerpProductItem | null>(null);
   const [isSpecsModalOpen, setIsSpecsModalOpen] = useState(false);
 
-  // 8b. Yanada arzonroq olish (Admin / Tadbirkor talab yuborish + Telegram Auto Phone)
+  // 8b. Yanada arzonroq olish (Admin / Tadbirkorga so'rov yuborish + Telegram Auto Phone)
   const [cheaperModalProduct, setCheaperModalProduct] = useState<SerpProductItem | null>(null);
   const [sameModelItems, setSameModelItems] = useState<SerpProductItem[] | null>(null);
   const [tgUser, setTgUser] = useState<{ id?: string; firstName?: string; username?: string }>({});
@@ -146,7 +157,7 @@ export default function ArzonOlingSearchPage() {
   const [chatInput, setChatInput] = useState('');
   const [isChatThinking, setIsChatThinking] = useState(false);
   const chatScrollRef = useRef<HTMLDivElement>(null);
-  const clientCache = useRef<Record<string, any>>({});
+  const clientCache = useRef<Record<string, any>>(searchCache);
 
   // Solishtirishga qo'shish / olib tashlash
   const toggleCompare = (item: SerpProductItem, e?: React.MouseEvent) => {
@@ -240,7 +251,7 @@ export default function ArzonOlingSearchPage() {
       const res = await fetch('/api/search/more', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: q, region: selectedRegion || undefined, appliance: appliance || undefined }),
+        body: JSON.stringify({ query: q, region: regionRef.current || undefined, appliance: appliance || undefined }),
       });
       const data = await res.json().catch(() => null);
       const extra: SerpProductItem[] = Array.isArray(data?.items) ? data.items : [];
@@ -266,9 +277,15 @@ export default function ArzonOlingSearchPage() {
     }
   };
 
-  const executeSearch = async (queryToSearch: string) => {
+  const executeSearch = async (queryToSearch: string, opts: { fromHistory?: boolean } = {}) => {
     const q = queryToSearch.trim();
     if (!q) return;
+
+    // Har bir qidiruv — alohida qadam: «Orqaga» avvalgi qidiruvga qaytaradi
+    if (!opts.fromHistory && q !== activeQuery) {
+      pushStep(`/?q=${encodeURIComponent(q)}`);
+      window.scrollTo({ top: 0 });
+    }
 
     setActiveQuery(q);
     // Yangi qidiruv — oldingi filtr va natijalar tozalanadi (eski tovarlar yangi so'z ostida ko'rinib qolmasin)
@@ -283,7 +300,7 @@ export default function ArzonOlingSearchPage() {
     setSearchFailed(false);
 
     // Ultra-fast client-side cache hit (0ms instant response)
-    const cacheKey = `${q.toLowerCase()}__${selectedRegion || ''}`;
+    const cacheKey = `${q.toLowerCase()}__${regionRef.current || ''}`;
     latestQueryRef.current = cacheKey;
     setExtraStatus('idle');
     setExtraFound(0);
@@ -305,7 +322,7 @@ export default function ArzonOlingSearchPage() {
       const res = await fetch('/api/ai/agent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: q, turn_count: 2, region: selectedRegion || undefined, defer_analysis: true })
+        body: JSON.stringify({ message: q, turn_count: 2, region: regionRef.current || undefined, defer_analysis: true })
       });
 
       if (res.ok) {
@@ -411,7 +428,7 @@ export default function ArzonOlingSearchPage() {
       const res = await fetch('/api/ai/agent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: `${base} ${smart.terms}`.trim(), turn_count: 2, region: selectedRegion || undefined, defer_analysis: true }),
+        body: JSON.stringify({ message: `${base} ${smart.terms}`.trim(), turn_count: 2, region: regionRef.current || undefined, defer_analysis: true }),
       });
       const data = res.ok ? await res.json() : null;
       const extra: SerpProductItem[] = data?.products || [];
@@ -431,80 +448,115 @@ export default function ArzonOlingSearchPage() {
     }
   };
 
-  // Initial load on mount (URL parametrlarini tekshirish + Telegram Mini App Auto-Phone)
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const urlQ = params.get('q');
-      if (urlQ && urlQ.trim()) {
-        const cleanQ = urlQ.trim();
-        setSearchQuery(cleanQ);
-        executeSearch(cleanQ);
-      }
+  /** Katalogga (bosh ko'rinishga) o'tish — bu ham alohida qadam */
+  const openCatalog = () => {
+    if (activeQuery) pushStep('/');
+    latestQueryRef.current = '';
+    setActiveQuery('');
+    setSearchQuery('');
+    window.scrollTo({ top: 0 });
+  };
 
-      try {
-        const savedPhone = localStorage.getItem('iqtisodchi_user_phone');
-        if (savedPhone) setUserPhone(savedPhone);
-
-        const savedRegion = localStorage.getItem('iqtisodchi_user_region');
-        if (savedRegion) {
-          setSelectedRegion(savedRegion);
-        }
-
-        const tg = (window as any).Telegram?.WebApp;
-        if (tg) {
-          tg.ready?.();
-          tg.expand?.();
-          const u = tg.initDataUnsafe?.user;
-          if (u?.id) {
-            const tgIdStr = String(u.id);
-            setTgUser({
-              id: tgIdStr,
-              firstName: [u.first_name, u.last_name].filter(Boolean).join(' ') || 'Mijoz',
-              username: u.username || '',
-            });
-            fetch('/api/user/contact', { headers: telegramHeaders() })
-              .then(r => r.json())
-              .then(d => {
-                if (d?.phone) {
-                  setUserPhone(d.phone);
-                  localStorage.setItem('iqtisodchi_user_phone', d.phone);
-                }
-                if (d?.region) {
-                  setSelectedRegion(d.region);
-                  localStorage.setItem('iqtisodchi_user_region', d.region);
-                } else if (!savedRegion) {
-                  setIsRegionModalOpen(true);
-                }
-              })
-              .catch(() => {
-                if (!savedRegion) setIsRegionModalOpen(true);
-              });
-          } else if (!savedRegion) {
-            setIsRegionModalOpen(true);
-          }
-        } else if (!savedRegion) {
-          setIsRegionModalOpen(true);
-        }
-      } catch {}
+  // «Orqaga» bosilganda qidiruv holati manzildan tiklanadi
+  useStepChange(() => {
+    const q = (new URLSearchParams(window.location.search).get('q') || '').trim();
+    if (window.location.pathname !== '/' || q === activeQuery) return;
+    setSearchQuery(q);
+    if (q) {
+      executeSearch(q, { fromHistory: true });
+    } else {
+      latestQueryRef.current = '';
+      setActiveQuery('');
     }
+  });
+  const goBackStep = useGoBack();
+
+  // Ochiq oynalar: «Orqaga» avval eng ustidagi oynani yopadi
+  useBackClose(isAiDrawerOpen, () => setIsAiDrawerOpen(false));
+  useBackClose(isFavoritesOpen, () => setIsFavoritesOpen(false));
+  useBackClose(isPhotoModalOpen, () => setIsPhotoModalOpen(false));
+  useBackClose(isAlertModalOpen, () => setIsAlertModalOpen(false));
+  useBackClose(selectedProduct !== null, () => setSelectedProduct(null));
+  useBackClose(isCompareModalOpen && compareItems.length > 0, () => setIsCompareModalOpen(false));
+  useBackClose(sameModelItems !== null, () => setSameModelItems(null));
+  useBackClose(isAlternativesModalOpen, () => setIsAlternativesModalOpen(false));
+  useBackClose(isSpecsModalOpen, () => setIsSpecsModalOpen(false));
+  useBackClose(cheaperModalProduct !== null, () => setCheaperModalProduct(null));
+
+  // Boshlang'ich yuklash: manzildagi qidiruv, saqlangan hudud, Telegram profili
+  useEffect(() => {
+    try { regionRef.current = localStorage.getItem('iqtisodchi_user_region') || regionRef.current; } catch {}
+    const urlQ = (new URLSearchParams(window.location.search).get('q') || '').trim();
+    if (urlQ) {
+      setSearchQuery(urlQ);
+      executeSearch(urlQ, { fromHistory: true });
+    }
+
+    let cancelled = false;
+    (async () => {
+      const read = (k: string) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
+      const savedPhone = read('iqtisodchi_user_phone');
+      if (savedPhone) setUserPhone(savedPhone);
+      let region = read('iqtisodchi_user_region');
+      let district = read('iqtisodchi_user_district');
+      const apply = () => {
+        if (!region) return;
+        if (!isValidDistrict(region, district)) district = '';
+        regionRef.current = region;
+        setSelectedRegion(region);
+        setSelectedDistrict(district);
+        setHasSavedRegion(true);
+      };
+      apply();
+
+      // Telegram skripti sahifadan keyin yuklanishi mumkin: qisqa muddat kutamiz
+      for (let i = 0; i < 8 && !getTelegramInitData(); i++) await new Promise((r) => setTimeout(r, 150));
+      if (cancelled) return;
+      const u = getTelegramInitData() ? (window as any).Telegram?.WebApp?.initDataUnsafe?.user : null;
+      if (u?.id) {
+        setTgUser({
+          id: String(u.id),
+          firstName: [u.first_name, u.last_name].filter(Boolean).join(' ') || 'Mijoz',
+          username: u.username || '',
+        });
+        const d = await fetch('/api/user/contact', { headers: telegramHeaders() }).then((r) => r.json()).catch(() => null);
+        if (cancelled) return;
+        if (d?.phone) {
+          setUserPhone(d.phone);
+          try { localStorage.setItem('iqtisodchi_user_phone', d.phone); } catch {}
+        }
+        if (d?.region && (d.district || d.region !== region)) {
+          region = d.region;
+          district = d.district || '';
+          try {
+            localStorage.setItem('iqtisodchi_user_region', region);
+            localStorage.setItem('iqtisodchi_user_district', district);
+          } catch {}
+          apply();
+        }
+      }
+      // Hudud yoki tuman hali tanlanmagan bo'lsa so'raymiz (avval faqat viloyat tanlaganlardan ham)
+      if (!region || !district) setIsRegionModalOpen(true);
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleSelectRegion = (reg: string) => {
-    setSelectedRegion(reg);
+  const handleSelectRegion = (region: string, district: string) => {
+    regionRef.current = region;
+    setSelectedRegion(region);
+    setSelectedDistrict(district);
+    setHasSavedRegion(true);
     setIsRegionModalOpen(false);
     try {
-      localStorage.setItem('iqtisodchi_user_region', reg);
+      localStorage.setItem('iqtisodchi_user_region', region);
+      localStorage.setItem('iqtisodchi_user_district', district);
     } catch {}
-    if (tgUser.id) {
+    if (getTelegramInitData()) {
       fetch('/api/user/contact', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...telegramHeaders() },
-        body: JSON.stringify({
-          region: reg,
-          username: tgUser.username,
-          firstName: tgUser.firstName,
-        }),
+        body: JSON.stringify({ region, district }),
       }).catch(() => {});
     }
   };
@@ -516,7 +568,7 @@ export default function ArzonOlingSearchPage() {
     if (clean) {
       executeSearch(clean);
     } else {
-      setActiveQuery('');
+      openCatalog();
     }
   };
 
@@ -640,16 +692,12 @@ export default function ArzonOlingSearchPage() {
           ========================================================================= */}
       <header className="mp-header">
         <div className="container">
-          {/* DESKTOP VIEW (md:flex) */}
-          <div className="hidden md:flex items-center justify-between gap-3 w-full">
+          {/* DESKTOP VIEW (lg:flex) */}
+          <div className="hidden lg:flex items-center justify-between gap-3 w-full">
             {/* Logo */}
             <button 
               type="button"
-              onClick={() => {
-                setActiveQuery('');
-                setSearchQuery('');
-                window.scrollTo({ top: 0 });
-              }}
+              onClick={openCatalog}
               className="mp-logo bg-transparent border-0 p-0 text-left cursor-pointer shrink-0" 
               aria-label="Arzon oling"
             >
@@ -658,7 +706,7 @@ export default function ArzonOlingSearchPage() {
                 <span className="font-extrabold text-[19px] tracking-tight text-[#0F172A] leading-none">
                   Arzon <span className="text-[#0EA5E9]">oling</span>
                 </span>
-                <span className="text-[9px] uppercase tracking-wider font-bold text-[#64748B]">
+                <span className="text-xs uppercase tracking-wider font-bold text-[#64748B]">
                   arzon narxda xarid qiling
                 </span>
               </div>
@@ -672,13 +720,16 @@ export default function ArzonOlingSearchPage() {
               title="Yetkazib berish hududini o‘zgartirish"
             >
               <MapPin className="w-4 h-4 text-[#6366F1]" />
-              <span>{selectedRegion}</span>
+              <span className="text-left leading-tight">
+                {hasSavedRegion ? selectedRegion : 'Hududni tanlang'}
+                {selectedDistrict && <span className="block text-xs font-semibold text-[#64748B]">{selectedDistrict}</span>}
+              </span>
               <ChevronDown className="w-3 h-3 text-[#94A3B8]" />
             </button>
 
             {/* Desktop Search Form (ASOSIY KATTA KOMPONENT) */}
-            <form className="mp-header-search flex-1 max-w-[560px] flex items-center gap-2" onSubmit={handleSearchSubmit}>
-              <div className="search-box flex-1 shadow-sm hover:shadow-md transition">
+            <form className="mp-header-search flex-1 min-w-0 max-w-[560px] flex items-center gap-2" onSubmit={handleSearchSubmit}>
+              <div className="search-box flex-1 min-w-0 shadow-sm hover:shadow-md transition">
                 <span className="text-[#64748B]">
                   <Search className="w-4 h-4 text-[#6366F1]" />
                 </span>
@@ -693,10 +744,7 @@ export default function ArzonOlingSearchPage() {
                 {searchQuery && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setSearchQuery('');
-                      setActiveQuery('');
-                    }}
+                    onClick={() => setSearchQuery('')}
                     className="text-[#94A3B8] hover:text-[#0F172A] p-1 text-xs"
                     title="Tozalash"
                   >
@@ -731,7 +779,7 @@ export default function ArzonOlingSearchPage() {
               >
                 <Heart className={`w-5 h-5 ${Object.keys(favorites).length > 0 ? 'text-rose-500 fill-rose-500' : ''}`} />
                 {Object.keys(favorites).length > 0 && (
-                  <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+                  <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-xs font-bold flex items-center justify-center">
                     {Object.keys(favorites).length}
                   </span>
                 )}
@@ -764,66 +812,52 @@ export default function ArzonOlingSearchPage() {
             </div>
           </div>
 
-          {/* MOBILE & TELEGRAM MINI APP VIEW (< md) - HECH QACHON SIG'MAY QOLMAYDI */}
-          <div className="md:hidden flex flex-col w-full gap-2 py-1">
+          {/* MOBILE & TELEGRAM MINI APP VIEW (< lg) - HECH QACHON SIG'MAY QOLMAYDI */}
+          <div className="lg:hidden flex flex-col w-full gap-2 py-1">
             {/* Top Bar: Logo + Compact Action Buttons */}
             <div className="flex items-center justify-between w-full">
               {/* Logo */}
               <button 
                 type="button"
-                onClick={() => {
-                  setActiveQuery('');
-                  setSearchQuery('');
-                  window.scrollTo({ top: 0 });
-                }}
+                onClick={openCatalog}
                 className="flex items-center gap-1.5 bg-transparent border-0 p-0 text-left cursor-pointer" 
                 aria-label="Arzon oling"
               >
                 <img src="/logo-mark.png" alt="" width={40} height={40} className="w-8 h-8 object-contain shrink-0" />
-                <span className="font-extrabold text-[15px] tracking-tight text-[#0F172A] leading-none">
+                <span className="font-extrabold text-[20px] whitespace-nowrap tracking-tight text-[#0F172A] leading-none">
                   Arzon <span className="text-[#0EA5E9]">oling</span>
                 </span>
               </button>
 
               {/* Mobile Actions: Katalog, Hudud, AI, Sevimlilar */}
               <div className="flex items-center gap-1.5">
-                <button 
-                  type="button" 
-                  onClick={() => setIsRegionModalOpen(true)}
-                  className="flex items-center gap-0.5 px-2 py-1 rounded-lg text-xs font-bold text-[#475569] bg-white border border-[#E7E9F2] max-w-[120px] truncate"
-                  title="Yetkazib berish hududi"
-                >
-                  <MapPin className="w-3 h-3 text-[#6366F1] shrink-0" />
-                  <span className="truncate">{selectedRegion.replace(' shahri', '').replace(' viloyati', '')}</span>
-                </button>
-
                 <button
                   type="button"
                   onClick={() => setIsAiDrawerOpen(true)}
-                  className="p-1.5 rounded-lg bg-gradient-to-r from-[#6366F1] to-[#8B5CF6] text-white shadow-xs"
+                  className="w-10 h-10 shrink-0 flex items-center justify-center rounded-xl bg-gradient-to-r from-[#6366F1] to-[#8B5CF6] text-white shadow-xs"
                   title="AI Maslahatchi"
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
+                  <Sparkles className="w-5 h-5" />
                 </button>
 
                 <Link
                   href="/my-requests"
-                  className="p-1.5 text-[#64748B] hover:text-[#0F172A] rounded-lg bg-white border border-[#E7E9F2]"
+                  className="w-10 h-10 shrink-0 flex items-center justify-center text-[#475569] rounded-xl bg-white border border-[#E7E9F2]"
                   title="So‘rovlarim"
                   aria-label="So‘rovlarim"
                 >
-                  <ClipboardList className="w-3.5 h-3.5" />
+                  <ClipboardList className="w-5 h-5" />
                 </Link>
 
                 <button
                   type="button"
                   onClick={() => setIsFavoritesOpen(true)}
-                  className="relative p-1.5 text-[#64748B] hover:text-[#0F172A] rounded-lg bg-white border border-[#E7E9F2]"
+                  className="relative w-10 h-10 shrink-0 flex items-center justify-center text-[#475569] rounded-xl bg-white border border-[#E7E9F2]"
                   title="Sevimlilar"
                 >
-                  <Heart className={`w-3.5 h-3.5 ${Object.keys(favorites).length > 0 ? 'text-rose-500 fill-rose-500' : ''}`} />
+                  <Heart className={`w-5 h-5 ${Object.keys(favorites).length > 0 ? 'text-rose-500 fill-rose-500' : ''}`} />
                   {Object.keys(favorites).length > 0 && (
-                    <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[8px] font-bold flex items-center justify-center">
+                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-xs font-bold flex items-center justify-center">
                       {Object.keys(favorites).length}
                     </span>
                   )}
@@ -833,7 +867,7 @@ export default function ArzonOlingSearchPage() {
 
             {/* Row 2: 100% Full Width Hero Search Bar on Mobile */}
             <form className="flex items-center gap-1.5 w-full" onSubmit={handleSearchSubmit}>
-              <div className="search-box flex-1 w-full !max-w-none !m-0 !py-1.5 !px-3 shadow-xs">
+              <div className="search-box flex-1 min-w-0 w-full !max-w-none !m-0 !py-1.5 !px-3 shadow-xs">
                 <span className="text-[#64748B]">
                   <Search className="w-4 h-4 text-[#6366F1]" />
                 </span>
@@ -842,40 +876,49 @@ export default function ArzonOlingSearchPage() {
                   name="q" 
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Mahsulot qidirish... (iPhone, TV, konditsioner)" 
+                  placeholder="Mahsulot qidirish... " 
                   autoComplete="off"
-                  className="!text-xs"
+                  className="!text-base"
                 />
                 {searchQuery && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setSearchQuery('');
-                      setActiveQuery('');
-                    }}
+                    onClick={() => setSearchQuery('')}
                     className="text-[#94A3B8] hover:text-[#0F172A] p-0.5 text-xs"
                     title="Tozalash"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-5 h-5" />
                   </button>
                 )}
                 <button 
                   type="button" 
                   onClick={() => setIsPhotoModalOpen(true)}
-                  className="btn-photo !w-7 !h-7" 
+                  className="btn-photo !w-9 !h-9" 
                   aria-label="Foto orqali qidirish" 
                   title="Foto orqali qidirish"
                 >
-                  <Camera className="w-3.5 h-3.5" />
+                  <Camera className="w-5 h-5" />
                 </button>
               </div>
               <button
                 type="submit"
-                className="px-3.5 h-[38px] rounded-full bg-[#6366F1] hover:bg-[#4F46E5] text-white font-bold text-xs shadow-xs transition active:scale-95 cursor-pointer shrink-0"
+                aria-label="Qidirish"
+                className="w-12 h-12 flex items-center justify-center rounded-full bg-[#4F46E5] text-white shrink-0"
               >
-                Qidirish
+                <Search className="w-5 h-5" />
               </button>
             </form>
+
+            {/* Hudud: viloyat va tuman to'liq ko'rinadi */}
+            <button
+              type="button"
+              onClick={() => setIsRegionModalOpen(true)}
+              className="flex items-center gap-1.5 min-h-[36px] w-full text-left text-sm font-semibold text-[#334155]"
+            >
+              <MapPin className="w-4 h-4 text-[#4F46E5] shrink-0" />
+              <span className="truncate">{hasSavedRegion ? [selectedRegion, selectedDistrict].filter(Boolean).join(', ') : 'Hududingizni tanlang'}</span>
+              <ChevronDown className="w-4 h-4 text-[#64748B] shrink-0" />
+            </button>
           </div>
         </div>
       </header>
@@ -918,8 +961,8 @@ export default function ArzonOlingSearchPage() {
                     <Sparkles className="w-3.5 h-3.5 text-[#6366F1]" />
                     <span>Aqlli Qidiruv va Rasmiy Do‘konlar Tahlili</span>
                   </div>
-                  <span className="text-[11px] font-semibold text-[#64748B]">
-                    📍 {selectedRegion}
+                  <span className="text-xs font-semibold text-[#64748B]">
+                    📍 {hasSavedRegion ? selectedRegion : 'Hudud tanlanmagan'}{selectedDistrict ? `, ${selectedDistrict}` : ''}
                   </span>
                 </div>
                 
@@ -963,7 +1006,7 @@ export default function ArzonOlingSearchPage() {
 
                 {/* Popular Search Suggestions */}
                 <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] font-bold text-[#94A3B8] uppercase tracking-wider mr-1">Tavsiya:</span>
+                  <span className="text-xs font-bold text-[#94A3B8] uppercase tracking-wider mr-1">Tavsiya:</span>
                   {['iPhone 15 128GB', 'Inverter konditsioner', 'Samsung 55" UHD', 'MacBook Air M2', 'PlayStation 5', 'Shivaki muzlatgich'].map((tag) => (
                     <button
                       key={tag}
@@ -981,7 +1024,7 @@ export default function ArzonOlingSearchPage() {
               </div>
             </div>
 
-            {/* Xaridor kabineti: yuborilgan talablar va ularga kelgan takliflar */}
+            {/* Xaridor kabineti: yuborilgan so'rovlar va ularga kelgan takliflar */}
             <Link
               href="/my-requests"
               className="mt-4 flex items-center gap-3 bg-white border border-[#E7E9F2] hover:border-[#6366F1] rounded-2xl px-4 py-3.5 transition"
@@ -991,7 +1034,7 @@ export default function ArzonOlingSearchPage() {
               </span>
               <span className="flex-1 min-w-0">
                 <span className="block text-sm font-extrabold text-[#0F172A]">So‘rovlarim</span>
-                <span className="block text-xs text-[#64748B]">Yuborgan talablaringiz va sotuvchilar takliflari</span>
+                <span className="block text-xs text-[#64748B]">Yuborgan so‘rovlaringiz va sotuvchilar takliflari</span>
               </span>
               <ChevronRight className="w-5 h-5 text-[#94A3B8] shrink-0" />
             </Link>
@@ -1008,18 +1051,17 @@ export default function ArzonOlingSearchPage() {
         {activeQuery && (
           <div className="results-wrap">
             {/* Back to Catalog Breadcrumb */}
-            <div className="mb-3 flex items-center gap-2 text-xs font-semibold text-[#64748B]">
-              <button 
-                type="button" 
-                onClick={() => {
-                  setActiveQuery('');
-                  setSearchQuery('');
-                  window.scrollTo({ top: 0 });
-                }}
-                className="hover:text-[#6366F1] flex items-center gap-1 cursor-pointer"
+            <div className="pt-3 mb-1 flex items-center gap-2 text-sm font-semibold text-[#64748B]">
+              <button
+                type="button"
+                onClick={goBackStep}
+                className="min-h-[44px] pl-2.5 pr-4 rounded-xl bg-white border border-[#E2E5F0] text-[#334155] font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
               >
-                <ChevronLeft className="w-3.5 h-3.5" />
-                <span>Katalogga qaytish</span>
+                <ChevronLeft className="w-5 h-5" />
+                <span>Orqaga</span>
+              </button>
+              <button type="button" onClick={openCatalog} className="min-h-[44px] px-1 hover:text-[#4F46E5] cursor-pointer">
+                Katalog
               </button>
               <span>/</span>
               <span className="text-[#0F172A] font-bold truncate max-w-[200px] sm:max-w-none">&ldquo;{activeQuery}&rdquo;</span>
@@ -1156,7 +1198,7 @@ export default function ArzonOlingSearchPage() {
                     placeholder="gacha" 
                     inputMode="numeric"
                   />
-                  <span className="text-[11px] font-bold text-[#64748B]">so‘m</span>
+                  <span className="text-xs font-bold text-[#64748B]">so‘m</span>
                 </div>
 
                 <select 
@@ -1241,7 +1283,7 @@ export default function ArzonOlingSearchPage() {
                                   e.stopPropagation();
                                   setSameModelItems(same);
                                 }}
-                                className="px-2 py-0.5 rounded-full bg-indigo-50 text-[#4338CA] border border-indigo-200 text-[10px] font-extrabold"
+                                className="px-2 py-0.5 rounded-full bg-indigo-50 text-[#4338CA] border border-indigo-200 text-xs font-extrabold"
                                 title="Shu modelni turli do‘konlarda yonma-yon ko‘rish"
                               >
                                 🏪 {stores} ta do‘konda — solishtirish
@@ -1249,12 +1291,12 @@ export default function ArzonOlingSearchPage() {
                             );
                           })()}
                           {cheapest?.id === prod.id && (
-                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold flex items-center gap-1">
+                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-xs font-extrabold flex items-center gap-1">
                               👑 Eng past narx
                             </span>
                           )}
                           {prod.storeBadge && (
-                            <span className="text-[10px] text-[#64748B] font-semibold">
+                            <span className="text-xs text-[#64748B] font-semibold">
                               {prod.storeBadge}
                             </span>
                           )}
@@ -1306,7 +1348,7 @@ export default function ArzonOlingSearchPage() {
                           <button
                             type="button"
                             onClick={(e) => toggleCompare(prod, e)}
-                            className={`px-1.5 sm:px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition flex items-center gap-1 cursor-pointer ${
+                            className={`px-1.5 sm:px-2.5 py-1.5 rounded-xl border text-xs font-bold transition flex items-center gap-1 cursor-pointer ${
                               isCompared 
                                 ? 'bg-amber-500 text-white border-amber-600 shadow-sm' 
                                 : 'bg-white border-[#E7E9F2] text-[#64748B] hover:text-[#0F172A] hover:bg-[#F1F3FB]'
@@ -1325,7 +1367,7 @@ export default function ArzonOlingSearchPage() {
                               setAlternativesProduct(prod);
                               setIsAlternativesModalOpen(true);
                             }}
-                            className="px-1.5 sm:px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-[#4338CA] text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
+                            className="px-1.5 sm:px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-[#4338CA] text-xs font-bold flex items-center gap-1 transition cursor-pointer"
                             title="Ushbu modelning arzonroq yoki sifatli muqobillari"
                           >
                             <RefreshCw className="w-3.5 h-3.5 text-[#6366F1]" />
@@ -1340,7 +1382,7 @@ export default function ArzonOlingSearchPage() {
                               setSpecsProduct(prod);
                               setIsSpecsModalOpen(true);
                             }}
-                            className="px-1.5 sm:px-2.5 py-1.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-[#475569] text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
+                            className="px-1.5 sm:px-2.5 py-1.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-[#475569] text-xs font-bold flex items-center gap-1 transition cursor-pointer"
                             title="Mahsulotning texnik parametrlari"
                           >
                             <SlidersHorizontal className="w-3.5 h-3.5 text-stone-500" />
@@ -1404,11 +1446,11 @@ export default function ArzonOlingSearchPage() {
                 <div>
                   <h3 className="font-extrabold text-sm text-[#0F172A] flex items-center gap-1.5">
                     <span>AI Maslahatchi</span>
-                    <span className="px-1.5 py-0.5 rounded-full bg-indigo-100 text-[#4338CA] text-[9px] font-black">
+                    <span className="px-1.5 py-0.5 rounded-full bg-indigo-100 text-[#4338CA] text-xs font-black">
                       GPT-4o-mini
                     </span>
                   </h3>
-                  <p className="text-[11px] text-[#64748B]">
+                  <p className="text-xs text-[#64748B]">
                     Iqtisodiy tahlil va xarid yordamchisi
                   </p>
                 </div>
@@ -1424,7 +1466,7 @@ export default function ArzonOlingSearchPage() {
 
             {/* Lead Economist Analysis Box */}
             <div className="p-3 bg-gradient-to-r from-[#EEF0FF] to-[#F3EEFF] border-b border-[#DDE2FB] text-xs space-y-2">
-              <div className="font-black text-[#4338CA] flex items-center gap-1.5 text-[11px]">
+              <div className="font-black text-[#4338CA] flex items-center gap-1.5 text-xs">
                 <Zap className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
                 <span>Arzon oling ekspertizasi (450 so‘m/kVt bazaviy tarif):</span>
               </div>
@@ -1497,7 +1539,7 @@ export default function ArzonOlingSearchPage() {
                   onClick={() => {
                     handleSendChatMessage(q);
                   }}
-                  className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-white border border-[#E7E9F2] text-[#475569] hover:border-[#6366F1] hover:text-[#6366F1] transition cursor-pointer active:scale-95"
+                  className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-white border border-[#E7E9F2] text-[#475569] hover:border-[#6366F1] hover:text-[#6366F1] transition cursor-pointer active:scale-95"
                 >
                   {q}
                 </button>
@@ -1601,11 +1643,11 @@ export default function ArzonOlingSearchPage() {
             <div className="border-2 border-dashed border-[#DDE2FB] rounded-2xl p-6 text-center bg-[#F7F8FC] hover:bg-[#EEF0FF] transition cursor-pointer">
               <Camera className="w-8 h-8 text-[#6366F1] mx-auto mb-2" />
               <p className="text-xs font-bold text-[#0F172A]">Rasmni bu yerga tashlang</p>
-              <p className="text-[11px] text-[#64748B] mt-0.5">yoki faylni tanlash uchun bosing</p>
+              <p className="text-xs text-[#64748B] mt-0.5">yoki faylni tanlash uchun bosing</p>
             </div>
 
             <div>
-              <p className="text-[11px] font-bold text-[#64748B] mb-2">Namuna rasmlar:</p>
+              <p className="text-xs font-bold text-[#64748B] mb-2">Namuna rasmlar:</p>
               <div className="grid grid-cols-3 gap-2">
                 {[
                   { title: 'Samsung TV 55', q: 'televizor samsung 55' },
@@ -1622,7 +1664,7 @@ export default function ArzonOlingSearchPage() {
                     }}
                     className="p-2 rounded-xl bg-[#F7F8FC] border border-[#E7E9F2] text-center hover:border-[#6366F1] transition cursor-pointer"
                   >
-                    <span className="text-[11px] font-bold text-[#0F172A]">{item.title}</span>
+                    <span className="text-xs font-bold text-[#0F172A]">{item.title}</span>
                   </button>
                 ))}
               </div>
@@ -1665,7 +1707,7 @@ export default function ArzonOlingSearchPage() {
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-bold text-[#0F172A] truncate">{item.title}</p>
                       <p className="text-xs font-extrabold text-[#6366F1] mt-0.5">{item.price}</p>
-                      <p className="text-[10px] text-[#64748B]">{item.source}</p>
+                      <p className="text-xs text-[#64748B]">{item.source}</p>
                     </div>
                     <button
                       type="button"
@@ -1736,17 +1778,17 @@ export default function ArzonOlingSearchPage() {
             {/* Specs & Guarantees */}
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div className="p-2.5 rounded-xl bg-[#F7F8FC] border border-[#E7E9F2]">
-                <span className="text-[#64748B] block text-[10px] font-bold">Yetkazib berish</span>
+                <span className="text-[#64748B] block text-xs font-bold">Yetkazib berish</span>
                 <span className="font-extrabold text-[#0F172A] mt-0.5 block">{selectedProduct.deliveryInfo || 'Do‘kondan aniqlang'}</span>
               </div>
               <div className="p-2.5 rounded-xl bg-[#F7F8FC] border border-[#E7E9F2]">
-                <span className="text-[#64748B] block text-[10px] font-bold">Kafolat muddati</span>
+                <span className="text-[#64748B] block text-xs font-bold">Kafolat muddati</span>
                 <span className="font-extrabold text-[#0F172A] mt-0.5 block">{selectedProduct.warranty || 'Do‘kondan aniqlang'}</span>
               </div>
             </div>
 
-            {/* Asosiy amal: talab yuborish; do'kon nomi — mahsulot sahifasiga havola */}
-            <div className="flex gap-2">
+            {/* Asosiy amal: so'rov yuborish; do'kon nomi — mahsulot sahifasiga havola */}
+            <div className="flex flex-col-reverse sm:flex-row gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -1755,15 +1797,15 @@ export default function ArzonOlingSearchPage() {
                 }}
                 className="px-3 py-3 rounded-xl border border-[#DDE2FB] text-[#4338CA] text-xs font-extrabold"
               >
-                📋 Parametrlar
+                Parametrlar
               </button>
               <CheaperButton
                 item={selectedProduct}
-                onClick={(p) => { setCheaperModalProduct(p); setSelectedProduct(null); }}
+                onClick={setCheaperModalProduct}
                 className="flex-1 py-3 text-sm"
               />
             </div>
-            <p className="text-center text-[11px] text-[#64748B]">
+            <p className="text-center text-xs text-[#64748B]">
               Do‘konning o‘zidan olish: <StoreLink item={selectedProduct} className="font-extrabold text-[#4338CA]" />
             </p>
           </div>
@@ -1854,17 +1896,17 @@ export default function ArzonOlingSearchPage() {
                   <div className="flex items-center gap-3">
                     <ProductImage src={alt.thumbnail} alts={alt.images} alt={alt.title} className="w-14 h-14 object-contain bg-white rounded-xl p-1 border border-[#E7E9F2] shrink-0" />
                     <div>
-                      <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-black uppercase">
+                      <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-xs font-black uppercase">
                         {alt.storeBadge || 'Arzonroq muqobil'}
                       </span>
                       <h4 className="font-bold text-xs text-[#0F172A] mt-1">{alt.title}</h4>
-                      <p className="text-[11px] text-[#64748B]">{alt.source}{alt.warranty ? ` · ${alt.warranty}` : ''}</p>
+                      <p className="text-xs text-[#64748B]">{alt.source}{alt.warranty ? ` · ${alt.warranty}` : ''}</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-3 self-end sm:self-center">
                     <div className="text-right">
                       <div className="text-sm font-black text-[#6366F1]">{alt.price}</div>
-                      <div className="text-[10px] text-emerald-600 font-bold">🚚 {selectedRegion}da mavjud</div>
+                      <div className="text-xs text-emerald-600 font-bold">🚚 {selectedRegion}da mavjud</div>
                     </div>
                     <button
                       type="button"
@@ -1901,55 +1943,13 @@ export default function ArzonOlingSearchPage() {
           HUDUDNI TANLASH MODALI (DELIVERY REGION SELECTOR)
           ========================================================================= */}
       {isRegionModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 animate-fade-in">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-[#E7E9F2] space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-[#E7E9F2]">
-              <div className="flex items-center gap-2">
-                <div className="w-9 h-9 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center">
-                  <MapPin className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-extrabold text-base text-[#0F172A]">
-                    Yetkazib berish hududini tanlang
-                  </h3>
-                  <p className="text-xs text-[#64748B]">
-                    Har bir viloyat bo‘yicha aniq narxlar va rasmiy do‘konlar ko‘rsatiladi
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsRegionModalOpen(false)}
-                className="w-8 h-8 rounded-lg text-[#94A3B8] hover:text-[#0F172A] flex items-center justify-center hover:bg-[#F1F3FB]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              {[
-                'Toshkent shahri', 'Toshkent viloyati', 'Samarqand', 'Farg‘ona',
-                'Andijon', 'Namangan', 'Buxoro', 'Xorazm',
-                'Qashqadaryo', 'Surxondaryo', 'Jizzax', 'Sirdaryo',
-                'Navoiy', 'Qoraqalpog‘iston'
-              ].map((reg) => (
-                <button
-                  key={reg}
-                  type="button"
-                  onClick={() => handleSelectRegion(reg)}
-                  className={`p-3 rounded-2xl border text-xs font-bold text-left transition flex items-center justify-between cursor-pointer ${
-                    selectedRegion === reg
-                      ? 'border-[#6366F1] bg-[#EEF0FF] text-[#4338CA]'
-                      : 'border-[#E7E9F2] bg-[#FAFBFD] hover:bg-white text-[#334155]'
-                  }`}
-                >
-                  <span>{reg}</span>
-                  {selectedRegion === reg && <Check className="w-4 h-4 text-[#6366F1]" />}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
+        <RegionModal
+          region={hasSavedRegion ? selectedRegion : ''}
+          district={selectedDistrict}
+          startAtDistrict={hasSavedRegion && !selectedDistrict}
+          onSelect={handleSelectRegion}
+          onClose={() => setIsRegionModalOpen(false)}
+        />
       )}
 
       {/* Request Success Toast */}
@@ -1961,15 +1961,18 @@ export default function ArzonOlingSearchPage() {
       )}
 
       {/* =========================================================================
-          8b. YANADA ARZONROQ OLISH (TALAB YUBORISH / DO'KONDAN OLISH MODALI)
+          8b. YANADA ARZONROQ OLISH (SO'ROV YUBORISH / DO'KONDAN OLISH MODALI)
           ========================================================================= */}
       {cheaperModalProduct && (
         <CheaperRequestModal
           item={cheaperModalProduct}
-          defaultRegion={selectedRegion}
+          defaultRegion={hasSavedRegion ? selectedRegion : ''}
+          defaultDistrict={selectedDistrict}
           onClose={() => setCheaperModalProduct(null)}
           onSuccess={(msg) => {
             setCheaperModalProduct(null);
+            setSelectedProduct(null);
+            setIsSpecsModalOpen(false);
             setRequestSuccessToast(msg);
             setTimeout(() => setRequestSuccessToast(''), 6000);
           }}
