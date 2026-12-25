@@ -440,7 +440,7 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   if (l === 'Iqlim sinfi') v = v.replace(/^класс\s+/i, '');
   if (l === 'Energiya sinfi') v = v.replace(/^(klass|класс)\s+/i, '');
   // "Quvvat: 1400 V" — vatt: maishiy texnikada bunday kuchlanish yo'q
-  if (/quvvat|мощност/i.test(l)) v = v.replace(/^(\d[\d ]*) V$/, (all, n) => (Number(n.replace(/ /g, '')) >= 300 ? `${n} Vt` : all));
+  if (/quvvat|мощност/i.test(l)) v = v.replace(/^(\d[\d ]*?)\s*[VВ]$/, (all, n) => (Number(n.replace(/ /g, '')) >= 300 ? `${n} Vt` : all));
   if (axes && /\d/.test(v)) v = `${v} (${axes})`;
   if (btu && (/^(sovutish|isitish) quvvati$/i.test(l) || /^btu$/i.test(l))) l = `${/^btu$/i.test(l) ? 'Sovutish quvvati' : l} (BTU)`;
   if (l === 'Havo oqimi' && /^\d+$/.test(v)) v = /м\s*[3³ᵌ]/i.test(label) ? `${v} m³/soat` : v;
@@ -449,6 +449,10 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   // "12 BTU" — 12 000 BTU (konditsionerlar 7 000–60 000 oralig'ida)
   const small = v.match(/^(\d{1,2})\s*(btu|bte|бте)$/i);
   if (small && Number(small[1]) >= 7 && Number(small[1]) <= 60) { l = 'Sovutish quvvati (BTU)'; v = `${small[1]} 000`; }
+  // Vatt nomi yoki sarf ostida BTU yozilgan: "Sovutish qobiliyati: 22 200 BTU", "Elektr sarfi: 18000 BTU". BTU hech qachon sarf emas
+  const cold = l.match(/^(?:(Sovutish|Isitish) quvvati|Elektr sarfi \((sovutish|isitish)\))$/);
+  const units = cold && v.match(/^(\d[\d .,–—-]*?)\s*(?:btu|bte|бте)(?:\s*\/\s*(?:soat|h|ч))?$/i);
+  if (cold && units) { l = `${/^i/i.test(cold[1] || cold[2]) ? 'Isitish' : 'Sovutish'} quvvati (BTU)`; v = units[1]; }
   // BTU nomi ostida vatt yozilgan: "BTU/soat = 3510", "90 Vt". Eng kichik konditsioner 5 000 BTU
   if (/ \(BTU\)$/.test(l)) {
     const n = v.replace(/(\d)\s(?=\d{3}(?!\d))/g, '$1').match(/^(\d{4,5}|\d+(?= ?(?:vt|w)))\s*(vt|w)?$/i);

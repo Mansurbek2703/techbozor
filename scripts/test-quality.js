@@ -570,11 +570,20 @@ test('parametrlar: konditsioner nomiga zid qatorlar tashlanadi, BTU nomi ostidag
   assert.deepStrictEqual(clean(['Maksimal quvvat', '700 V'], ['Kuchlanish', '380 V']), ['Maksimal quvvat=700 Vt', 'Kuchlanish=380 V']);
   // Nom ikki marta: juftlik qoidasi ishlamaydi, har son o'zicha baholanadi (Olcha, LG B12TS)
   assert.deepStrictEqual(clean(['Isitish rejimidagi quvvati', '975 Vt'], ['Sovutish rejimidagi quvvati', '3520 W'], ['Isitish rejimidagi quvvati', '3520 W']), ['Elektr sarfi (isitish)=975 Vt', 'Sovutish quvvati=3520 W', 'Isitish quvvati=3520 W']);
-  assert.deepStrictEqual(clean(['Elektr sarfi (isitish)', '1950 Vt'], ['Isitish quvvati', '1950 Vt']), ['Elektr sarfi (isitish)=1950 Vt']);
   const both = (t, ...rows) => agreesWithTitle(t, 'ac', cleanRows(rows.map(([l, v]) => r(l, v)))).map((x) => `${x.label}=${x.value}`);
   assert.deepStrictEqual(both('Кондиционер Artel Marvarid Inverter 12', ['Sovutish quvvati (BTU)', '2 000-12 800']), ['Sovutish quvvati (BTU)=2 000-12 800']);
-  assert.deepStrictEqual(both('Кондиционер Avalon ART-09 FG', ['Sovutish quvvati', '8900 БТЕ/ч']), ['Sovutish quvvati=8900 BTU/soat']);
+  assert.deepStrictEqual(both('Кондиционер Avalon ART-09 FG', ['Sovutish quvvati', '8900 БТЕ/ч']), ['Sovutish quvvati (BTU)=8 900']);
   assert.deepStrictEqual(both('Кондиционер Artel SID3AW12HE', ['Sovutish quvvati, BTU/soat', '3510'], ['Isitish quvvati, BTU/soat', '3540']), ['Sovutish quvvati=3510 Vt', 'Isitish quvvati=3540 Vt']);
+  // Nomga zid son to'g'risini o'chirmaydi; sarf va quvvat nomdagi BTU bo'yicha ajratiladi
+  const page = (t, ...rows) => agreesWithTitle(t, 'ac', cleanRows(rows.map(([l, v]) => r(l, v)), t, 'ac')).map((x) => `${x.label}=${x.value}`);
+  assert.deepStrictEqual(page('Кондиционер Samsung 18K Geo', ['Sovutish quvvati (BTU)', '12000'], ['Мощность охлаждения (BTU)', '18000']), ['Sovutish quvvati (BTU)=18 000']);
+  assert.deepStrictEqual(page('Кондиционер Samsung 18K Geo', ['Elektr sarfi (sovutish)', '5 kVt'], ['Sovutish quvvati', '5 kVt']), ['Sovutish quvvati=5 kVt']);
+  assert.deepStrictEqual(page('Кондиционер Gree T-FRESH 24', ['Elektr sarfi (sovutish)', '7050 Vt'], ['Elektr sarfi (isitish)', '7800 Vt']), ['Sovutish quvvati=7050 Vt', 'Isitish quvvati=7800 Vt']);
+  assert.deepStrictEqual(page('Кондиционер Gree', ['Elektr sarfi (isitish)', '1950 Vt'], ['Isitish quvvati', '1950 Vt']), ['Elektr sarfi (isitish)=1950 Vt']);
+  assert.deepStrictEqual(page('Кондиционер Gree 24', ['Elektr sarfi (sovutish)', '2100 Vt'], ['Sovutish quvvati', '2100 Vt']), ['Elektr sarfi (sovutish)=2100 Vt']);
+  assert.deepStrictEqual(page('Кондиционер Midea All Easy Pro 18', ['Elektr sarfi (sovutish)', '18000 BTU']), ['Sovutish quvvati (BTU)=18 000']);
+  assert.deepStrictEqual(page('Кондиционер Artel Everest 24', ['Sovutish qobiliyati', '22 200 BTU'], ['Sovutish quvvati', '6.5 kVt'], ['Sovutish quvvati (BTU)', '22200']), ['Sovutish quvvati (BTU)=22 200', 'Sovutish quvvati=6.5 kVt']);
+  assert.deepStrictEqual(clean(['So‘rish quvvati', '28 V'], ['So‘rish quvvati', '350 V']), ['So‘rish quvvati=350 Vt']);
   assert.deepStrictEqual(both('Кондиционер Midea White 18', ['Sovutish qobiliyati', '12000 BTU'], ['Охлаждающая способность', '12000 BTU']), []);
   assert.deepStrictEqual(both('Кондиционер Sensei 18BE', ['Isitish quvvati', '19300 Vt']), ['Isitish quvvati (BTU)=19 300']);
   assert.deepStrictEqual(both('Кондиционер Shivaki Elegant 18000', ['Isitish quvvati (BTU)', '12 000'], ['Xona maydoni', '28 m²'], ['Shovqin darajasi', '40 dB']), ['Shovqin darajasi=40 dB']);

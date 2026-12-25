@@ -219,7 +219,7 @@ const SHAPE: Array<[RegExp, (v: string) => boolean]> = [
   [/^tozalash turi$/, (v) => !/\d/.test(v)],
   [/^brend$/, (v) => v.length <= 25 && !/[,;]/.test(v) && !/^(tv|bor|ha|yo.q)$/i.test(v)],
   // Elektr dvigatel 700 aVt dan ortiq so'rish quvvati bermaydi: undan katta "Вт" — iste'mol quvvati
-  [/^sorish quvvati$/, (v) => /\d/.test(v) && !(/vt|вт|w/i.test(v) && (singleNumber(v) || 0) > 700)],
+  [/^sorish quvvati$/, (v) => /\d/.test(v) && !/\d\s*[vв]$/i.test(v) && !(/vt|вт|w/i.test(v) && (singleNumber(v) || 0) > 700)],
 ];
 const fits = (r: SpecRow): boolean => { const l = latin(r.label); return SHAPE.every(([re, ok]) => !re.test(l) || ok(r.value)); };
 
@@ -228,7 +228,8 @@ const NOT_PRODUCT = /^(tovar nomi|mahsulot nomi|naimenovanie)|yetkaz|dostavk|oli
 const DELIVERY_VALUE = /\d\s*(ish )?(kun|kuni) ichida|\d\s*(rabochi\S* )?(dney|dnya)( |$)|^v techenie/;
 const AMBIGUOUS = /^(muzlatgich kamerasining hajmi|muzlatkich kamerasining hajmi|muzlatgichi hajmi|sovutgichi hajmi)$/;
 
-export function cleanRows(list: unknown): SpecRow[] {
+/** title va type berilsa, konditsioner nomiga zid qatorlar takror va ziddiyat tekshiruvidan oldin tashlanadi: xato son to'g'risini o'chirib yubormasin */
+export function cleanRows(list: unknown, title = '', type: string | null = null): SpecRow[] {
   if (!Array.isArray(list)) return [];
   const at = new Map<string, number>();
   const conflict = new Set<string>();
@@ -258,13 +259,8 @@ export function cleanRows(list: unknown): SpecRow[] {
     const n = isAc && /^(sovutish|isitish) quvvati$/.test(latin(r.label)) ? singleNumber(r.value) : null;
     return n !== null && (/kvt|kw|квт/i.test(r.value) ? n < 1.8 : /vt|w|вт/i.test(r.value) ? n < 1800 : false);
   };
-  // Bitta son ham "isitish quvvati", ham "elektr sarfi (isitish)" bo'lolmaydi: bu sarf
-  const spent = (r: SpecRow) => {
-    const m = r.label.match(/^(Sovutish|Isitish) quvvati$/);
-    return Boolean(m && named.some((x) => x.label === `Elektr sarfi (${m[1].toLowerCase()})` && watts(x.value) !== null && watts(x.value) === watts(r.value)));
-  };
-  for (const row of named) {
-    if (tooWeak(row) || spent(row)) continue;
+  for (const row of title ? agreesWithTitle(title, type, named) : named) {
+    if (tooWeak(row)) continue;
     // Belgi (emoji) bilan boshlangan qatorlar — reklama matni
     if (!/^[a-zа-яёўқғҳ\d]/i.test(row.label) || EMPTY_VALUE.test(row.value)) continue;
     // Tavsifdagi bo'lim sarlavhasi qiymat bo'lib qolmasin; sarf har doim son bilan yoziladi
@@ -502,7 +498,7 @@ async function gather(title: string, url: string, category: string | null, store
     const pages = await Promise.all((await sameModelPages(title, type, url)).map((u) => fetchPageHtml(u, 6000).catch(() => null)));
     for (const page of pages) {
       if (!page || isEnough(type, rows) || !pageIsAbout(page.html, title)) continue;
-      const extra = agreesWithTitle(title, type, withoutColour(cleanRows(extractSpecPairs(page.html))));
+      const extra = agreesWithTitle(title, type, withoutColour(cleanRows(extractSpecPairs(page.html), title, type)));
       if (!extra.length || foreignInverter(modelStoreKey(title), type, extra)) continue;
       const before = rows.length;
       const official = isOfficialHost(hostOf(page.url));
@@ -607,7 +603,7 @@ export async function getKnownSpecs(items: Array<{ title: string; url: string }>
           if (!hit && (page || isListingUrl(it.url))) await store(key, it.title, 'page', { brand: '', model: '', specs: [], sources: [], source: '', sourceIsOfficial: false, complete: false });
           continue;
         }
-        const specs = agreesWithTitle(it.title, type, cleanRows(extractSpecPairs(page.html)));
+        const specs = agreesWithTitle(it.title, type, cleanRows(extractSpecPairs(page.html), it.title, type));
         out[it.title] = mergeSpecs(specs, model.rows, false);
         const source = { url: page.url, official: isOfficialHost(hostOf(page.url)) };
         await store(key, it.title, 'page', { brand: '', model: '', specs, sources: [source], source: page.url, sourceIsOfficial: source.official, complete: false });
@@ -767,7 +763,20 @@ export function agreesWithTitle(title: string, type: string | null, rows: SpecRo
   const inverter = /(^|[^a-z])inv([ei][rn]?t[eo]r|[^a-z]|$)/.test(latin(names)) && !/invertersiz|bez invert|ne invert/.test(latin(names));
   const btu = titleBtu(title);
   const out: SpecRow[] = [];
+  // Isitish odatda sovutishdan kuchliroq, inverterning eng yuqori qiymati ikki baravargacha boradi
+  const near = (x: number, heat: boolean) => btu !== null && x >= btu * 0.7 && x <= btu * (heat ? 2 : 1.3);
+  const output = (r: SpecRow, heat: boolean) => { const w = watts(r.value); return w !== null && near(w / 293, heat); };
   for (const r of rows) {
+    // Sarf deb yozilgan son nomdagi quvvatga to'g'ri kelsa, u berilayotgan sovuq yoki issiq: sarf undan ikki-uch baravar kam
+    const use = r.label.match(/^Elektr sarfi \((sovutish|isitish)\)$/)?.[1];
+    if (use && output(r, use === 'isitish')) {
+      const label = `${use === 'isitish' ? 'Isitish' : 'Sovutish'} quvvati`;
+      if (!rows.some((x) => x.label === label && output(x, use === 'isitish'))) out.push({ label, value: /^[\d ]+$/.test(r.value) ? `${r.value} Vt` : r.value });
+      continue;
+    }
+    // Bitta son ham "isitish quvvati", ham "elektr sarfi (isitish)" bo'lolmaydi: nomga to'g'ri kelmasa, bu sarf
+    const made = r.label.match(/^(Sovutish|Isitish) quvvati$/)?.[1].toLowerCase();
+    if (made && watts(r.value) !== null && !output(r, made === 'isitish') && rows.some((x) => x.label === `Elektr sarfi (${made})` && watts(x.value) === watts(r.value))) continue;
     const l = latin(r.label);
     const v = latin(r.value);
     if (inverter && (/^inv[ei][rn]?t[eo]r/.test(l) || /^(kompp?ressor|dvigatel|motor)( turi)?$/.test(l)) && /^(yoq|net|standart|oddiy|invertersiz|on\/off)/.test(v)) continue;
@@ -777,12 +786,10 @@ export function agreesWithTitle(title: string, type: string | null, rows: SpecRo
     if (/maydoni$/.test(l)) { if (Array.from(r.value.matchAll(/\d+(?:[.,]\d+)?/g)).some(([x]) => fitsRoom(parseFloat(x.replace(',', '.')), btu))) out.push(r); continue; }
     const inBtu = /btu/.test(l + v);
     const thousands = inBtu ? n / 1000 : (/\dkvt/.test(v.replace(/\s/g, '')) ? n * 1000 : n) / 293;
-    // Isitish odatda sovutishdan kuchliroq, inverterning eng yuqori qiymati ikki baravargacha boradi
-    const near = (x: number) => x >= btu * 0.7 && x <= btu * (heat ? 2 : 1.3);
-    if (near(thousands)) { out.push(r); continue; }
+    if (near(thousands, heat)) { out.push(r); continue; }
     // "Isitish quvvati: 19300 Vt" 18 lik modelda — bu vatt emas, BTU
     const label = `${heat ? 'Isitish' : 'Sovutish'} quvvati (BTU)`;
-    if (!inBtu && singleNumber(r.value) === n && n > 5000 && near(n / 1000) && !rows.some((x) => x.label === label)) out.push({ label, value: String(n).replace(/(\d)(?=(\d{3})+$)/g, '$1 ') });
+    if (!inBtu && singleNumber(r.value) === n && n > 5000 && near(n / 1000, heat) && !rows.some((x) => x.label === label)) out.push({ label, value: String(n).replace(/(\d)(?=(\d{3})+$)/g, '$1 ') });
   }
   return out;
 }
@@ -850,7 +857,7 @@ export async function fillStep(offset: number, limit: number, force = false) {
         const page = await fetchPageHtml(url, 9000).catch(() => null);
         if (!page) { stat.closed++; continue; }
         if (!pageIsAbout(page.html, g.title)) { stat.other++; continue; }
-        const all = agreesWithTitle(g.title, g.type, cleanRows(extractSpecPairs(page.html)));
+        const all = agreesWithTitle(g.title, g.type, cleanRows(extractSpecPairs(page.html), g.title, g.type));
         const found = own ? all : withoutColour(all);
         if (found.length < 3) { stat.few++; continue; }
         if (foreignInverter(g.key, g.type, found)) { stat.other++; continue; }
