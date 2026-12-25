@@ -29,7 +29,7 @@ export const APPLIANCES: ApplianceType[] = [
   T('fridge', 'Muzlatgich', 'muzlatgich', 'холодильник', 900_000,
     ['muzlatgich', 'muzlatkich', 'sovutgich', 'sovutkich', 'sovitgich', 'xolodilnik', 'holodilnik', 'refrigerator', 'fridge', 'side by side'], /\b(pro(ts|s)essor|noutbuk|avto|kosmetik)/),
   T('freezer', 'Muzlatkich kamera', 'muzlatkich kamera', 'морозильная камера', 900_000,
-    ['muzlatkich kamera', 'muzlatgich kamera', 'muzlatish kamera', 'morozilnik', 'morozilka', 'morozilnaya', 'morozilniy', 'freezer', 'lar morozil']),
+    ['muzlatkich kamera', 'muzlatgich kamera', 'muzlatish kamera', 'morozilnik', 'morozilka', 'morozilnaya', 'morozilniy', 'freezer', 'lar morozil', 'lar muzlatgich', 'lar muzlatkich']),
   T('washing', 'Kir yuvish mashinasi', 'kir yuvish mashinasi', 'стиральная машина', 500_000,
     ['kir yuvish', 'kir yuvadigan', 'kir mashina', 'stiraln', 'stiralka', 'washing machine']),
   T('dryer', 'Kir quritish mashinasi', 'kir quritish mashinasi', 'сушильная машина', 1_500_000,

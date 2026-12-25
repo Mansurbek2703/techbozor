@@ -260,6 +260,25 @@ test('asaxiy: 2026-12 dagi kartochka tuzilishi o‘qiladi, aksessuar tashlanadi,
   assert.throws(() => parseAsaxiyHtml('<div class="product__item v3"><b>Muzlatgich</b></div>', 'muzlatgich', 'muzlatgich', 'Toshkent'));
 });
 
+test('do‘kon sahifasidagi hamma taklif olinadi (eng arzoni oxirida bo‘lsa ham), lar — alohida tur', () => {
+  const { parseAsaxiyHtml } = lib('serpapi');
+  const html = Array.from({ length: 24 }, (_, i) => `<div class="product__item product-card"><a href="/product/t${i}"></a><span data-name="Televizor Artel A${32 + i}KH5000" data-price="${5000000 - i * 100000}" hidden></span></div>`).join('');
+  const r = parseAsaxiyHtml(html, 'televizor', 'televizor', 'Toshkent');
+  assert.strictEqual(r.length, 24);
+  assert.strictEqual(Math.min(...r.map((x) => x.priceNumber)), 2700000);
+  assert.strictEqual(ap.classifyTitle('Lar muzlatgichi Magna BD-200').type.key, 'freezer');
+  assert.strictEqual(ap.classifyTitle('Muzlatgichlar Artel').type.key, 'fridge');
+});
+
+test('modelsiz umumiy e’lon eng arzon bo‘lib chiqmaydi', () => {
+  const r = q.assessResults([
+    it('Кондиционеры нового поколения', 2800000, 'Glotr', 'https://glotr.uz/a-p-1/', 'glotr'),
+    it('Кондиционер Shivaki Breeze SIH1W09HE', 3388000, 'Glotr', 'https://glotr.uz/a-p-2/', 'glotr'),
+    it('Кондиционеры Artel', 4000000, 'Glotr', 'https://glotr.uz/a-p-3/', 'glotr'),
+  ], q.ruleIntent('konditsioner'), 'konditsioner');
+  assert.deepStrictEqual(r.items.map((x) => x.priceNumber), [3388000, 4000000], JSON.stringify(r.stats));
+});
+
 let ok = 0;
 for (const [n, f] of tests) { try { f(); ok++; console.log('  ✓', n); } catch (e) { console.log('  ✗', n, '\n     ', e.message); } }
 console.log(`\n${ok} o'tdi, ${tests.length - ok} yiqildi`);

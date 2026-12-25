@@ -303,6 +303,8 @@ export function extractBudget(rawQuery: string): { maxSom: number | null; query:
   return { maxSom: null, query: q.trim() };
 }
 
+const GENERIC_PLURAL = /(кондиционеры|холодильники|морозильники|телевизоры|пылесосы|машины|плиты|печи|водонагреватели|обогреватели|вентиляторы|чайники|утюги|(muzlatgich|konditsioner|televizor|changyutgich|changyutkich|mashina|plita|isitgich|choynak|dazmol)lar)(?![a-zа-яё])/i;
+
 export function assessResults(items: SerpProductItem[], intent: SearchIntent, rawQuery = ''): { items: AssessedItem[]; stats: AssessmentStats } {
   const dropped: Record<string, number> = {};
   const drop = (why: string) => { dropped[why] = (dropped[why] || 0) + 1; };
@@ -337,6 +339,8 @@ export function assessResults(items: SerpProductItem[], intent: SearchIntent, ra
     // Texnika UCHUN narsa (tozalagich, polka, kronshteyn) yoki boshqa turdagi buyum — hech qachon o'tmaydi
     if (!intent.wantsAccessory && cls.kind === 'accessory') { drop('aksessuar'); continue; }
     if (wanted && cls.type && !typeAccepts(wanted.key, cls.type.key)) { drop('boshqa_tur'); continue; }
+    // "Кондиционеры нового поколения" — brendsiz, modelsiz umumiy e'lon: narxi aniq mahsulotniki emas
+    if (wanted?.household && !/\d/.test(tN) && !BRANDS.test(tN) && GENERIC_PLURAL.test(item.title)) { drop('umumiy_elon'); continue; }
     if (wanted?.household && isCarVersion(item.title) && !isCarVersion(rawQuery || '')) { drop('avtomobil_uchun'); continue; }
     if (floor && price < floor) { drop('narx_bu_tur_uchun_past'); continue; }
     const typed = Boolean(wanted && cls.type);

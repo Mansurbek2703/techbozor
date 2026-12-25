@@ -1513,7 +1513,7 @@ async function searchOlchaDirect(query: string, catKey: string, targetRegion: st
     }
     const results: SerpProductItem[] = [];
 
-    for (const p of rawList.slice(0, 15)) {
+    for (const p of rawList.slice(0, 40)) {
       const title = (p.name_oz || p.name_uz || p.name_ru || p.name || '').trim();
       const priceNum = parseInt(String(p.total_price || p.price || '0').replace(/\D/g, ''), 10);
       if (!title || !priceNum || priceNum < 1000) continue;
@@ -1610,7 +1610,7 @@ export function parseAsaxiyHtml(html: string, query: string, catKey: string, tar
   }
   // Sahifada mahsulot bor, lekin birortasi ham o'qilmadi: sayt tuzilishi o'zgargan — "topilmadi" emas, xato
   if (readable === 0 && html.includes('product__item')) throw new Error('asaxiy: sahifa tuzilishi o‘zgargan, kartochkalar o‘qilmadi');
-  return results.slice(0, 14);
+  return results;
 }
 
 /**
@@ -1761,7 +1761,7 @@ export function parseGlotrHtml(html: string, query: string, catKey: string, targ
 async function searchGlotrDirect(query: string, catKey: string, targetRegion: string): Promise<SerpProductItem[]> {
   const term = toRussianQuery(query) || query;
   const html = await fetchStoreHtml(`https://glotr.uz/search/?term=${encodeURIComponent(term)}`, 5000);
-  return parseGlotrHtml(html, query, catKey, targetRegion).slice(0, 14);
+  return parseGlotrHtml(html, query, catKey, targetRegion);
 }
 
 /** Nuxt 3 "__NUXT_DATA__" (devalue) massividan qiymatni tiklaydi: sonlar — shu massivdagi indekslar */
@@ -1834,7 +1834,7 @@ export function parseAlifHtml(html: string, query: string, catKey: string, targe
 async function searchAlifDirect(query: string, catKey: string, targetRegion: string): Promise<SerpProductItem[]> {
   const term = toRussianQuery(query) || query;
   const html = await fetchStoreHtml(`https://alifshop.uz/search?search_request=${encodeURIComponent(term)}`, 5000);
-  return parseAlifHtml(html, query, catKey, targetRegion).slice(0, 14);
+  return parseAlifHtml(html, query, catKey, targetRegion);
 }
 
 /**
