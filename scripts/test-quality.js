@@ -395,6 +395,13 @@ test('parametrlar: qo‘lda to‘plangan modellar — manbasi bor, kaliti to‘g
     const out = seedRows(key);
     assert(out.length >= rows.length - 1, `${key}: ${rows.length} → ${out.length}`);
     for (const r of out) assert(!/[а-яё]/i.test(r.label + r.value), `${key}: ${r.label}=${r.value}`);
+    for (const [l, v] of rows) assert(!/\d[.,]\d{3}/.test(v), `${key}: ${l}=${v} — ikkitadan ortiq kasr xona`);
+    // Rasmiy sahifada ham boshqa o'lchamning sonlari turishi mumkin (Shivaki Elegant 18 → 12000 BTU)
+    const size = Number((code.replace(/\br\d+\w?\b/g, '').match(/(?<!\d)(07|09|12|18|24|30|36|48|60)(?!\d)/) ?? [])[1]) * 1000;
+    for (const [l, v] of size ? rows : []) {
+      const btu = /BTU/.test(l) ? parseFloat(v) : /^(Холодо|Тепло)производительность$/.test(l) ? parseFloat(v) * 3412 : 0;
+      if (btu) assert(Math.abs(btu / size - 1) <= (/^Тепло/.test(l) ? 0.4 : 0.3), `${key}: ${l}=${v} nomdagi o‘lchamga zid`);
+    }
   }
   assert.strictEqual(modelCode('Холодильник Beko B1RCNK362S').code, 'b1rcnk362s');
 });
@@ -583,6 +590,8 @@ test('parametrlar: konditsioner nomiga zid qatorlar tashlanadi, BTU nomi ostidag
   assert.deepStrictEqual(page('Кондиционер Gree 24', ['Elektr sarfi (sovutish)', '2100 Vt'], ['Sovutish quvvati', '2100 Vt']), ['Elektr sarfi (sovutish)=2100 Vt']);
   assert.deepStrictEqual(page('Кондиционер Midea All Easy Pro 18', ['Elektr sarfi (sovutish)', '18000 BTU']), ['Sovutish quvvati (BTU)=18 000']);
   assert.deepStrictEqual(page('Кондиционер Artel Everest 24', ['Sovutish qobiliyati', '22 200 BTU'], ['Sovutish quvvati', '6.5 kVt'], ['Sovutish quvvati (BTU)', '22200']), ['Sovutish quvvati (BTU)=22 200', 'Sovutish quvvati=6.5 kVt']);
+  // Don idishi — chang idishi emas (kofemashina)
+  assert.deepStrictEqual(clean(['Емкость контейнера для зерен', '250 г'], ['Объем контейнера для отходов кофе', '10 порций'], ['Объем контейнера для пыли', '2 л']).slice(0, 1), ['Don idishi sig‘imi=250 g']);
   assert.deepStrictEqual(clean(['So‘rish quvvati', '28 V'], ['So‘rish quvvati', '350 V']), ['So‘rish quvvati=350 Vt']);
   assert.deepStrictEqual(both('Кондиционер Midea White 18', ['Sovutish qobiliyati', '12000 BTU'], ['Охлаждающая способность', '12000 BTU']), []);
   assert.deepStrictEqual(both('Кондиционер Sensei 18BE', ['Isitish quvvati', '19300 Vt']), ['Isitish quvvati (BTU)=19 300']);
