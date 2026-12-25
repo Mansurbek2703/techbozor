@@ -31,7 +31,8 @@ const LABELS: Array<[RegExp, string]> = [
   [/^ekranning yangilanish tezligi/, 'Yangilanish chastotasi'],
   [/^tokchalarni? materiali/, 'Tokchalar materiali'],
   [/^qobiq materiali/, 'Korpus materiali'],
-  [/^istemol quvvati/, 'Quvvat'],
+  [/^istemol quvvati|^mosh?ch?nost$/, 'Quvvat'],
+  [/^bte ?\/ ?btu$|^btu ?\/ ?bte$/, 'Sovutish quvvati (BTU)'],
   [/^ovoz balandligi/, 'Ovoz quvvati'],
   [/^wi-?fini qabul qilish/, 'Wi-Fi'],
   [/^bluetooth qabul qilish/, 'Bluetooth'],
@@ -436,6 +437,9 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   if (l === 'Havo oqimi' && /^\d+$/.test(v)) v = /м\s*[3³ᵌ]/i.test(label) ? `${v} m³/soat` : v;
   // "Quvvati: 12 BTU" — konditsionerning sovutish quvvati
   if (/^quvvat(i|)$/i.test(l) && /btu/i.test(v)) { l = 'Sovutish quvvati (BTU)'; const n = v.match(/\d[\d ]*/)?.[0].replace(/ /g, '') || ''; v = n.length <= 2 ? `${n} 000` : n.replace(/(\d)(?=(\d{3})+$)/g, '$1 '); }
+  // "12 BTU" — 12 000 BTU (konditsionerlar 7 000–60 000 oralig'ida)
+  const small = v.match(/^(\d{1,2})\s*(btu|bte|бте)$/i);
+  if (small && Number(small[1]) >= 7 && Number(small[1]) <= 60) { l = 'Sovutish quvvati (BTU)'; v = `${small[1]} 000`; }
   // "9" — 9 000 BTU ning do'konlardagi qisqa yozilishi
   if (/ \(BTU\)$/.test(l)) { const n = v.match(/^(\d{1,2})$/); if (n) v = `${n[1]} 000`; else v = v.replace(/(^|\D)(\d{1,2})(\d{3})(?!\d)/g, '$1$2 $3'); }
   return { label: l, value: v };

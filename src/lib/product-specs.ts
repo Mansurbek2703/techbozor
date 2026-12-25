@@ -17,7 +17,7 @@ import { classifyTitle, getAppliance } from './appliances';
 import { getMarketCategory } from './specialties';
 import { attributesOf, facetsFor, type SpecRow } from './smart-filters';
 import seedJson from '../data/model-specs.json';
-import { heaterLitres, isGenericWord, modelCode, nameKey, plusWord, sameName, unmix } from './model-code';
+import { heaterLitres, isGenericWord, isSeriesCode, modelCode, nameKey, plusWord, sameName, unmix } from './model-code';
 import { normalizeSpec } from './spec-names';
 import { factsFromTitle } from './title-facts';
 import { detectBrand, OTHER_BRAND } from '@/components/product/brand';
@@ -104,16 +104,24 @@ const fromListing = (sources: SpecSource[]) => sources.some((s) => isListingUrl(
 /** Bazadagi yozuv: turkum sahifasidan yig'ilgan qatorlar (boshqa manbalar bilan aralashgan bo'lsa ham) ishlatilmaydi */
 export const storedRows = (r: { specs: unknown; sources: unknown }): SpecRow[] => (Array.isArray(r.sources) && fromListing(r.sources) ? [] : cleanRows(r.specs));
 
+/** Model indeksi; konditsionerning faqat seriya va quvvatdan iborat indeksi model hisoblanmaydi (isSeriesCode) */
+function fullCode(title: string) {
+  const m = modelCode(title);
+  if (!m || !isSeriesCode(m.code)) return m;
+  const type = classifyTitle(title).type?.key;
+  return !type || type === 'ac' ? null : m;
+}
 /** Bir model turli do'konlarda turlicha nomlanadi: ma'lumot brend va to'liq model indeksi bo'yicha saqlanadi */
 export function modelStoreKey(title: string): string | null {
-  const m = modelCode(title);
+  const m = fullCode(title);
   const brand = detectBrand(title);
   if (brand === OTHER_BRAND) return null;
   // Bitta so'zli nom ("Artel 0120") turli buyumlarda takrorlanadi: turi ham kalitga kiradi
   const words = m ? null : nameKey(title);
   const kind = words && words.split(' ').length <= 2 ? classifyTitle(title).type?.key : null;
   const name = words && (kind ? `${words} ~${kind}` : words);
-  const litres = m && classifyTitle(title).type?.key === 'water_heater' ? heaterLitres(title) : null;
+  const type = m ? classifyTitle(title).type?.key : null;
+  const litres = m && type === 'water_heater' ? heaterLitres(title) : null;
   return m ? `m:${brand.toLowerCase()}|${m.code}${litres && !m.code.includes(litres) ? `_${litres}l` : ''}` : name ? `m:${brand.toLowerCase()}|${name}` : null;
 }
 /** Rang aynan shu e'longa tegishli: bir modelning boshqa rangdagi e'lonidan olinmaydi va model bo'yicha saqlanmaydi */
@@ -223,10 +231,16 @@ export function cleanRows(list: unknown): SpecRow[] {
     String(s?.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 60),
     String(s?.value ?? '').replace(/\s+/g, ' ').trim().slice(0, 160)
   ));
-  // Oddiy va eng yuqori quvvat — ikki xil parametr: sonlari farq qilsa, ikkalasi ham ko'rsatiladi
+  // Eng yuqori quvvat oddiysi bilan bir xil parametr emas. "Eng yuqori" qiymat oddiysidan kichik bo'lsa, u boshqa narsaniki — tashlanadi
   const isMax = list.map((s) => /максимальн|макс\.|maksimal|peak|пиков/i.test(String(s?.label ?? '')));
   const usual = named.find((r, i) => r.label === 'Quvvat' && !isMax[i] && watts(r.value) !== null);
-  if (usual) named.forEach((r, i) => { const w = r.label === 'Quvvat' && isMax[i] ? watts(r.value) : null; if (w !== null && w > (watts(usual.value) as number) * 1.1) r.label = 'Maksimal quvvat'; });
+  const usualW = usual ? (watts(usual.value) as number) : null;
+  named.forEach((r, i) => {
+    if (r.label !== 'Quvvat' || !isMax[i]) return;
+    const w = watts(r.value);
+    if (usualW === null || w === null || w > usualW * 1.1) r.label = 'Maksimal quvvat';
+    else r.value = (usual as SpecRow).value;
+  });
   // Konditsionerning sovutish quvvati 1,8 kVt dan kam bo'lmaydi: bunday son aslida elektr sarfi, qaysi biri ekani noma'lum — ko'rsatilmaydi
   const isAc = named.some((r) => /^(sovutish quvvati \(btu\)|xona maydoni|konditsioner turi|ichki blok|tashqi blok)|ichki\/tashqi/.test(latin(r.label)));
   const tooWeak = (r: SpecRow) => {
@@ -362,7 +376,7 @@ async function fromWeb(title: string, pageUrl: string, missing: string[], known:
 const LOOKALIKE: Record<string, string> = { а: 'a', в: 'b', е: 'e', к: 'k', м: 'm', н: 'h', о: 'o', р: 'p', с: 'c', т: 't', х: 'x' };
 /** Sahifa sarlavhasida aynan shu model yozilganmi: katalog yoki boshqa mahsulot sahifasidan parametr olinmaydi */
 export function pageIsAbout(html: string, title: string): boolean {
-  const m = modelCode(title);
+  const m = fullCode(title);
   const texts = Array.from(html.matchAll(/<(?:title|h1)[^>]*>([\s\S]*?)<\/(?:title|h1)>/gi)).map((x) => plusWord(unmix(x[1].replace(/<[^>]+>/g, ' ').replace(/&#x2f;/gi, '/').replace(/&#x27;/gi, "'")).trim()));
   if (!m) {
     if (nameKey(title)) return texts.some((t) => sameName(t, title));
@@ -640,8 +654,9 @@ export function groupModels(rows: Array<{ category_key: string | null; title: st
 /**
  * Bitta modelning ikki kaliti: indeksli ("vcc0120") va nomli ("0120 artel sky vcc"). Qaytaradi: nomli kalit → indeksli kalit.
  * Shart: turi bir xil va sarlavhasi (registrsiz) aynan bir xil, yoki nomdagi hamma so'z indeksni to'liq tashkil qiladi.
- * Ortiqcha bitta so'z (seriya) faqat shu indeks bilan yagona bo'lib kelsa mumkin; Pro/Max/Inverter — boshqa model.
+ * Ortiqcha so'z faqat mahsulotni ajratmaydigan bo'lsa mumkin (SAME_PRODUCT); "gril", "iceberg", "eco" — boshqa model bo'lishi mumkin.
  */
+const SAME_PRODUCT = /^(solo|siklonn\w*|doorcooling|uvlajnitel\w*|art|shiv)$/;
 function sameModels(map: Map<string, FillGroup>, rows: Array<{ title: string }>): Map<string, string> {
   const out = new Map<string, string>();
   const codes = new Map<string, string[]>();
@@ -656,25 +671,16 @@ function sameModels(map: Map<string, FillGroup>, rows: Array<{ title: string }>)
     const coded = own.filter((k) => (codes.get(k.split('|')[0]) || []).includes(k));
     if (own.length === 2 && coded.length === 1 && map.get(own[0])?.type === map.get(own[1])?.type) out.set(own.find((k) => k !== coded[0]) as string, coded[0]);
   }
-  const extra = new Map<string, Map<string, string[]>>();
   for (const [k, g] of Array.from(map)) {
     if (out.has(k) || !/^m:[^|]+\|.*[ ]/.test(k)) continue;
     const [b, name] = k.split('|');
-    const brand = b.slice(2);
-    const words = name.replace(/ ~\w+$/, '').split(' ').filter((w) => !brand.split(/[^a-z0-9]+/).includes(w));
-    const hits = (codes.get(b) || []).flatMap((c) => {
-      if (map.get(c)?.type !== g.type) return [];
-      const rest = leftover(words, c.split('|')[1]);
-      return rest && (!rest.length || (rest.length === 1 && /^[a-z]{3,}$/.test(rest[0]) && !/^(pro|max|plus|lite|ultra|mini|smart|turbo|inv.*|standart.*)$/.test(rest[0]))) ? [{ c, rest: rest[0] || '' }] : [];
+    const brand = b.slice(2).split(/[^a-z0-9]+/);
+    const words = name.replace(/ ~\w+$/, '').split(' ').filter((w) => !brand.includes(w));
+    const hits = (codes.get(b) || []).filter((c) => {
+      if (map.get(c)?.type !== g.type) return false;
+      return leftover(words, c.split('|')[1])?.every((w) => SAME_PRODUCT.test(w));
     });
-    if (hits.length !== 1) continue;
-    const by = extra.get(hits[0].c) || new Map<string, string[]>();
-    by.set(hits[0].rest, [...(by.get(hits[0].rest) || []), k]);
-    extra.set(hits[0].c, by);
-  }
-  for (const [c, by] of Array.from(extra)) {
-    const series = Array.from(by.keys()).filter(Boolean);
-    for (const [word, keys] of Array.from(by)) if (!word || series.length === 1) for (const k of keys) out.set(k, c);
+    if (hits.length === 1) out.set(k, hits[0]);
   }
   return out;
 }

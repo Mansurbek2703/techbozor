@@ -166,6 +166,17 @@ async function main() {
   console.log(`\n4. Bir eski kalitga tushgan bir necha model: ${shared.length} (eski yozuvi boshqa kalitga ko‘chirilmaydi)`);
   for (const [k, s] of shared.slice(0, 10)) console.log(`     ${k} → ${[...s].slice(0, 4).join(', ')}`);
 
+  // ------------------------------------------------------------ konditsioner: bitta kalitda inverter va oddiy nom
+  const inv = (t) => /inv[ei][rn]?t[eo]r|(^|\W)inv(\W|$)/.test(lt(t)) && !/invertersiz|bez invert/.test(lt(t));
+  const acs = new Map();
+  for (const t of new Set(offers.map((o) => o.title))) { const g = newOf.get(t); if (g && g.type === 'ac') { const s = acs.get(g) || [[], []]; s[inv(t) ? 0 : 1].push(t); acs.set(g, s); } }
+  const both = [...acs.entries()].filter(([, s]) => s[0].length && s[1].length);
+  console.log(`\n   Inverter va oddiy nom bitta kalitda: ${both.length} / ${acs.size} konditsioner`);
+  for (const [g, s] of both) console.log(`     ${g.key}: ${short(s[0][0], 60)} | ${short(s[1][0], 60)}`);
+  const joined = gNew.filter((g) => g.also.length);
+  console.log(`   Birlashgan yozilishlar: ${joined.length}`);
+  for (const g of joined) console.log(`     ${g.type} ${g.key} <= ${g.also.join(' ; ')}`);
+
   // ------------------------------------------------------------ turlar bo'yicha, eski mezon
   const types = new Map();
   for (const [i, list, rows] of [[0, gOld, liveRows], [1, gNew, final]]) for (const g of list) { const t = types.get(g.type) || [0, 0, 0, 0]; t[i * 2 + 1]++; if (O.isEnough(g.type, rows(g))) t[i * 2]++; types.set(g.type, t); }

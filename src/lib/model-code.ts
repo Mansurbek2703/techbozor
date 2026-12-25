@@ -5,7 +5,7 @@ const NOT_CODE = new Set(['LED', 'TV', 'UHD', '4K', '8K', 'FHD', 'QLED', 'OLED',
 
 /** Bozor belgisi (EU, UZ) va o'lcham ("6.5L", "10L", "145V-265V") model indeksi emas: turli modellar bitta kalitga tushib qoladi */
 const REGION = new Set(['EU', 'UZ', 'RU', 'CN', 'KR', 'GL', 'UK']);
-const CAPACITY = /^(\d+[.,]\d+(L|KG|W|V|M)|\d{1,2}(L|KG)|\d+V([-/]\d+V)?)$/;
+const CAPACITY = /^(\d+[.,]\d+(L|KG|W|V|M)|\d{1,2}(L|KG)|\d{1,3}K?BTU|\d+V([-/]\d+V)?)$/;
 /** "55E7Q" va "55E7Q Pro" — ikki xil model, kichik harfda yozilgan bo'lsa ham */
 const VARIANT = /^(pro|max|plus|lite|ultra)$/i;
 
@@ -19,6 +19,15 @@ export const unmix = (s: string): string => s.replace(/[A-Za-zА-Яа-яЁё\d]+
   const map = cyr > lat ? TO_CYRILLIC : TO_LATIN;
   return Array.from(w).map((c) => map[c] || c).join('');
 });
+
+/** Do'konlardagi yozilishlari: Inverter, Invertor, Inventer, Inv., инверторный (lotinchada) */
+const INVERTER = /^inv([ei][rn]?t[eo]r\w*)?$/;
+/**
+ * Konditsionerda seriya nomi (yoki harflar) va quvvatdan iborat indeks — "bora12", "12hdg" — bitta buyumni bildirmaydi: oddiy va
+ * inverter, "Iceberg 12HDG" va "Art-12HDG" bir xil chiqadi. Bunday nomning hamma so'zi kalit bo'ladi. "B12TS" kabi to'liq indeks bunga kirmaydi.
+ */
+const SERIES_CODE = /^[a-z]+(0?[79]|12|18|24|28|30|36|48|60)$|^(0?[79]|12|18|24|28|30|36|48|60)[a-z]+$/;
+export const isSeriesCode = (code: string): boolean => SERIES_CODE.test(code);
 
 /** "X10+" — "X10" emas: belgi "PLUS" so'ziga aylanadi. Energiya sinfi ("A+", "A++") tegilmaydi */
 export const plusWord = (s: string): string => s.replace(/([A-Za-z0-9]*[A-Za-z0-9])\+(?=$|[\s,;|()/"'\]])/g, (all, w) => (/^[a-g]$/i.test(w) || !/\d|pro$|max$|ultra$|lite$/i.test(w) ? all : `${w} PLUS`));
@@ -66,11 +75,11 @@ const GENERIC = new RegExp(
     'ochistitel\\w*', 'vozdux\\w*', 'havo', 'tozalagich\\w*', 'vityajk\\w*', 'aerogril\\w*', 'grili', 'multivark\\w*', 'chaynik\\w*', 'choynak\\w*',
     'nastenn\\w*', 'split', 'sistem\\w*', 'beli\\w*', 'belo\\w*', 'chern\\w*', 'cherno\\w*', 'chorn\\w*', 'ser\\w{2,3}', 'serebrist\\w*', 'krasn\\w*', 'sini\\w*', 'zelen\\w*', 'zelyon\\w*', 'bejev\\w*', 'rozov\\w*', 'fioletov\\w*', 'zolotist\\w*', 'korichnev\\w*', 'stalnoy',
     'white', 'black', 'gray', 'grey', 'silver', 'red', 'blue', 'green', 'gold', 'pink', 'oq', 'qora', 'kulrang', 'kumushrang', 'qizil', 'kok', 'yashil', 'jigarrang', 'pushti', 'oltinrang',
-    'v', 'kredit', 'tashkent\\w*', 'original\\w*', 'uz', 'eu', 'dlya', 'uchun', 'i', 's',
+    'v', 'wi', 'fi', 'wifi', 'btu', 'art', 'kredit', 'tashkent\\w*', 'original\\w*', 'uz', 'eu', 'dlya', 'uchun', 'i', 's',
   ].join('|')})$`
 );
 /** "Стандартный" va "Standart" — bitta so'z */
-const nameWords = (s: string): string[] => tokens(plusWord(unmix(s))).map((w) => (/^standartn\w+$/.test(w) ? 'standart' : w));
+const nameWords = (s: string): string[] => tokens(plusWord(unmix(s))).map((w) => (/^standartn\w+$/.test(w) ? 'standart' : INVERTER.test(w) ? 'inverter' : w));
 export const isGenericWord = (w: string): boolean => GENERIC.test(w);
 
 /**

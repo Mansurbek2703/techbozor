@@ -480,10 +480,24 @@ test('model kaliti: bitta modelning turlicha yozilishi bitta guruh; boshqa seriy
   const { sameName } = lib('model-code');
   const group = (...titles) => groupModels(titles.map((title, i) => ({ category_key: null, title, url: `https://texnomart.uz/product/detail/${i}/` })));
   const one = (...t) => { const g = group(...t); assert.strictEqual(g.length, 1, `${t.join(' / ')} → ${g.map((x) => x.key).join(', ')}`); };
-  one('Changyutgich Artel VCC 0120', 'Changyutgich Artel Vcc 0120 Sky');
   one('Очиститель воздуха Artel AP 151', 'Artel Ap 151 havo tozalagichi');
   one('Газовая плита Vesta AK-00 GP', 'Gaz plita Vesta Ak 00 Gp');
-  assert.strictEqual(group('Changyutgich Artel VCC 0120', 'Changyutgich Artel Vcc 0120 Sky', 'Changyutgich Artel Vcc 0120 Eco').length, 3);
+  one('Микроволновая печь Artel MWM 0120', 'Artel Mwm 0120 Solo mikroto‘lqinli pech');
+  const apart = (...t) => assert.strictEqual(group(...t).length, t.length, `${t.join(' / ')} → ${group(...t).map((x) => x.key).join(', ')}`);
+  apart('Changyutgich Artel VCC 0120', 'Changyutgich Artel Vcc 0120 Eco');
+  apart('Кондиционер Gree BORA 12 INVERTER (Wi-Fi)', 'Кондиционер Gree BORA 12');
+  apart('Кондиционер Gree PULAR 18 Inventer Wi-Fi', 'Кондиционер Gree Pular 18', 'Кондиционер Gree Pular 12');
+  one('Кондиционер Gree BORA 12 INVERTER', 'Gree Bora 12 инверторный кондиционер');
+  one('Кондиционер Gree BORA 12 INVERTER', 'Кондиционер Gree Bora 12 Inv.');
+  apart('Кондиционер Shivaki Elegand 12KBTU', 'Кондиционер Shivaki Breeze 12KBTU');
+  apart('Кондиционер Artel Art-12HDG', 'Кондиционер Artel Iceberg 12HDG');
+  apart('Микроволновая печь Artel MWD 0323', 'Микроволновая печь Artel Mwd 0323 gril');
+  apart('Газовая плита Vesta AK-10 GP', 'Газовая плита Vesta Ak 10 Gp с электроподжигом');
+  apart('Televizor Immer PREMIUM 55', 'Televizor Immer Premium QLED 55');
+  const ac = group('Кондиционер Gree BORA 12 INVERTER (Wi-Fi)', 'Кондиционер Gree BORA 12');
+  assert(ac.every((g) => g.key !== 'm:gree|bora12' && !g.aliases.includes('m:gree|bora12')), 'aralash eski kalit o‘qilmaydi');
+  assert.strictEqual(modelStoreKey('Кондиционер LG B12TS Inverter'), 'm:lg|b12ts');
+  assert(!pageIsAbout('<h1>Кондиционер Gree BORA 12 INVERTER</h1>', 'Кондиционер Gree BORA 12'));
   assert.strictEqual(group('Changyutgich Artel VCC 0120', 'Changyutgich Artel Vcc 0120 Inverter').length, 2);
   assert.strictEqual(group('Кондиционер Gree LOMO 18', 'Gree Lomo 18 инверторный кондиционер').length, 2);
   assert.notStrictEqual(modelStoreKey('Вытяжка Artel 0120'), modelStoreKey('Пылесос Artel 0120'));
@@ -499,10 +513,19 @@ test('parametrlar: oddiy va maksimal quvvat ikki qator; kompressor brendi va nom
   assert.deepStrictEqual(clean([['Потребляемая мощность', '1200 Вт'], ['Максимальная потребляемая мощность', '2000 Вт']]), two);
   assert.deepStrictEqual(clean([['Quvvat', '1200 Vt'], ['Maksimal quvvat', '2000 W']]).length, 2);
   assert.deepStrictEqual(clean([['Мощность', '1200 Вт'], ['Мощность', '2000 Вт']]), []);
-  assert.deepStrictEqual(clean([['Максимальная мощность', '2000 Вт']]), ['Quvvat=2000 Vt']);
+  assert.deepStrictEqual(clean([['Максимальная мощность', '2000 Вт']]), ['Maksimal quvvat=2000 Vt']);
+  assert.deepStrictEqual(clean([['Quvvat', '1200 Vt'], ['Максимальная мощность', '750 Вт']]), ['Quvvat=1200 Vt']);
   assert.deepStrictEqual(clean([['Компрессор', 'Embraco Toshiba GMCC'], ['3 года гарантии', 'Bor']]), ['Kompressor brendi=Embraco Toshiba GMCC', 'Kafolat=3 yil']);
   assert.strictEqual(clean([['Дополнительные характеристики', '7000 Pa'], ['Qo‘shimcha funksiyalar', '3 ta rejim']]).length, 1);
   assert.deepStrictEqual(clean([['Энергоэффективность', '0.85']]), []);
+});
+
+test('parametrlar: konditsionerda "12 BTU" — 12 000 BTU', () => {
+  const clean = (label, value) => lib('product-specs').cleanRows([{ label, value }]).map((r) => `${r.label}=${r.value}`);
+  const all = [['BTE/BTU', '12'], ['Sovutish quvvati (BTU)', '12 BTU'], ['Quvvat', '12 BTU'], ['Мощность охлаждения', '12 BTU'], ['Sovutish quvvati (BTU)', '12 000']];
+  for (const [l, v] of all) assert.deepStrictEqual(clean(l, v), ['Sovutish quvvati (BTU)=12 000'], `${l}=${v}`);
+  assert.deepStrictEqual(clean('Moschnost', '9 BTU'), ['Sovutish quvvati (BTU)=9 000']);
+  assert.deepStrictEqual(clean('Sovutish quvvati (BTU)', '18 000 BTU').length, 1);
 });
 
 test('market.beeline.uz sahifasi o‘qishga ruxsat etilgan do‘konlar qatorida', () => {
