@@ -480,7 +480,7 @@ async function gather(title: string, url: string, category: string | null, store
     for (const page of pages) {
       if (!page || isEnough(type, rows) || !pageIsAbout(page.html, title)) continue;
       const extra = withoutColour(cleanRows(extractSpecPairs(page.html)));
-      if (!extra.length) continue;
+      if (!extra.length || foreignInverter(modelStoreKey(title), type, extra)) continue;
       const before = rows.length;
       const official = isOfficialHost(hostOf(page.url));
       rows = mergeSpecs(rows, extra, official);
@@ -715,11 +715,26 @@ const regionKey = (title: string): string | null => {
   return m && brand !== OTHER_BRAND && !/_\d+l$/.test(modelStoreKey(title) || '') ? `m:${brand.toLowerCase()}|${m.code}` : null;
 };
 
+/** Qatorlarda konditsioner inverter ekani yozilganmi ("Dvigatel turi: Inverter", "Inverter: Bor") */
+const saysInverter = (rows: SpecRow[]): boolean => rows.some((r) => {
+  const l = latin(r.label);
+  const v = latin(r.value);
+  if (/invertersiz|bez invert|ne invert|^(yoq|net|standart|oddiy)/.test(v)) return false;
+  return /inv[ei][rn]?t[eo]r/.test(v) ? /inverter|motor|dvigatel|kompres|turi|tip/.test(l) : /^inv[ei][rn]?t[eo]r/.test(l) && /^(bor|ha|da|est|mavjud|\+)/.test(v);
+});
+/**
+ * Nomida "inverter" yo'q konditsionerning nomli kaliti ("12 bora gree"): shu nom bilan inverter ham sotiladi, shuning uchun
+ * inverter deb yozilgan ma'lumot unga qo'shilmaydi. To'liq indeksli kalitlarga (b12ts) tegishli emas.
+ */
+const foreignInverter = (key: string | null, type: string | null, rows: SpecRow[]): boolean =>
+  type === 'ac' && Boolean(key?.startsWith('m:') && / /.test(key)) && !/(\||\s)inverter(\s|$)/.test(key as string) && saysInverter(rows);
+
 /** Model uchun saqlangan hamma qatorlar: yangi kalit, keyin eski kalitlar */
 export function rowsOfGroup(g: FillGroup, read: (key: string) => SpecRow[]): SpecRow[] {
   const own = g.key.startsWith('t:');
-  let rows = own ? read(g.key.slice(2)) : withoutColour(read(g.key));
-  if (!own) for (const a of [...g.also, ...g.aliases]) rows = mergeSpecs(rows, withoutColour(read(a)), false);
+  const safe = (k: string) => { const r = withoutColour(read(k)); return foreignInverter(g.key, g.type, r) ? [] : r; };
+  let rows = own ? read(g.key.slice(2)) : safe(g.key);
+  if (!own) for (const a of [...g.also, ...g.aliases]) rows = mergeSpecs(rows, safe(a), false);
   return rows;
 }
 
@@ -762,7 +777,7 @@ export async function fillStep(offset: number, limit: number, force = false) {
         if (!page || !pageIsAbout(page.html, g.title)) continue;
         const all = cleanRows(extractSpecPairs(page.html));
         const found = own ? all : withoutColour(all);
-        if (found.length < 3) continue;
+        if (found.length < 3 || foreignInverter(g.key, g.type, found)) continue;
         stat.read++;
         const official = isOfficialHost(host);
         const n = rows.length;

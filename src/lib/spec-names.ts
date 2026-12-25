@@ -32,7 +32,7 @@ const LABELS: Array<[RegExp, string]> = [
   [/^tokchalarni? materiali/, 'Tokchalar materiali'],
   [/^qobiq materiali/, 'Korpus materiali'],
   [/^istemol quvvati|^mosh?ch?nost$/, 'Quvvat'],
-  [/^bte ?\/ ?btu$|^btu ?\/ ?bte$/, 'Sovutish quvvati (BTU)'],
+  [/^(bte|бте) ?\/ ?btu$|^btu ?\/ ?(bte|бте)$/, 'Sovutish quvvati (BTU)'],
   [/^ovoz balandligi/, 'Ovoz quvvati'],
   [/^wi-?fini qabul qilish/, 'Wi-Fi'],
   [/^bluetooth qabul qilish/, 'Bluetooth'],
@@ -425,6 +425,10 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   for (const [re, to] of UNITS) v = v.replace(re, to);
   // Kafolat va xizmat muddatida "1 г" — gramm emas, yil
   if (/^(kafolat|xizmat muddati)/i.test(l)) v = v.replace(/(\d) g(?![a-z])/g, '$1 yil');
+  // "Sovutish rejimidagi quvvati: 3520 W" — berilayotgan sovuq (1,8 kVt dan boshlab), "1040 W" — elektr sarfi
+  const mode = low.match(/^(sovutish|isitish) rejimidagi quvvati/);
+  const w = mode && v.replace(/(\d)\s(?=\d{3}(?!\d))/g, '$1').match(/^(\d+(?:[.,]\d+)?)\s*(kvt|kw|квт|vt|w|вт)?$/i);
+  if (mode && w && Number(w[1].replace(',', '.')) * (/^k|^к/i.test(w[2] || '') ? 1000 : 1) >= 1800) l = mode[1] === 'sovutish' ? 'Sovutish quvvati' : 'Isitish quvvati';
   if (l === 'Kompressor turi' && COMPRESSOR_BRAND.test(v)) l = 'Kompressor brendi';
   if (l === 'Aylanish tezligi' && /^\d[\d ]*$/.test(v)) v = `${v} ayl/daq`;
   if (l === 'Kompressor turi' && /^\d+( dona)?$/.test(v)) l = 'Kompressorlar soni';

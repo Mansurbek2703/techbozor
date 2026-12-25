@@ -528,6 +528,31 @@ test('parametrlar: konditsionerda "12 BTU" — 12 000 BTU', () => {
   assert.deepStrictEqual(clean('Sovutish quvvati (BTU)', '18 000 BTU').length, 1);
 });
 
+test('parametrlar: nomida inverter yo‘q konditsionerga inverter sahifasining ma’lumoti o‘tmaydi', () => {
+  const { groupModels, rowsOfGroup } = lib('product-specs');
+  const group = (...t) => groupModels(t.map((title, i) => ({ category_key: null, title, url: `https://texnomart.uz/product/detail/${i}/` })));
+  const [plain] = group('Konditsioner Gree Bora 12 white', 'Кондиционер Gree Bora 12');
+  assert.strictEqual(plain.key, 'm:gree|12 bora gree');
+  const row = (label, value) => ({ label, value });
+  const db = { 'konditsioner gree bora 12 white': [row('Dvigatel turi', 'Inverter'), row('Komppressor', 'Inverter'), row('Quvvat', '1200 Vt')], 'kondisioner gree bora 12': [row('Kompressor turi', 'Standart'), row('Sovutish moddasi', 'R410A')] };
+  assert.deepStrictEqual(rowsOfGroup(plain, (k) => db[k] || []).map((r) => r.value), ['Standart', 'R410A']);
+  assert.deepStrictEqual(rowsOfGroup(plain, (k) => (k === plain.key ? [row('Inverter', 'Bor')] : [])), []);
+  const [inv] = group('Кондиционер Gree Bora 12 Inverter');
+  assert.strictEqual(rowsOfGroup(inv, (k) => (k === inv.key ? [row('Inverter', 'Bor')] : [])).length, 1);
+  const [full] = group('Кондиционер LG B12TS');
+  assert.strictEqual(rowsOfGroup(full, (k) => (k === full.key ? [row('Inverter', 'Bor')] : [])).length, 1);
+});
+
+test('parametrlar: "Sovutish rejimidagi quvvati" 1,8 kVt dan boshlab — sovutish quvvati, kami — elektr sarfi', () => {
+  const clean = (label, value) => lib('product-specs').cleanRows([{ label, value }]).map((r) => `${r.label}=${r.value}`)[0];
+  assert.strictEqual(clean('Sovutish rejimidagi quvvati', '3520 W'), 'Sovutish quvvati=3520 W');
+  assert.strictEqual(clean('Sovutish rejimidagi quvvati', '3.52 kVt'), 'Sovutish quvvati=3.52 kVt');
+  assert.strictEqual(clean('Sovutish rejimidagi quvvati', '1040 W'), 'Elektr sarfi (sovutish)=1040 W');
+  assert.strictEqual(clean('Isitish rejimidagi quvvati', '3 800 Vt'), 'Isitish quvvati=3 800 Vt');
+  assert.strictEqual(clean('БТЕ/BTU', '12'), 'Sovutish quvvati (BTU)=12 000');
+  assert.strictEqual(clean('БТЕ/BTU', '24'), 'Sovutish quvvati (BTU)=24 000');
+});
+
 test('market.beeline.uz sahifasi o‘qishga ruxsat etilgan do‘konlar qatorida', () => {
   assert(lib('page-text').allowedPageUrl('https://market.beeline.uz/product/1'));
   assert.strictEqual(lib('page-text').allowedPageUrl('https://market.beeline.uz.evil.com/product/1'), null);
