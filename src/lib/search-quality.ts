@@ -478,7 +478,9 @@ export function assessResults(items: SerpProductItem[], intent: SearchIntent, ra
   if (intent.priceMin || intent.priceMax) {
     const lo = intent.priceMin ? intent.priceMin * 0.3 : 0;
     const hi = intent.priceMax ? intent.priceMax * 3 : Infinity;
-    const inRange = stage3.filter((x) => (x.item.priceNumber as number) >= lo && (x.item.priceNumber as number) <= hi);
+    // AI o'ylagan quyi chegara haqiqiy arzon texnikani (589 000 so'mlik mini mashina) yashirmasin: turi sarlavhadan tasdiqlangan bo'lsa, turning o'z chegarasi yetarli
+    const sure = (x: { untyped?: boolean }) => Boolean(wanted?.household) && !x.untyped;
+    const inRange = stage3.filter((x) => (sure(x) || (x.item.priceNumber as number) >= lo) && (x.item.priceNumber as number) <= hi);
     if (inRange.length >= Math.min(3, stage3.length)) {
       for (const x of stage3) if (!inRange.includes(x)) drop('narx_bozor_oralig‘idan_tashqari');
       stage3 = inRange;
