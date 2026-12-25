@@ -588,6 +588,13 @@ test('parametrlar: konditsioner nomiga zid qatorlar tashlanadi, BTU nomi ostidag
   assert.deepStrictEqual(both('Кондиционер Sensei 18BE', ['Isitish quvvati', '19300 Vt']), ['Isitish quvvati (BTU)=19 300']);
   assert.deepStrictEqual(both('Кондиционер Shivaki Elegant 18000', ['Isitish quvvati (BTU)', '12 000'], ['Xona maydoni', '28 m²'], ['Shovqin darajasi', '40 dB']), ['Shovqin darajasi=40 dB']);
   assert(!/r3212/.test(modelStoreKey('Кондиционер Gree Pular Inverter R32 12')));
+  // Juftlikning ikkinchisi aniq sarf bo'lsa, 9 lik modelning 1950 Vt i ham sarf; saqlangan yozuv ham sarlavhasi bilan tozalanadi
+  const alba = 'Кондиционер Midea Alba PRO AI Inverter White 9';
+  const { storedRows } = lib('product-specs');
+  const kept = (title, ...rows) => agreesWithTitle(title, 'ac', storedRows({ title, sources: [], specs: rows.map(([l, v]) => r(l, v)) })).map((x) => `${x.label}=${x.value}`);
+  assert.deepStrictEqual(page(alba, ['Sovutish rejimidagi quvvati', '900 W'], ['Isitish rejimidagi quvvati', '1950 Vt']), ['Elektr sarfi (sovutish)=900 W', 'Elektr sarfi (isitish)=1950 Vt']);
+  assert.deepStrictEqual(kept(alba, ['Elektr sarfi (sovutish)', '900 W'], ['Elektr sarfi (isitish)', '1950 Vt'], ['Isitish quvvati', '1950 Vt'], ['Sovutish qobiliyati', '12000 BTU'], ['Sovutish quvvati (BTU)', '9 000']), ['Elektr sarfi (sovutish)=900 W', 'Elektr sarfi (isitish)=1950 Vt', 'Sovutish quvvati (BTU)=9 000']);
+  assert.deepStrictEqual(kept('Кондиционер Samsung 18K Geo', ['Охлаждающая способность (BTU/ч)', '12000'], ['Sovutish quvvati (BTU)', '18 000']), ['Sovutish quvvati (BTU)=18 000']);
 });
 
 test('market.beeline.uz sahifasi o‘qishga ruxsat etilgan do‘konlar qatorida', () => {

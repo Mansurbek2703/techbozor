@@ -57,7 +57,7 @@ async function load(key: string): Promise<{ at: number; status: Status; data: Sp
   if (m && m.status === 'full' && Date.now() - m.at < ttlOf(m.data)) return m;
   if (!hasDb()) return m || null;
   try {
-    const [r] = await query('SELECT brand, model, specs, sources, status, updated_at FROM product_specs WHERE product_key = $1', [key]);
+    const [r] = await query('SELECT title, brand, model, specs, sources, status, updated_at FROM product_specs WHERE product_key = $1', [key]);
     if (!r) return m || null;
     const saved: SpecSource[] = Array.isArray(r.sources) ? r.sources : [];
     const sources = fromListing(saved) ? [] : saved;
@@ -102,8 +102,15 @@ export const seedRows = (code: string) => withoutColour(cleanRows((SEED[code]?.r
 const LISTING_URL = /\/(katalog|catalog|category|categories|search)(\/|\?|#|$)/i;
 export const isListingUrl = (url: string): boolean => LISTING_URL.test(url);
 const fromListing = (sources: SpecSource[]) => sources.some((s) => isListingUrl(String(s?.url || '')));
-/** Bazadagi yozuv: turkum sahifasidan yig'ilgan qatorlar (boshqa manbalar bilan aralashgan bo'lsa ham) ishlatilmaydi */
-export const storedRows = (r: { specs: unknown; sources: unknown }): SpecRow[] => (Array.isArray(r.sources) && fromListing(r.sources) ? [] : cleanRows(r.specs));
+/**
+ * Bazadagi yozuv: turkum sahifasidan yig'ilgan qatorlar (boshqa manbalar bilan aralashgan bo'lsa ham) ishlatilmaydi.
+ * Sarlavhasi bilan tozalanadi: 18 lik modeldagi xato "12000" to'g'ri "18 000" ni ham o'chirib yubormasin.
+ */
+export const storedRows = (r: { specs: unknown; sources: unknown; title?: string | null }): SpecRow[] => {
+  if (Array.isArray(r.sources) && fromListing(r.sources)) return [];
+  const title = r.title || '';
+  return cleanRows(r.specs, title, title ? classifyTitle(title).type?.key || null : null);
+};
 
 /** Model indeksi; konditsionerning faqat seriya va quvvatdan iborat indeksi model hisoblanmaydi (isSeriesCode) */
 function fullCode(title: string) {
@@ -766,17 +773,22 @@ export function agreesWithTitle(title: string, type: string | null, rows: SpecRo
   // Isitish odatda sovutishdan kuchliroq, inverterning eng yuqori qiymati ikki baravargacha boradi
   const near = (x: number, heat: boolean) => btu !== null && x >= btu * 0.7 && x <= btu * (heat ? 2 : 1.3);
   const output = (r: SpecRow, heat: boolean) => { const w = watts(r.value); return w !== null && near(w / 293, heat); };
+  // Juftlikning ikkinchisi aniq sarf (1,8 kVt dan kam) va sonlar yaqin bo'lsa, bu ham sarf: 9 lik modelda "900 W / 1950 Vt"
+  const surelyUse = (r: SpecRow, use: string) => rows.some((x) => {
+    const w = x.label === `Elektr sarfi (${use === 'isitish' ? 'sovutish' : 'isitish'})` ? watts(x.value) : null;
+    return w !== null && w < 1800 && (watts(r.value) as number) <= w * 2.5;
+  });
   for (const r of rows) {
     // Sarf deb yozilgan son nomdagi quvvatga to'g'ri kelsa, u berilayotgan sovuq yoki issiq: sarf undan ikki-uch baravar kam
     const use = r.label.match(/^Elektr sarfi \((sovutish|isitish)\)$/)?.[1];
-    if (use && output(r, use === 'isitish')) {
+    if (use && output(r, use === 'isitish') && !surelyUse(r, use)) {
       const label = `${use === 'isitish' ? 'Isitish' : 'Sovutish'} quvvati`;
       if (!rows.some((x) => x.label === label && output(x, use === 'isitish'))) out.push({ label, value: /^[\d ]+$/.test(r.value) ? `${r.value} Vt` : r.value });
       continue;
     }
     // Bitta son ham "isitish quvvati", ham "elektr sarfi (isitish)" bo'lolmaydi: nomga to'g'ri kelmasa, bu sarf
     const made = r.label.match(/^(Sovutish|Isitish) quvvati$/)?.[1].toLowerCase();
-    if (made && watts(r.value) !== null && !output(r, made === 'isitish') && rows.some((x) => x.label === `Elektr sarfi (${made})` && watts(x.value) === watts(r.value))) continue;
+    if (made && watts(r.value) !== null && (!output(r, made === 'isitish') || surelyUse(r, made)) && rows.some((x) => x.label === `Elektr sarfi (${made})` && watts(x.value) === watts(r.value))) continue;
     const l = latin(r.label);
     const v = latin(r.value);
     if (inverter && (/^inv[ei][rn]?t[eo]r/.test(l) || /^(kompp?ressor|dvigatel|motor)( turi)?$/.test(l)) && /^(yoq|net|standart|oddiy|invertersiz|on\/off)/.test(v)) continue;
@@ -886,7 +898,7 @@ const readable = (t: string) => t.replace(/&amp;/g, '&').replace(/&#0?39;/g, "'"
 /** Holat va hali to'lmagan modellar ro'yxati (qo'lda to'ldirish uchun) */
 export async function fillStatus() {
   const groups = await fillGroups();
-  const saved = await query("SELECT product_key, specs, sources FROM product_specs WHERE status <> 'working'");
+  const saved = await query("SELECT product_key, title, specs, sources FROM product_specs WHERE status <> 'working'");
   const stored = new Map<string, SpecRow[]>();
   const pause = pauser();
   for (const r of saved) { stored.set(r.product_key, storedRows(r)); const p = pause(); if (p) await p; }
