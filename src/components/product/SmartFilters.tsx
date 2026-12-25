@@ -53,8 +53,8 @@ export default function SmartFilters({
     <section className="bg-white border border-[#E7E9F2] rounded-2xl p-3 sm:p-4 mb-3 space-y-3" aria-label="Aqlli filtrlar">
       <div className="flex items-center gap-2">
         <SlidersHorizontal className="w-4 h-4 text-[#4338CA]" />
-        <h3 className="text-sm font-extrabold text-[#0F172A]">Aqlli filtrlar</h3>
-        <span className="text-xs text-[#64748B]">bir nechtasini birga tanlash mumkin</span>
+        <h3 className="text-sm font-extrabold text-[#0F172A] whitespace-nowrap">Aqlli filtrlar</h3>
+        <span className="text-xs text-[#64748B]">bir nechtasini tanlang</span>
         {loading && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#6366F1] ml-auto" aria-label="Parametrlar o‘qilmoqda" />}
       </div>
 

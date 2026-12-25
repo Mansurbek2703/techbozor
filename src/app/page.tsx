@@ -706,7 +706,7 @@ export default function ArzonOlingSearchPage() {
                 <span className="font-extrabold text-[19px] tracking-tight text-[#0F172A] leading-none">
                   Arzon <span className="text-[#0EA5E9]">oling</span>
                 </span>
-                <span className="text-xs uppercase tracking-wider font-bold text-[#64748B]">
+                <span className="hidden 2xl:block text-xs uppercase tracking-wider font-bold text-[#64748B]">
                   arzon narxda xarid qiling
                 </span>
               </div>
@@ -788,26 +788,30 @@ export default function ArzonOlingSearchPage() {
               <button
                 type="button"
                 onClick={() => setIsAiDrawerOpen(true)}
+                title="AI Maslahatchi"
+                aria-label="AI Maslahatchi"
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-[#6366F1] to-[#8B5CF6] text-white text-xs font-bold shadow-md shadow-indigo-500/25 hover:shadow-indigo-500/40 transition active:scale-95 cursor-pointer"
               >
                 <Sparkles className="w-3.5 h-3.5 animate-pulse" />
-                <span>AI Maslahatchi</span>
+                <span className="hidden 2xl:inline">AI Maslahatchi</span>
               </button>
 
               <Link
                 href="/my-requests"
+                aria-label="So‘rovlarim"
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-[#334155] hover:text-[#6366F1] border border-[#E7E9F2] rounded-xl hover:bg-white transition"
               >
                 <ClipboardList className="w-3.5 h-3.5" />
-                <span>So‘rovlarim</span>
+                <span className="hidden xl:inline">So‘rovlarim</span>
               </Link>
 
               <Link
                 href="/seller/dashboard"
+                aria-label="Sotuvchi"
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-[#334155] hover:text-[#6366F1] border border-[#E7E9F2] rounded-xl hover:bg-white transition"
               >
                 <Store className="w-3.5 h-3.5" />
-                <span>Sotuvchi</span>
+                <span className="hidden xl:inline">Sotuvchi</span>
               </Link>
             </div>
           </div>
@@ -1403,7 +1407,7 @@ export default function ArzonOlingSearchPage() {
                         {/* Maishiy texnikada — arzonroq taklif so'rash; boshqa tovarda faqat do'konga havola */}
                         <CheaperButton item={prod} onClick={setCheaperModalProduct} className="px-4 py-2.5 text-xs" />
                         {!canAskCheaper(prod) && (
-                          <StoreLink item={prod} className="px-4 py-2.5 rounded-xl border border-[#DDE2FB] text-[#4338CA] text-xs font-bold">Do‘konda ko‘rish</StoreLink>
+                          <StoreLink item={prod} className="justify-center px-4 py-2.5 rounded-xl border border-[#DDE2FB] text-[#4338CA] text-xs font-bold">Do‘konda ko‘rish</StoreLink>
                         )}
                       </div>
                     </article>
