@@ -34,7 +34,7 @@ const WEB_SEARCH_USD = 0.01;
 const COLLECT_DOMAINS = [
   'texnomart.uz', 'mediapark.uz', 'uzum.uz', 'olcha.uz', 'asaxiy.uz', 'idea.uz', 'elmakon.uz', 'ishonch.uz', 'goodzone.uz',
   'alifshop.uz', 'beemarket.uz', 'market.yandex.uz', 'radius.uz', 'creditasia.uz', 'maxcom.uz', 'macbro.uz', 'glotr.uz',
-  'artel.uz', 'shivaki.uz', 'zoodmall.uz',
+  'artel.uz', 'shivaki.uz',
 ];
 const EXTRA_STORE_NAMES: Record<string, string> = {
   'market.beeline.uz': 'BeeMarket', 'maxcom.uz': 'Maxcom', 'shivaki.uz': 'Shivaki', 'allgood.uz': 'Allgood', 'openshop.uz': 'OpenShop',

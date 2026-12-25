@@ -286,12 +286,12 @@ test('parametrlar: glotr tavsifidagi kodlangan matn, "nomi - qiymat" va ketma-ke
   const a = rows('<p>Характеристики</p><ul><li>Вес: 45 кг</li><li>Общий объем: 212 л</li></ul>');
   assert.strictEqual(a['Umumiy hajm'], '212 litr'); assert.strictEqual(a['Og‘irligi'], '45 kg');
   const b = rows('<p><strong>Общие характеристики</strong></p><p>Общий полезный объем</p><p>212 л </p><p>Технология NO FROST</p><p>нет</p><p><strong>Энергопотребление</strong></p><p>Энергопотребление в год</p><p>219 кВт / ч</p><p><strong>Морозильная камера</strong></p><p>Объем морозильной камеры</p><p>46 л</p><p>Высокая энергоэффективность</p><p>Светодиодная подсветка</p>');
-  assert.strictEqual(b['Umumiy hajm'], '212 litr'); assert.strictEqual(b['No Frost'], 'Yo‘q'); assert.strictEqual(b['Muzlatish kamerasi hajmi'], '46 litr');
+  assert.strictEqual(b['Foydali hajm'], '212 litr'); assert.strictEqual(b['No Frost'], 'Yo‘q'); assert.strictEqual(b['Muzlatish kamerasi hajmi'], '46 litr');
   assert(!Object.values(b).some((v) => /подсветка|объем/i.test(v)), JSON.stringify(b));
   const t = rows('<p>Характеристики</p><table><tr><td>Энергопотребление</td><td> </td></tr><tr><td>Холодильная камера</td><td> </td></tr><tr><td>Вес</td><td>46 кг</td></tr></table>');
   assert.deepStrictEqual(t, { 'Og‘irligi': '46 kg' });
   const c = rows('<p>Общие характеристики</p><p>Общий полезный объем, л - 212</p><p>Уровень шума, дБ - 42</p>');
-  assert.deepStrictEqual(c, { 'Umumiy hajm': '212 litr', 'Shovqin darajasi': '42 dB' });
+  assert.deepStrictEqual(c, { 'Foydali hajm': '212 litr', 'Shovqin darajasi': '42 dB' });
 });
 
 const rowsOf = (html) => Object.fromEntries(lib('product-specs').cleanRows(lib('page-text').extractSpecPairs(html)).map((r) => [r.label, r.value]));
@@ -364,7 +364,7 @@ test('parametrlar: glotr oddiy matnli tavsifidan ham faqat nomi ma’lum paramet
   assert.deepStrictEqual(rows('<p>Тип кондиционера&nbsp; &nbsp; &nbsp; &nbsp;настенная сплит-система</p><p>Потребляемая мощность кондиционера при охлаждении&nbsp; &nbsp; &nbsp; 1090 Вт</p><p>Мощность кондиционера в режиме охлаждения&nbsp; &nbsp; &nbsp; 3250 Вт</p>'),
     { 'Konditsioner turi': 'Devoriy split-tizim', 'Elektr sarfi (sovutish)': '1090 Vt', 'Sovutish quvvati': '3250 Vt' });
   assert.deepStrictEqual(rows('<p>Компактные размеры<br>Класс энергопотребления А+<br>Материал полок закаленное стекло<br>Полезный объем 175 л<br>Три полки, пять дверных полок</p>'),
-    { 'Energiya sinfi': 'A+', 'Tokchalar materiali': 'Toblangan shisha', 'Umumiy hajm': '175 litr' });
+    { 'Energiya sinfi': 'A+', 'Tokchalar materiali': 'Toblangan shisha', 'Foydali hajm': '175 litr' });
   assert.deepStrictEqual(rows('<h2>Используемый кофе</h2><p>&nbsp; молотый / зерновой Тип управления сенсорное Мощность &nbsp; 1500 Вт Объем &nbsp; 1.8 л Максимальное давление &nbsp; 15 бар Манометр &nbsp; нет Подача горячей воды есть Вес 7.3 кг</p>')['Quvvat'], '1500 Vt');
   assert.deepStrictEqual(rows('<p>Мы доставим за 2 дня. В 2024 году выпущено 500 штук. Звоните!</p>'), {});
 });
@@ -380,6 +380,39 @@ test('model kaliti: o‘lcham va bozor belgisi model emas; Pro alohida; bir nomn
   assert(sameName('Купить кондиционер Gree Bora 12 белый в Ташкенте', 'Konditsioner Gree Bora 12'));
   assert(!sameName('Кондиционер Gree Bora 12 Inverter', 'Konditsioner Gree Bora 12'));
   assert(!sameName('Кондиционеры Gree Bora 9, 12, 18', 'Konditsioner Gree Bora 12'));
+});
+
+test('parametrlar: qo‘lda to‘plangan modellar — manbasi bor, kaliti to‘g‘ri, hamma qatori tekshiruvdan o‘tadi', () => {
+  const seed = require('../src/data/model-specs.json');
+  const { seedRows } = lib('product-specs');
+  const { modelCode } = lib('model-code');
+  assert(Object.keys(seed).length > 50);
+  for (const [key, { sources, rows }] of Object.entries(seed)) {
+    const [brand, code] = key.split('|');
+    assert(sources.length && sources.every((u) => /^https:\/\/[^/]+\/.+/.test(u)), key);
+    assert(/^[a-z]+$/.test(brand) && /^[a-z0-9]+$/.test(code), key);
+    const out = seedRows(key);
+    assert(out.length >= 5 && out.length >= rows.length - 1, `${key}: ${rows.length} → ${out.length}`);
+    for (const r of out) assert(!/[а-яё]/i.test(r.label + r.value), `${key}: ${r.label}=${r.value}`);
+  }
+  assert.strictEqual(modelCode('Холодильник Beko B1RCNK362S').code, 'b1rcnk362s');
+});
+
+test('parametrlar: operatsion tizim tikuv operatsiyasi, gramm yil bo‘lib qolmaydi; umumiy va foydali hajm alohida', () => {
+  const clean = (rows) => lib('product-specs').cleanRows(rows.map(([label, value]) => ({ label, value }))).map((r) => `${r.label}=${r.value}`);
+  assert.deepStrictEqual(clean([['Операционная система', 'webOS 24'], ['Количество операций', '21'], ['Паровой удар', '250 г'], ['Гарантия', '1 г'], ['Год выпуска', '2024 г.'], ['Объем пылесборника', '400 мл'], ['Объем контейнера для воды', '300 мл']]),
+    ['Operatsion tizim=webOS 24', 'Tikuv operatsiyalari soni=21', 'Bug‘ zarbi=250 g', 'Kafolat=1 yil', 'Ishlab chiqarilgan yil=2024 yil', 'Chang idishi hajmi=400 ml', 'Suv idishi hajmi=300 ml']);
+  assert.deepStrictEqual(clean([['Общий объем', '387 л'], ['Полезный объем', '367 л'], ['Полезный объем холодильной камеры', '269 л'], ['Полезный объем морозильной камеры', '98 л'], ['Уровень шума при стирке', '52 дБ'], ['Уровень шума при отжиме', '73 дБ'], ['Размеры наружного блока', '770x545x288 мм']]),
+    ['Umumiy hajm=387 litr', 'Foydali hajm=367 litr', 'Sovutish kamerasi hajmi=269 litr', 'Muzlatish kamerasi hajmi=98 litr', 'Shovqin (yuvish)=52 dB', 'Shovqin (siqish)=73 dB', 'Tashqi blok o‘lchamlari=770 × 545 × 288 mm']);
+  assert.deepStrictEqual(clean([['Tikuv operatsiyalari soni', 'Android 11'], ['Bug‘ zarbi', '250 yil']]), []);
+});
+
+test('yopilgan do‘kon havolasi (zoodmall) natijalarga chiqmaydi', () => {
+  const r = q.assessResults([
+    it('Muzlatgich Artel HD 276 FN', 3000000, 'ZoodMall', 'https://www.zoodmall.uz/uz/product/1/', 'serpapi'),
+    it('Muzlatgich Artel HD 276 FN oq', 3100000, 'Texnomart', 'https://texnomart.uz/product/detail/1/', 'serpapi'),
+  ], { ...q.ruleIntent('Artel HD 276 muzlatgich'), source: 'llm' });
+  assert.deepStrictEqual(r.items.map((x) => x.source), ['Texnomart']);
 });
 
 let ok = 0;

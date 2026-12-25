@@ -100,7 +100,7 @@ const LABELS: Array<[RegExp, string]> = [
   [/^(tavsiya etilgan hudud|xona hajmi, m2)/, 'Xona maydoni'],
   [/^asosiy rejimlar/, 'Ish rejimlari'],
   [/^maksimal havo oqimi/, 'Havo oqimi'],
-  [/операци/, 'Tikuv operatsiyalari soni'],
+  [/операци(?!онн)/, 'Tikuv operatsiyalari soni'],
   [/^(тип )?челнока?$/, 'Chelnok turi'],
   [/^выполнение петли|^петля$/, 'Ilmoq (petlya) turi'],
   [/^максимальн\S* длин\S* стежка/, 'Maksimal tikuv uzunligi'],
@@ -236,9 +236,11 @@ const LABELS: Array<[RegExp, string]> = [
   [/^система холодильника$/, 'Muzdan tushirish tizimi'],
   [/мощность замор/, 'Muzlatish quvvati'],
   [/^цвет/, 'Rangi'],
-  [/(общий|полный|полезный)( полезный)? об[ъь]?[её]м|^об[ъь]?[её]м( холодильника)?$/, 'Umumiy hajm'],
+  // Kamera hajmi butun muzlatgich hajmidan oldin tekshiriladi; umumiy va foydali hajm — ikki xil son
   [/об[ъь]?[её]м.*морозил/, 'Muzlatish kamerasi hajmi'],
-  [/об[ъь]?[её]м.*холодильн/, 'Sovutish kamerasi hajmi'],
+  [/об[ъь]?[её]м.*холодильн(ой|ого|ое|ая|\.)/, 'Sovutish kamerasi hajmi'],
+  [/^полезный( общий)? об[ъь]?[её]м|^общий полезный об[ъь]?[её]м/, 'Foydali hajm'],
+  [/(общий|полный) об[ъь]?[её]м|^об[ъь]?[её]м( холодильника)?$/, 'Umumiy hajm'],
   [/^морозильная камера$|расположение морозил/, 'Muzlatish kamerasi joylashuvi'],
   [/(разморо|разморажив|оттаив)/, 'Muzdan tushirish tizimi'],
   [/количество камер/, 'Kameralar soni'],
@@ -249,8 +251,10 @@ const LABELS: Array<[RegExp, string]> = [
   [/^тип (мотора|двигателя)/, 'Motor turi'],
   [/(класс|уровень).*(энерг)/, 'Energiya sinfi'],
   [/(годовое|расход|потребление).*энерг|энергопотребление/, 'Energiya sarfi'],
-  [/шум.*внешн/, 'Tashqi blok shovqini'],
+  [/шум.*(внешн|наружн)/, 'Tashqi blok shovqini'],
   [/шум.*внутр/, 'Ichki blok shovqini'],
+  [/шум.*стирк/, 'Shovqin (yuvish)'],
+  [/шум.*(отжим|вращени)/, 'Shovqin (siqish)'],
   [/шумоподавл/, 'Shovqinni kamaytirish'],
   [/шум/, 'Shovqin darajasi'],
   [/^(тип )?управлени[ея]$|тип управления/, 'Boshqaruv turi'],
@@ -290,15 +294,16 @@ const LABELS: Array<[RegExp, string]> = [
   [/^напряжение/, 'Kuchlanish'],
   [/умн(ым|ый) дом/, 'Aqlli uy bilan ishlashi'],
   [/^(функция )?wi.?fi$/, 'Wi-Fi'],
+  [/(об[ъь]?[её]м|[её]мкость).*(контейнер|резервуар|бак)\S*( для)? вод/, 'Suv idishi hajmi'],
   [/об[ъь]?[её]м.*(пыл|контейнер)|[её]мкость.*(пыл|контейнер)/, 'Chang idishi hajmi'],
   [/тип пылесборник/, 'Chang idishi turi'],
   [/тип уборки/, 'Tozalash turi'],
   [/количество насадок/, 'Nasadkalar soni'],
   [/фильтр/, 'Filtr'],
   [/длина.*(шнура|кабеля|провода)/, 'Sim uzunligi'],
-  [/размер.*внешн|габарит.*внешн/, 'Tashqi blok o‘lchamlari'],
+  [/размер.*(внешн|наружн)|габарит.*(внешн|наружн)/, 'Tashqi blok o‘lchamlari'],
   [/размер.*внутр|габарит.*внутр/, 'Ichki blok o‘lchamlari'],
-  [/вес.*внешн/, 'Tashqi blok og‘irligi'],
+  [/вес.*(внешн|наружн)/, 'Tashqi blok og‘irligi'],
   [/вес.*внутр/, 'Ichki blok og‘irligi'],
   [/^(габарит|размер)/, 'O‘lchamlari'],
   [/^высота/, 'Balandligi'],
@@ -344,13 +349,14 @@ const VALUES: Record<string, string> = {
   'фронтальная': 'Old tomondan', 'вертикальная': 'Yuqoridan', 'глянцевое (антибликовое)': 'Yaltiroq (aks qaytarmaydigan)', 'глянцевое': 'Yaltiroq', 'матовое': 'Mat', 'жк': 'LCD', 'отдельностоящий': 'Alohida turadigan', 'отдельно стоящий': 'Alohida turadigan', 'встраиваемый': 'O‘rnatiladigan', 'капельная': 'Tomchili', 'ручная': 'Qo‘lda', 'автоматическая': 'Avtomatik',
 };
 const UNITS: Array<[RegExp, string]> = [
+  [/(\d)\s*м[аa][·*⋅ ]?[чh](?:ас)?(?![а-яёa-z])/gi, '$1 mAh'], [/(\d)\s*мл(?![а-яё])/gi, '$1 ml'],
   [/(\d)\s*полк[иа]?(?![а-яё])/gi, '$1 tokcha'], [/(\d)\s*ящик(?:а|ов)?(?![а-яё])/gi, '$1 tortma'],
   [/(\d)\s*мин(?![а-яё])/gi, '$1 daqiqa'], [/(\d)\s*комплект\S*/gi, '$1 komplekt'], [/(\d)\s*шт\.?(?![а-яё])/gi, '$1 dona'], [/(\d)\s*программ\S*/gi, '$1 dastur'], [/(\d)\s*°\s*с(?![а-яёa-z])/gi, '$1 °C'],
   [/(\d)\s*kvts?\s*\/\s*(?:yiliga|yil)/gi, '$1 kVt·soat/yil'], [/\/\s*kuniga/gi, '/sutka'], [/(\d)\s*gts(?![a-z])/gi, '$1 Hz'], [/(\d)\s*l(?![a-z])/gi, '$1 litr'],
   [/(\d)\s*(?:квт[·*⋅ ]?ч(?:ас)?)(\/год)?(?![а-яё])/gi, '$1 kVt·soat$2'], [/(\d)\s*квт(?![а-яё])/gi, '$1 kVt'], [/(\d)\.?\s*вт(?![а-яё])/gi, '$1 Vt'], [/(\d)\s*м[ᵌ3³]\s*\/\s*ч(?:ас)?(?![а-яё])/gi, '$1 m³/soat'], [/(\d)\s*(?:в|v)(?![а-яёa-z])/g, '$1 V'], [/(\d)\s*В(?![а-яёa-z])/g, '$1 V'], [/(\d)\s*мач/gi, '$1 mAh'], [/(\d)\s*мгц/gi, '$1 MHz'], [/(\d)\s*[рpп][аa](?![а-яёa-z])/gi, '$1 Pa'], [/(\d)\s*мпа/gi, '$1 MPa'], [/(\d)\s*динамик\S*/gi, '$1 dinamik'], [/(\d)\s*кд\/м[²2]/gi, '$1 kd/m²'], [/(\d)\s*комлект\S*/gi, '$1 komplekt'],
   [/(\d)\s*(?:литр(?:ов|а)?|л)(?![а-яё])/gi, '$1 litr'], [/(\d)\s*кг(?![а-яё])/gi, '$1 kg'], [/(\d)\s*мм(?![а-яё])/gi, '$1 mm'], [/(\d)\s*см(?![а-яё])/gi, '$1 sm'],
   [/(\d)\s*(?:дб|db)(?:\s*\([аa]\))?(?![а-яёa-z])/gi, '$1 dB'], [/(\d)\s*гц(?![а-яё])/gi, '$1 Hz'], [/(\d)\s*об(?:\.|оротов)?\s*\/?\s*мин(?![а-яё])/gi, '$1 ayl/daq'], [/(\d)\s*(?:кв\.?\s*м|м²|м2)(?![а-яё])/gi, '$1 m²'],
-  [/(\d)\s*(?:часов|часа|час|ч)(?![а-яё])/gi, '$1 soat'], [/(\d)\s*(?:лет|года|год|г)(?![а-яё])/gi, '$1 yil'], [/(\d)\s*(?:месяцев|месяца|мес\.?)(?![а-яё])/gi, '$1 oy'], [/(\d)\s*гб(?![а-яё])/gi, '$1 GB'], [/(\d)\s*м(?![а-яё²2])/gi, '$1 m'],
+  [/(\d)\s*(?:часов|часа|час|ч)(?![а-яё])/gi, '$1 soat'], [/(\d)\s*(?:лет|года|год)(?![а-яё])/gi, '$1 yil'], [/((?:19|20)\d\d)\s*г\.?(?![а-яё])/gi, '$1 yil'], [/(\d)\s*гр?(?![а-яё])/gi, '$1 g'], [/(\d g|\d ml|\d litr)\s*\/\s*мин(?![а-яё])/gi, '$1/daq'], [/(\d)\s*бар(?![а-яё])/gi, '$1 bar'], [/(\d)\s*(?:месяцев|месяца|мес\.?)(?![а-яё])/gi, '$1 oy'], [/(\d)\s*гб(?![а-яё])/gi, '$1 GB'], [/(\d)\s*м(?![а-яё²2])/gi, '$1 m'],
   [/\/\s*[сc]ут(?:ки)?(?![а-яё])/gi, '/sutka'], [/^до\s+(.*\d.*)$/i, '$1 gacha'], [/\/год/gi, '/yil'], [/(\d)\s*[хx]\s*(?=\d)/gi, '$1 × '],
 ];
 /** Nomda yozilgan birlik: "Мощность (Вт)", "Уровень шума, дБ" — qiymatga ko'chiriladi */
@@ -410,6 +416,9 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   // Ro'yxat va "охлаждение / обогрев" ko'rinishidagi qiymatlar bo'laklab tarjima qilinadi
   v = v.replace(/[.;]\s*$/, '').split(/(\s*[,;]\s+|\s+\/\s+)/).map((part, i) => (i % 2 ? part.replace(';', ',') : VALUES[lower(part)] || VALUE_WORDS[lower(part)] || part)).join('');
   for (const [re, to] of UNITS) v = v.replace(re, to);
+  // Kafolat va xizmat muddatida "1 г" — gramm emas, yil
+  if (/^(kafolat|xizmat muddati)/i.test(l)) v = v.replace(/(\d) g(?![a-z])/g, '$1 yil');
+  if (l === 'Kompressor turi' && /^\d+( dona)?$/.test(v)) l = 'Kompressorlar soni';
   if (l === 'Iqlim sinfi') v = v.replace(/^класс\s+/i, '');
   if (l === 'Energiya sinfi') v = v.replace(/^(klass|класс)\s+/i, '');
   if (axes && /\d/.test(v)) v = `${v} (${axes})`;

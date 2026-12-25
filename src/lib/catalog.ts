@@ -178,7 +178,7 @@ export async function searchCatalogOffers(raw: string, opts: { limit?: number; r
     `SELECT id,title,store,price,url,image,brand,ai_found,last_seen
        FROM catalog_offers
       WHERE search_text LIKE ALL($1::text[])
-        AND url <> ''
+        AND url <> '' AND url !~* '^https?://([^/]+\\.)?zoodmall\\.'
         AND last_seen > now() - make_interval(days => $2::int)
       ORDER BY ai_found, price
       LIMIT $3`,

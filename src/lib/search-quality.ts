@@ -89,7 +89,11 @@ const LISTING_TITLE_RE =
   /(otzyv|sotib oling|sotib olish|narxlari|so'mdan|marketpleys|internet[- ]?do'kon|internet[- ]?magazin|kupit v|ceny na|tseny na|yandex market$|katalog|mavjud yo'q|eksklyuziv tovarlar|muddatli to'lovga sotib|arzon narxlardagi)/;
 const DIRECT_PROVIDERS = new Set(['local_sellers', 'olcha', 'asaxiy', 'maxprofit', 'glotr', 'alif', 'catalog']);
 
+/** Yopilgan do'konlar: havolalari endi begona saytga olib boradi */
+const CLOSED_STORE = /^https?:\/\/([^/]+\.)?zoodmall\./i;
+
 function isListingPage(item: SerpProductItem): boolean {
+  if (CLOSED_STORE.test(String(item.link || ''))) return true;
   const link = String(item.link || '');
   if (link.startsWith('tel:')) return false;
   const provider = (item as any).provider as string | undefined;

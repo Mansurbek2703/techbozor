@@ -71,7 +71,7 @@ export function getSerpApiKey(): string {
 /** Faqat O'zbekiston bozori: MDH va global platformalar ataylab olib tashlangan */
 export const ALLOWED_DOMAINS = [
   // O'zbekiston platformalari
-  "uzum.uz", "wildberries.uz", "zoodmall.uz", "sello.uz", "asaxiy.uz", "olcha.uz",
+  "uzum.uz", "wildberries.uz", "sello.uz", "asaxiy.uz", "olcha.uz",
   "texnomart.uz", "mediapark.uz", "alifshop.uz", "olx.uz", "glotr.uz", "tovar.uz",
   "kmall.uz", "sierra.uz", "korzinka.uz", "makromarket.uz",
   "ishonch.uz", "ideastore.uz", "idea.uz", "creditasia.uz",
@@ -89,8 +89,6 @@ export const ALLOWED_ECOMMERCE_STORES: Record<string, { name: string; badge: str
   "uzum.uz": { name: "Uzum Market", badge: "Tezkor yetkazish", domain: "uzum.uz", location: "O‘zbekiston" },
   "wildberries.uz": { name: "Wildberries UZ", badge: "Keng tanlov", domain: "wildberries.uz", location: "O‘zbekiston" },
   "olcha.uz": { name: "Olcha", badge: "Ishonchli do‘kon", domain: "olcha.uz", location: "O‘zbekiston" },
-  "zoodmall.uz": { name: "ZoodMall", badge: "Muddatli to‘lov", domain: "zoodmall.uz", location: "O‘zbekiston" },
-  "zoodmall.com": { name: "ZoodMall", badge: "Muddatli to‘lov", domain: "zoodmall.com", location: "O‘zbekiston" },
   "sello.uz": { name: "Sello", badge: "Yetkazib berish", domain: "sello.uz", location: "O‘zbekiston" },
   "asaxiy.uz": { name: "Asaxiy", badge: "Yetkazib berish", domain: "asaxiy.uz", location: "O‘zbekiston" },
   "alifshop.uz": { name: "Alif Shop", badge: "Nasiya savdo", domain: "alifshop.uz", location: "O‘zbekiston" },
@@ -181,8 +179,6 @@ export const KNOWN_UZBEK_STORES: Record<string, string> = {
   'idea.uz': 'Idea',
   'uzum.uz': 'Uzum Market',
   'olcha.uz': 'Olcha',
-  'zoodmall.com': 'Zoodmall',
-  'zoodmall.uz': 'Zoodmall',
   'elmakon.uz': 'Elmakon',
   'tezz.uz': 'Tezz.uz',
   'ikarvon.uz': 'IKarvon',

@@ -93,6 +93,8 @@ async function store(key: string, title: string, status: Status, data: SpecsResu
 // ---------------------------------------------------------------- model bo'yicha umumiy ma'lumot
 /** Qo'lda tekshirib to'ldirilgan parametrlar (src/data/model-specs.json): har birining manbasi bor */
 const SEED = seedJson as unknown as Record<string, { sources: string[]; rows: Array<[string, string]> }>;
+/** Qo'lda, manba sahifasidan ko'chirilgan parametrlar; do'kondan olinganlari bilan bir xil tekshiruvdan o'tadi */
+export const seedRows = (code: string) => withoutColour(cleanRows((SEED[code]?.rows || []).map(([label, value]) => ({ label, value }))));
 
 /** Bir model turli do'konlarda turlicha nomlanadi: ma'lumot brend va to'liq model indeksi bo'yicha saqlanadi */
 export function modelStoreKey(title: string): string | null {
@@ -110,7 +112,7 @@ async function loadModel(title: string): Promise<{ rows: SpecRow[]; sources: Spe
   if (!key) return { rows: [], sources: [] };
   const seed = SEED[key.slice(2)];
   const seeded = {
-    rows: (seed?.rows || []).map(([label, value]) => ({ label, value })),
+    rows: seedRows(key.slice(2)),
     sources: (seed?.sources || []).map((url) => ({ url, official: isOfficialHost(hostOf(url)) })),
   };
   const hit = await load(key);
@@ -141,14 +143,14 @@ const CORE: Record<string, Array<[string, RegExp]>> = {
 };
 CORE.freezer = CORE.fridge;
 CORE.robot_vacuum = CORE.vacuum;
-CORE.dryer = CORE.washing;
+CORE.dryer = [CORE.washing[0], CORE.washing[3], CORE.washing[4]];
 const MIN_ROWS = 8;
 
-function missingCore(type: string | null, rows: SpecRow[]): string[] {
+export function missingCore(type: string | null, rows: SpecRow[]): string[] {
   const labels = rows.map((r) => latin(r.label));
   return (CORE[type || ''] || CORE.generic).filter(([, re]) => !labels.some((l) => re.test(l))).map(([n]) => n);
 }
-function isEnough(type: string | null, rows: SpecRow[]): boolean {
+export function isEnough(type: string | null, rows: SpecRow[]): boolean {
   // Qadoq o'lchamlari hisobga kirmaydi: ular xaridorga buyum haqida kam narsa aytadi
   const useful = rows.filter((r) => !/^qadoq/i.test(r.label)).length;
   const missing = missingCore(type, rows).length;
@@ -164,13 +166,16 @@ const HEADER_VALUE = /^(энергоэффективность|энергопо�
  * "Электропитание…"): bunday qiymat ko'rsatilmaydi.
  */
 const SHAPE: Array<[RegExp, (v: string) => boolean]> = [
-  [/ soni$|^(shovqin darajasi|quvvat|siqish tezligi|yuklash hajmi|chang idishi hajmi|kafolat|energiya sarfi|yangilanish chastotasi|xona maydoni|eni|balandligi|chuqurligi|(sovutish|muzlatish) kamerasi hajmi|sovutish quvvati.*|isitish quvvati|elektr sarfi.*|suv sarfi|vesa olchami|ekran diagonali)$/, (v) => /\d/.test(v)],
+  [/ soni$|^(shovqin darajasi|quvvat|siqish tezligi|yuklash hajmi|chang idishi hajmi|suv idishi hajmi|foydali hajm|kafolat|energiya sarfi|yangilanish chastotasi|xona maydoni|eni|balandligi|chuqurligi|(sovutish|muzlatish) kamerasi hajmi|sovutish quvvati.*|isitish quvvati|elektr sarfi.*|suv sarfi|vesa olchami|ekran diagonali)$/, (v) => /\d/.test(v)],
   // Birligi yozilmagan kichik son ("Quvvati: 18") nimani bildirishi noma'lum
   [/^quvvati?$/, (v) => /\d/.test(v) && !/^\d{1,2}$/.test(v)],
   [/^(izoh|kommentariy|sharh)/, () => false],
+  // Ilgari "Операционная система" shu nomga, gramm esa yilga aylanib qolgan edi: saqlangan shunday qatorlar ko'rsatilmaydi
+  [/^tikuv operatsiyalari soni$/, (v) => /^\D{0,4}\d+(?!\.)/.test(v) && !/webos|android|tizen|google/i.test(v)],
+  [/^(sigimi|bug (berish|zarbi))$/, (v) => !/\d yil/.test(v)],
   [/^(umumiy hajm|hajmi)$/, (v) => /\d/.test(v) && !/^\d+\s*-\s*\d{3} litr$/.test(v)],
   [/^ogirligi$/, (v) => /\d/.test(v) && !/["”]/.test(v)],
-  [/^olchamlari$/, (v) => (v.match(/\d+/g) || []).length >= 2],
+  [/^(olchamlari|(ichki|tashqi) blok olchamlari)$/, (v) => (v.match(/\d+/g) || []).length >= 2],
   [/^energiya sinfi$/, (v) => /(^|[^a-z])[a-g]\+{0,3}(?![a-z])/i.test(v) && v.length <= 40 && !/kvt|%/i.test(v)],
   [/^sovutish moddasi$/, (v) => /\br\s?-?\s?\d{2,4}/i.test(v)],
   [/^iqlim sinfi$/, (v) => /^(sn|st|n|t)([\s,/–-]+(sn|st|n|t))*$/i.test(v)],
@@ -539,7 +544,7 @@ let groupsCache: { at: number; list: FillGroup[] } | null = null;
 /** Bozor bazasidagi maishiy texnika: bir model = bitta guruh (do'konlardagi hamma sahifalari bilan) */
 async function fillGroups(): Promise<FillGroup[]> {
   if (groupsCache && Date.now() - groupsCache.at < 30 * 60e3) return groupsCache.list;
-  const rows = await query("SELECT category_key, title, url, ai_found FROM catalog_offers WHERE url <> '' ORDER BY ai_found, id");
+  const rows = await query("SELECT category_key, title, url, ai_found FROM catalog_offers WHERE url <> '' AND url !~* '^https?://([^/]+\\.)?zoodmall\\.' ORDER BY ai_found, id");
   const map = new Map<string, FillGroup>();
   for (const r of rows as any[]) {
     const cls = classifyTitle(r.title);
@@ -621,7 +626,7 @@ export async function fillStatus() {
   const byType: Record<string, { total: number; enough: number }> = {};
   const count = { total: groups.length, enough: 0, partial: 0, empty: 0 };
   for (const g of groups) {
-    const seed = (SEED[g.key.slice(2)]?.rows || []).map(([label, value]) => ({ label, value }));
+    const seed = seedRows(g.key.slice(2));
     const known = mergeSpecs(seed, stored.get(g.key.startsWith('t:') ? g.key.slice(2) : g.key) || [], false);
     const rows = mergeSpecs(known, titleExtras(g), false);
     const t = (byType[g.type] ||= { total: 0, enough: 0 });

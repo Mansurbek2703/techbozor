@@ -8,7 +8,7 @@ import { ALLOWED_DOMAINS } from './serpapi';
 export const UZ_STORE_DOMAINS: string[] = Array.from(
   new Set([
     'uzum.uz', 'texnomart.uz', 'mediapark.uz', 'olcha.uz', 'asaxiy.uz', 'idea.uz', 'elmakon.uz', 'ishonch.uz',
-    'goodzone.uz', 'alifshop.uz', 'beemarket.uz', 'market.yandex.uz', 'zoodmall.uz', 'sello.uz', 'radius.uz',
+    'goodzone.uz', 'alifshop.uz', 'beemarket.uz', 'market.yandex.uz', 'sello.uz', 'radius.uz',
     'macbro.uz', 'creditasia.uz', 'castore.uz', 'glotr.uz', 'allgood.uz', 'openshop.uz', 'maxcom.uz', 'artel.uz', 'shivaki.uz',
     ...ALLOWED_DOMAINS.filter((d) => d.endsWith('.uz')),
   ])
