@@ -168,7 +168,7 @@ body {
   padding: 0 16px;
 }
 
-@media (max-width: 767px) {
+@media (max-width: 1023px) {
   .mp-header .container {
     flex-direction: column;
     align-items: stretch;
@@ -213,7 +213,7 @@ body {
   border: 1px solid #DDE2FB;
   color: var(--mp-indigo-700);
   font-weight: 700;
-  font-size: 14px;
+  font-size: 15.5px;
   cursor: pointer;
   transition: all 0.15s;
   text-decoration: none;
@@ -234,7 +234,7 @@ body {
   border-radius: 13px;
   color: var(--mp-ink-2);
   font-weight: 700;
-  font-size: 14px;
+  font-size: 15.5px;
   text-decoration: none;
   transition: all 0.15s;
 }
@@ -270,7 +270,7 @@ body {
   border: none;
   background: transparent;
   outline: none;
-  font-size: 14.5px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--mp-ink);
   min-width: 0;
@@ -355,7 +355,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
+  font-size: 15.5px;
   box-shadow: 0 4px 12px rgba(245, 158, 11, 0.4);
 }
 
@@ -364,7 +364,7 @@ body {
   min-width: 0;
 }
 .best-info .t {
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -372,7 +372,7 @@ body {
   margin-bottom: 3px;
 }
 .best-info .n {
-  font-size: 16px;
+  font-size: 17.5px;
   font-weight: 700;
   color: var(--mp-ink);
   line-height: 1.35;
@@ -385,7 +385,7 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 700;
   color: var(--mp-ink-2);
   background: #fff;
@@ -431,20 +431,20 @@ body {
   align-items: center;
   gap: 8px;
   font-weight: 800;
-  font-size: 15.5px;
+  font-size: 17px;
   color: var(--mp-ink);
 }
 .pi-sub {
   color: var(--mp-muted-2);
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: 14px;
 }
 .pi-level {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   font-weight: 700;
-  font-size: 12.5px;
+  font-size: 14px;
   padding: 5px 12px;
   border-radius: 999px;
   background: #FEF3F2;
@@ -482,7 +482,7 @@ body {
 .pi-x {
   display: flex;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--mp-muted-2);
   margin-top: 4px;
@@ -503,17 +503,17 @@ body {
   gap: 2px;
 }
 .pf span {
-  font-size: 11px;
+  font-size: 12.5px;
   color: var(--mp-muted);
   font-weight: 600;
 }
 .pf b {
-  font-size: 13.5px;
+  font-size: 15px;
   font-weight: 800;
   color: var(--mp-ink);
 }
 .pf small {
-  font-size: 10.5px;
+  font-size: 12.5px;
   color: var(--mp-muted-2);
 }
 
@@ -529,7 +529,7 @@ body {
 }
 .pi-note {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 14px;
   color: var(--mp-muted);
   flex: 1;
   min-width: 220px;
@@ -542,7 +542,7 @@ body {
   background: #EEF2FF;
   color: var(--mp-indigo-700);
   font-weight: 700;
-  font-size: 13px;
+  font-size: 14.5px;
   padding: 8px 14px;
   border-radius: 11px;
   cursor: pointer;
@@ -586,7 +586,7 @@ body {
   background: #fff;
   color: var(--mp-muted);
   font-weight: 600;
-  font-size: 13px;
+  font-size: 14.5px;
   padding: 6px 12px;
   border-radius: 999px;
   cursor: pointer;
@@ -604,7 +604,7 @@ body {
 .fpill .n {
   background: var(--mp-chip);
   color: var(--mp-muted-2);
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 700;
   padding: 1px 6px;
   border-radius: 999px;
@@ -633,7 +633,7 @@ body {
   width: 75px;
   border: none;
   outline: none;
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 600;
   color: var(--mp-ink);
 }
@@ -641,7 +641,7 @@ body {
   color: var(--mp-muted-2);
 }
 .fprice span {
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--mp-muted);
 }
@@ -651,7 +651,7 @@ body {
   background: #fff;
   color: var(--mp-ink-2);
   font-weight: 700;
-  font-size: 13px;
+  font-size: 14.5px;
   padding: 6px 10px;
   border-radius: 10px;
   outline: none;
@@ -722,7 +722,7 @@ body {
   border: 1px solid var(--mp-line);
   border-radius: 999px;
   padding: 3px 9px;
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--mp-ink-2);
 }
@@ -734,7 +734,7 @@ body {
 }
 
 .rname {
-  font-size: 15px;
+  font-size: 16.5px;
   font-weight: 700;
   color: var(--mp-ink);
   line-height: 1.35;
@@ -750,7 +750,7 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  font-size: 12px;
+  font-size: 13.5px;
   color: var(--mp-muted);
 }
 .rnasiya {
@@ -761,12 +761,12 @@ body {
   margin-top: 6px;
 }
 .nas-ico {
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--mp-muted);
 }
 .nas-chip {
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 700;
   color: var(--mp-indigo-700);
   background: rgba(99, 102, 241, 0.08);
@@ -787,7 +787,7 @@ body {
   color: var(--mp-ink);
 }
 .rprice .price .cur {
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 600;
   color: var(--mp-muted);
   margin-left: 2px;
@@ -800,12 +800,12 @@ body {
   margin-top: 2px;
 }
 .pold .old {
-  font-size: 12.5px;
+  font-size: 14px;
   color: var(--mp-muted-2);
   text-decoration: line-through;
 }
 .pold .disc {
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 800;
   color: var(--mp-green);
   background: var(--mp-green-bg);
@@ -814,7 +814,7 @@ body {
 }
 .inst {
   margin-top: 5px;
-  font-size: 12px;
+  font-size: 13.5px;
   color: var(--mp-indigo-700);
   font-weight: 700;
 }
@@ -856,7 +856,7 @@ body {
   background: var(--mp-accent-grad);
   color: #fff;
   font-weight: 700;
-  font-size: 13.5px;
+  font-size: 15px;
   padding: 10px 16px;
   border-radius: 12px;
   box-shadow: 0 4px 14px rgba(99, 102, 241, 0.28);

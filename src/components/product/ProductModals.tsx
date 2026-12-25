@@ -279,15 +279,18 @@ export function SameModelModal({
   );
 }
 
-/* ---------------------------------------------------------------- YANADA ARZONROQ OLISH (TALAB) */
+/* ---------------------------------------------------------------- YANADA ARZONROQ OLISH (SO'ROV) */
 export function CheaperRequestModal({
   item,
   defaultRegion,
+  defaultDistrict = '',
   onClose,
   onSuccess,
 }: {
   item: SerpProductItem;
   defaultRegion: string;
+  /** Foydalanuvchi profilida tanlangan tuman yoki shahar */
+  defaultDistrict?: string;
   onClose: () => void;
   onSuccess: (message: string) => void;
 }) {
@@ -306,11 +309,10 @@ export function CheaperRequestModal({
 
   useEffect(() => {
     try {
-      const d = localStorage.getItem(`arzon_district_${region}`);
-      if (d && (REGION_DISTRICTS[region] || []).includes(d)) setDistrict(d);
-      else setDistrict('');
+      const saved = region === defaultRegion && defaultDistrict ? defaultDistrict : localStorage.getItem(`arzon_district_${region}`);
+      setDistrict(saved && (REGION_DISTRICTS[region] || []).includes(saved) ? saved : '');
     } catch {}
-  }, [region]);
+  }, [region, defaultRegion, defaultDistrict]);
 
   useEffect(() => {
     if (inTg) fetchMyTelegramPhone().then(setPhone);
@@ -338,7 +340,7 @@ export function CheaperRequestModal({
     e.preventDefault();
     setError(null);
     if (!region) return setError('Viloyatni tanlang');
-    if (!district) return setError('Tumanni tanlang');
+    if (!district) return setError('Tuman yoki shaharni tanlang');
     if (!geo && address.trim().length < 5) return setError('Yetkazish joyini belgilang: joylashuvni yuboring yoki manzilni yozing');
     if (!phone) return setError('Telegram raqamingizni ulang');
     setSending(true);
@@ -364,7 +366,7 @@ export function CheaperRequestModal({
       });
       const data = await res.json();
       if (data.success) {
-        onSuccess(data.message || 'Talabingiz yuborildi!');
+        onSuccess(data.message || 'So‘rovingiz yuborildi!');
       } else {
         if (data.code === 'PHONE_REQUIRED') setPhone(null);
         setError(data.error || 'Xatolik yuz berdi');
@@ -378,28 +380,28 @@ export function CheaperRequestModal({
 
   return (
     <div className={overlay} onClick={onClose}>
-      <div className={`${panel} sm:max-w-md p-5 space-y-4`} onClick={(e) => e.stopPropagation()}>
+      <div className={`${panel} sm:max-w-lg p-5 space-y-4`} onClick={(e) => e.stopPropagation()}>
         <Header icon={<Zap className="w-4 h-4 text-amber-500 fill-amber-500" />} title="Yanada arzonroq olish" sub="Sotuvchilar sizga bundan arzon narx taklif qiladi" onClose={onClose} />
 
         <div className="p-3 rounded-2xl bg-[#F7F8FC] border border-[#E7E9F2]">
-          <div className="text-xs font-extrabold text-[#0F172A] line-clamp-2">{item.title}</div>
-          <div className="text-[11px] text-[#64748B] mt-1 flex items-center gap-1 flex-wrap">
+          <div className="text-base font-bold text-[#0F172A] line-clamp-3">{item.title}</div>
+          <div className="text-sm text-[#64748B] mt-1 flex items-center gap-1 flex-wrap">
             <StoreLink item={item} className="font-bold text-[#4338CA]" /> · <span className="font-bold text-[#0F172A]">{item.price}</span>
           </div>
         </div>
 
         {!inTg ? (
-          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
-            <p className="font-bold">Talab faqat Telegram orqali yuboriladi</p>
+          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-sm text-amber-900 space-y-2">
+            <p className="font-bold">So‘rov faqat Telegram orqali yuboriladi</p>
             <p>Telefon raqamingiz Telegram akkauntingizdan avtomatik olinadi. Ilovani @arzonoling_bot orqali oching.</p>
             <a href="https://t.me/arzonoling_bot" className="inline-block px-3 py-2 rounded-xl bg-[#2AABEE] text-white font-bold">@arzonoling_bot ni ochish</a>
           </div>
         ) : (
-          <form onSubmit={submit} className="space-y-3">
-            <div className="grid grid-cols-2 gap-2">
+          <form onSubmit={submit} className="space-y-4">
+            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-3">
               <label className="space-y-1">
-                <span className="text-[11px] font-bold text-[#334155] flex items-center gap-1"><MapPin className="w-3 h-3" /> Viloyat</span>
-                <select value={region} onChange={(e) => setRegion(e.target.value)} className="w-full px-2.5 py-2.5 rounded-xl bg-white border border-[#DDE2FB] text-xs font-bold">
+                <span className="text-sm font-bold text-[#334155] flex items-center gap-1"><MapPin className="w-4 h-4" /> Viloyat</span>
+                <select value={region} onChange={(e) => setRegion(e.target.value)} className="w-full px-3 h-[52px] rounded-2xl bg-white border border-[#CDD3EA] text-base font-semibold">
                   <option value="">Tanlang</option>
                   {(UZBEKISTAN_REGIONS as string[]).map((r) => (
                     <option key={r} value={r}>{r}</option>
@@ -407,8 +409,8 @@ export function CheaperRequestModal({
                 </select>
               </label>
               <label className="space-y-1">
-                <span className="text-[11px] font-bold text-[#334155]">Tuman</span>
-                <select value={district} onChange={(e) => setDistrict(e.target.value)} disabled={!region} className="w-full px-2.5 py-2.5 rounded-xl bg-white border border-[#DDE2FB] text-xs font-bold disabled:opacity-50">
+                <span className="text-sm font-bold text-[#334155]">Tuman yoki shahar</span>
+                <select value={district} onChange={(e) => setDistrict(e.target.value)} disabled={!region} className="w-full px-3 h-[52px] rounded-2xl bg-white border border-[#CDD3EA] text-base font-semibold disabled:opacity-50">
                   <option value="">Tanlang</option>
                   {(REGION_DISTRICTS[region] || []).map((d) => (
                     <option key={d} value={d}>{d}</option>
@@ -418,39 +420,39 @@ export function CheaperRequestModal({
             </div>
 
             <div className="space-y-1">
-              <span className="text-[11px] font-bold text-[#334155] flex items-center gap-1"><Phone className="w-3 h-3" /> Telefon raqamingiz</span>
+              <span className="text-sm font-bold text-[#334155] flex items-center gap-1"><Phone className="w-4 h-4" /> Telefon raqamingiz</span>
               {phone ? (
                 <div className="px-3 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-sm font-black text-emerald-800">✅ {phone}</div>
               ) : (
-                <button type="button" onClick={connectPhone} disabled={phoneBusy} className="w-full py-2.5 rounded-xl bg-[#2AABEE] text-white text-xs font-extrabold flex items-center justify-center gap-2">
+                <button type="button" onClick={connectPhone} disabled={phoneBusy} className="w-full h-[52px] rounded-2xl bg-[#1E8FCC] text-white text-base font-bold flex items-center justify-center gap-2">
                   {phoneBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Phone className="w-4 h-4" />} Telegram raqamimni ulash
                 </button>
               )}
-              <p className="text-[10px] text-[#94A3B8]">Raqam faqat siz ishlayotgan Telegram akkauntdan olinadi va dastlab sotuvchilarga ko‘rinmaydi.</p>
+              <p className="text-xs text-[#64748B]">Raqam faqat siz ishlayotgan Telegram akkauntdan olinadi va dastlab sotuvchilarga ko‘rinmaydi.</p>
             </div>
 
             <div className="space-y-1.5">
-              <span className="text-[11px] font-bold text-[#334155] flex items-center gap-1"><MapPin className="w-3 h-3" /> Yetkazish joyi</span>
+              <span className="text-sm font-bold text-[#334155] flex items-center gap-1"><MapPin className="w-4 h-4" /> Yetkazish joyi</span>
               {geo ? (
-                <div className="px-3 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 flex items-center justify-between gap-2">
+                <div className="px-3 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-base font-bold text-emerald-800 flex items-center justify-between gap-2">
                   <span>✅ Joylashuv belgilandi</span>
-                  <button type="button" onClick={() => setGeo(null)} className="text-[11px] underline text-emerald-700">O‘chirish</button>
+                  <button type="button" onClick={() => setGeo(null)} className="text-sm underline text-emerald-700">O‘chirish</button>
                 </div>
               ) : (
-                <button type="button" onClick={pickLocation} disabled={geoBusy} className="w-full py-2.5 rounded-xl bg-white border border-[#C7CEFA] text-[#4338CA] text-xs font-extrabold flex items-center justify-center gap-2 disabled:opacity-60">
+                <button type="button" onClick={pickLocation} disabled={geoBusy} className="w-full h-[52px] rounded-2xl bg-white border border-[#C7CEFA] text-[#4338CA] text-base font-bold flex items-center justify-center gap-2 disabled:opacity-60">
                   {geoBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <MapPin className="w-4 h-4" />} Joylashuvimni yuborish
                 </button>
               )}
-              {geoNote && <p className="text-[10px] text-amber-700">{geoNote}</p>}
+              {geoNote && <p className="text-xs text-amber-700">{geoNote}</p>}
               <input
                 type="text"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 maxLength={200}
                 placeholder={geo ? 'Manzil (ixtiyoriy): mahalla, ko‘cha, uy' : 'Yoki manzilni yozing: mahalla, ko‘cha, uy'}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#DDE2FB] text-xs"
+                className="w-full px-4 h-[52px] rounded-2xl bg-white border border-[#CDD3EA] text-base placeholder:text-[#7C879C]"
               />
-              <p className="text-[10px] text-[#94A3B8]">Manzil faqat siz taklifini qabul qilgan sotuvchiga ko‘rsatiladi.</p>
+              <p className="text-xs text-[#64748B]">Manzil faqat siz taklifini qabul qilgan sotuvchiga ko‘rsatiladi.</p>
             </div>
 
             <input
@@ -459,17 +461,17 @@ export function CheaperRequestModal({
               onChange={(e) => setNote(e.target.value)}
               maxLength={300}
               placeholder="Qo‘shimcha istak (ixtiyoriy): rangi, yetkazish muddati…"
-              className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#DDE2FB] text-xs"
+              className="w-full px-4 h-[52px] rounded-2xl bg-white border border-[#CDD3EA] text-base placeholder:text-[#7C879C]"
             />
 
-            <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-900">
-              ⏳ Talab 14 soat amal qiladi. Mos sotuvchilar takliflarini Telegram botga yuboradi.
+            <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-sm font-bold text-amber-900">
+              So‘rov 14 soat ochiq turadi. Takliflar kelganda Telegram bot xabar beradi.
             </div>
 
-            {error && <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-2">{error}</p>}
+            {error && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl p-2">{error}</p>}
 
-            <button type="submit" disabled={sending} className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#6366F1] to-[#4F46E5] text-white font-extrabold text-sm disabled:opacity-60">
-              {sending ? 'Yuborilmoqda…' : '🚀 Talab yuborish'}
+            <button type="submit" disabled={sending} className="w-full h-14 rounded-2xl bg-[#4F46E5] text-white font-bold text-lg disabled:opacity-60">
+              {sending ? 'Yuborilmoqda…' : 'So‘rov yuborish'}
             </button>
           </form>
         )}

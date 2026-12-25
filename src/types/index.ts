@@ -228,6 +228,8 @@ export interface TgUser {
   tgId: string;
   phone: string | null;
   region: string | null;
+  /** Tuman yoki shahar; faqat `region` viloyatiga tegishli */
+  district: string | null;
   username: string;
   firstName: string;
   updatedAt: string;

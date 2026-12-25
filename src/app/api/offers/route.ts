@@ -17,8 +17,9 @@ import {
 import { notifyBuyerAboutNewOffer } from '@/lib/sms';
 import { verifySellerRequest, getTelegramUserFromRequest, isAdmin, offerCodeHash } from '@/lib/seller-auth';
 import { sendTelegramMessage, escapeHtml, getAppUrl, getAdminTelegramIds } from '@/lib/config';
+import { offerForBuyer } from '@/lib/offer-privacy';
 import { adminPanelButton } from '@/lib/admin-auth';
-import { Offer, PurchaseRequest, Seller } from '@/types';
+import { Offer, PurchaseRequest } from '@/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,15 +35,16 @@ function termsLine(o: Offer): string {
   return parts.join(' · ');
 }
 
-async function notifyBuyer(offer: Offer, reqItem: PurchaseRequest, seller: Seller) {
+/** Xaridorga yangi taklif xabari. Sotuvchi nomi yozilmaydi: u faqat taklif qabul qilingach ochiladi. */
+async function notifyBuyer(offer: Offer, reqItem: PurchaseRequest) {
   await notifyBuyerAboutNewOffer(offer, reqItem);
   if (!reqItem.telegramUserId) return;
   const terms = termsLine(offer);
   await sendTelegramMessage(
     reqItem.telegramUserId,
-    `🎉 <b>Talabingizga yangi taklif!</b>\n\n📦 ${escapeHtml(offer.productName)}\n💰 <b>${fmt(offer.price)} so‘m</b>\n🏪 ${escapeHtml(seller.shopName)}\n` +
+    `🎉 <b>So‘rovingizga yangi taklif!</b>\n\n📦 ${escapeHtml(offerForBuyer(offer, reqItem).productName)}\n💰 <b>${fmt(offer.price)} so‘m</b>\n` +
       (terms ? `📋 ${escapeHtml(terms)}\n` : '') +
-      `\nTaklif ma’qul bo‘lsa «Qabul qilaman» tugmasini bosing — shu zahoti sotuvchi bilan raqamlaringiz bir-biringizga ochiladi.`,
+      `\nTaklif ma’qul bo‘lsa «Qabul qilaman» tugmasini bosing — shu zahoti sotuvchi nomi va raqami sizga ochiladi, sizning raqamingiz esa unga yuboriladi.`,
     { reply_markup: { inline_keyboard: [[{ text: 'Taklifni ko‘rish', web_app: { url: `${getAppUrl()}/request/${reqItem.id}` } }]] } }
   );
 }
@@ -92,7 +94,7 @@ export async function POST(request: Request) {
       const res = await confirmPendingOffer(offerId, seller.id, offerCodeHash(seller.id, pending.requestId, code));
       if (!res.ok || !res.offer) return NextResponse.json({ success: false, error: res.error }, { status: 400 });
       const reqItem = await getRequestById(res.offer.requestId);
-      if (reqItem) await notifyBuyer(res.offer, reqItem, seller);
+      if (reqItem) await notifyBuyer(res.offer, reqItem);
       return NextResponse.json({ success: true, data: res.offer, message: 'Taklif tasdiqlandi va xaridorga yuborildi!' });
     }
 
@@ -166,7 +168,7 @@ export async function POST(request: Request) {
     if (tgUser && String(tgUser.userId) === String(seller.telegramId)) {
       const res = await createSentOffer(data);
       if (!res.ok || !res.offer) return NextResponse.json({ success: false, error: res.error }, { status: 409 });
-      await notifyBuyer(res.offer, reqItem, seller);
+      await notifyBuyer(res.offer, reqItem);
       await sendTelegramMessage(
         seller.telegramId,
         `📨 <b>Taklifingiz xaridorga yuborildi</b>\n\n📦 ${escapeHtml(res.offer.productName)}\n💰 ${fmt(price)} so‘m\n🧾 Talab: ${escapeHtml(reqItem.id)}\n\n` +
@@ -244,11 +246,11 @@ export async function PATCH(request: Request) {
       if (by !== 'buyer' && req?.telegramUserId) {
         await sendTelegramMessage(
           req.telegramUserId,
-          `↩️ <b>Sotuvchi bitimni bekor qildi</b>\n\n📦 ${title}\n🏪 ${escapeHtml(offer.sellerShopName)}\n\nTalabingiz qayta ochildi, boshqa takliflardan birini tanlashingiz mumkin.`,
+          `↩️ <b>Sotuvchi bitimni bekor qildi</b>\n\n📦 ${title}\n🏪 ${escapeHtml(offer.sellerShopName)}\n\nSo‘rovingiz qayta ochildi, boshqa takliflardan birini tanlashingiz mumkin.`,
           { reply_markup: { inline_keyboard: [[{ text: 'Takliflarni ko‘rish', web_app: { url: `${getAppUrl()}/request/${offer.requestId}` } }]] } }
         ).catch(() => false);
       }
-      return NextResponse.json({ success: true, data: res.offer, message: 'Bitim bekor qilindi. Talab qayta ochildi.' });
+      return NextResponse.json({ success: true, data: res.offer, message: by === 'buyer' ? 'Bitim bekor qilindi. So‘rovingiz qayta ochildi.' : 'Bitim bekor qilindi. Talab qayta ochildi.' });
     }
 
     if (!isOwner && !admin) {
@@ -288,11 +290,11 @@ export async function PATCH(request: Request) {
             `🤝 <b>Taklifni qabul qildingiz</b>\n\n📦 ${escapeHtml(offer.productName)} — ${fmt(offer.price)} so‘m\n` +
               `🏪 ${escapeHtml(offer.sellerShopName)}\n📞 Sotuvchi: <b>${escapeHtml(offer.sellerPhone)}</b>\n\n` +
               `🔑 Savdo kodingiz: <b>${dealCode}</b>\nBu kodni sotuvchiga faqat tovarni qo‘lingizga olganingizda ayting.`,
-            { reply_markup: { inline_keyboard: [[{ text: 'Talabni ochish', web_app: { url: `${getAppUrl()}/request/${r.id}` } }]] } }
+            { reply_markup: { inline_keyboard: [[{ text: 'So‘rovni ochish', web_app: { url: `${getAppUrl()}/request/${r.id}` } }]] } }
           ).catch(() => false);
         }
       }
-      return NextResponse.json({ success: true, data: res.offer, message: 'Taklif qabul qilindi. Sotuvchi raqami ochildi.' });
+      return NextResponse.json({ success: true, data: res.offer, message: 'Taklif qabul qilindi. Sotuvchi nomi va raqami ochildi.' });
     }
 
     const ok = await updateOfferStatus(offer.id, status);
