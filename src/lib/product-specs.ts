@@ -17,7 +17,7 @@ import { classifyTitle, getAppliance } from './appliances';
 import { getMarketCategory } from './specialties';
 import { attributesOf, facetsFor, type SpecRow } from './smart-filters';
 import seedJson from '../data/model-specs.json';
-import { modelCode, nameKey, sameName } from './model-code';
+import { heaterLitres, isGenericWord, modelCode, nameKey, plusWord, sameName } from './model-code';
 import { normalizeSpec } from './spec-names';
 import { factsFromTitle } from './title-facts';
 import { detectBrand, OTHER_BRAND } from '@/components/product/brand';
@@ -58,11 +58,12 @@ async function load(key: string): Promise<{ at: number; status: Status; data: Sp
   try {
     const [r] = await query('SELECT brand, model, specs, sources, status, updated_at FROM product_specs WHERE product_key = $1', [key]);
     if (!r) return m || null;
-    const sources: SpecSource[] = Array.isArray(r.sources) ? r.sources : [];
+    const saved: SpecSource[] = Array.isArray(r.sources) ? r.sources : [];
+    const sources = fromListing(saved) ? [] : saved;
     const v = {
-      at: new Date(r.updated_at).getTime(),
+      at: fromListing(saved) ? 0 : new Date(r.updated_at).getTime(),
       status: r.status as Status,
-      data: { brand: r.brand, model: r.model, specs: cleanRows(r.specs), sources, source: sources[0]?.url || '', sourceIsOfficial: Boolean(sources[0]?.official), complete: r.status === 'full' },
+      data: { brand: r.brand, model: r.model, specs: storedRows(r), sources, source: sources[0]?.url || '', sourceIsOfficial: Boolean(sources[0]?.official), complete: r.status === 'full' },
     };
     if (v.status !== 'working') remember(key, v);
     return v;
@@ -85,7 +86,7 @@ async function store(key: string, title: string, status: Status, data: SpecsResu
        brand = EXCLUDED.brand, model = EXCLUDED.model, status = EXCLUDED.status, updated_at = now(),
        specs = CASE WHEN EXCLUDED.status = 'working' THEN product_specs.specs ELSE EXCLUDED.specs END,
        sources = CASE WHEN EXCLUDED.status = 'working' THEN product_specs.sources ELSE EXCLUDED.sources END
-     WHERE NOT (product_specs.status = 'full' AND EXCLUDED.status = 'page')`,
+     WHERE NOT (product_specs.status = 'full' AND EXCLUDED.status = 'page' AND product_specs.sources::text !~* '/(katalog|catalog|category|categories|search)[/?#"]')`,
     [key, title.slice(0, 300), data.brand, data.model, JSON.stringify(data.specs), JSON.stringify(data.sources), status]
   ).catch((e) => console.warn('[specs] saqlash:', e?.message));
 }
@@ -96,13 +97,21 @@ const SEED = seedJson as unknown as Record<string, { sources: string[]; rows: Ar
 /** Qo'lda, manba sahifasidan ko'chirilgan parametrlar; do'kondan olinganlari bilan bir xil tekshiruvdan o'tadi */
 export const seedRows = (code: string) => withoutColour(cleanRows((SEED[code]?.rows || []).map(([label, value]) => ({ label, value }))));
 
+/** Turkum yoki qidiruv sahifasi: undagi "parametrlar" bitta mahsulotniki emas */
+const LISTING_URL = /\/(katalog|catalog|category|categories|search)(\/|\?|#|$)/i;
+export const isListingUrl = (url: string): boolean => LISTING_URL.test(url);
+const fromListing = (sources: SpecSource[]) => sources.some((s) => isListingUrl(String(s?.url || '')));
+/** Bazadagi yozuv: turkum sahifasidan yig'ilgan qatorlar (boshqa manbalar bilan aralashgan bo'lsa ham) ishlatilmaydi */
+export const storedRows = (r: { specs: unknown; sources: unknown }): SpecRow[] => (Array.isArray(r.sources) && fromListing(r.sources) ? [] : cleanRows(r.specs));
+
 /** Bir model turli do'konlarda turlicha nomlanadi: ma'lumot brend va to'liq model indeksi bo'yicha saqlanadi */
 export function modelStoreKey(title: string): string | null {
   const m = modelCode(title);
   const brand = detectBrand(title);
   if (brand === OTHER_BRAND) return null;
   const name = m ? null : nameKey(title);
-  return m ? `m:${brand.toLowerCase()}|${m.code}` : name ? `m:${brand.toLowerCase()}|${name}` : null;
+  const litres = m && classifyTitle(title).type?.key === 'water_heater' ? heaterLitres(title) : null;
+  return m ? `m:${brand.toLowerCase()}|${m.code}${litres && !m.code.includes(litres) ? `_${litres}l` : ''}` : name ? `m:${brand.toLowerCase()}|${name}` : null;
 }
 /** Rang aynan shu e'longa tegishli: bir modelning boshqa rangdagi e'lonidan olinmaydi va model bo'yicha saqlanmaydi */
 const withoutColour = (rows: SpecRow[]) => rows.filter((r) => !/^rangi?$/.test(latin(r.label)));
@@ -154,7 +163,9 @@ export function isEnough(type: string | null, rows: SpecRow[]): boolean {
   const useful = rows.filter((r) => !/^qadoq/i.test(r.label)).length;
   const missing = missingCore(type, rows).length;
   // Juda batafsil sahifada (16+ qator) ham ikkitagacha asosiy parametr yozilmagan bo'lishi mumkin
-  return useful >= MIN_ROWS && missing <= (useful >= 2 * MIN_ROWS ? 2 : 1);
+  // Asosiy parametrlaridan kamida bittasi bo'lmagan model (faqat kafolat, mamlakat, og'irlik) to'liq emas
+  const some = missing < (CORE[type || ''] || CORE.generic).length;
+  return some && useful >= MIN_ROWS && missing <= (useful >= 2 * MIN_ROWS ? 2 : 1);
 }
 
 const MAX_ROWS = 60;
@@ -169,6 +180,8 @@ const SHAPE: Array<[RegExp, (v: string) => boolean]> = [
   // Birligi yozilmagan kichik son ("Quvvati: 18") nimani bildirishi noma'lum
   [/^quvvati?$/, (v) => /\d/.test(v) && !/^\d{1,2}$/.test(v)],
   [/^(izoh|kommentariy|sharh)/, () => false],
+  // Ikki kamerali muzlatgichda "Расположение: внутри" nimaniki ekani noma'lum
+  [/^raspolojenie$/, (v) => !/ichkarida|внутри/i.test(v)],
   // Ilgari "Операционная система" shu nomga, gramm esa yilga aylanib qolgan edi: saqlangan shunday qatorlar ko'rsatilmaydi
   [/^tikuv operatsiyalari soni$/, (v) => /^\D{0,4}\d+(?!\.)/.test(v) && !/webos|android|tizen|google/i.test(v)],
   [/^(sigimi|bug (berish|zarbi))$/, (v) => !/\d yil/.test(v)],
@@ -194,6 +207,8 @@ const SHAPE: Array<[RegExp, (v: string) => boolean]> = [
 const fits = (r: SpecRow): boolean => { const l = latin(r.label); return SHAPE.every(([re, ok]) => !re.test(l) || ok(r.value)); };
 
 /** Do'kon nomlari chalkash ("Muzlatgich/Muzlatkich kamerasining hajmi") yoki filtr oralig'i: qaysi kamera ekani noaniq */
+const NOT_PRODUCT = /^(tovar nomi|mahsulot nomi|naimenovanie)|yetkaz|dostavk|olib ketish|samovivoz|^narx|^sena( |$)|^(toshkent|tashkent|samarqand|samarkand|buxoro|andijon|namangan|fargona|xorazm|navoiy|jizzax|sirdaryo|surxondaryo|qashqadaryo|qoraqalpog\S*)( |$)|(^|\s)(viloyat|oblast|shahar|shahr)/;
+const DELIVERY_VALUE = /\d\s*(ish )?(kun|kuni) ichida|\d\s*(rabochi\S* )?(dney|dnya)( |$)|^v techenie/;
 const AMBIGUOUS = /^(muzlatgich kamerasining hajmi|muzlatkich kamerasining hajmi|muzlatgichi hajmi|sovutgichi hajmi)$/;
 
 export function cleanRows(list: unknown): SpecRow[] {
@@ -218,8 +233,10 @@ export function cleanRows(list: unknown): SpecRow[] {
     // Tavsifdagi bo'lim sarlavhasi qiymat bo'lib qolmasin; sarf har doim son bilan yoziladi
     if (HEADER_VALUE.test(row.value) || (row.label === 'Energiya sarfi' && !/\d/.test(row.value))) continue;
     // Do'kon e'loni va uzun reklama gaplari parametr emas
-    if (/^([\d*•«(]|наличие|название|работаем с|импортная сборка|преимущества|документация|микроволновая печь)/i.test(row.label) || (/[а-яё]/i.test(row.label) && row.value.length > 70)) continue;
+    if (/^((?!3d(?![a-zа-я]))[\d*•«(]|наличие|название|работаем с|импортная сборка|преимущества|документация|микроволновая печь)/i.test(row.label) || (/[а-яё]/i.test(row.label) && row.value.length > 70)) continue;
     if (/\d\s*(?:сум|cум|so.m|sum|у\.е)/i.test(row.value)) continue;
+    // Yetkazib berish va narx matni: "Toshkent shahri: 72 soat ichida", "Tovar nomi: Narxi"
+    if (NOT_PRODUCT.test(latin(row.label)) || DELIVERY_VALUE.test(latin(row.value)) || /^(narxi?|sena)$/.test(latin(row.value))) continue;
     if (!fits(row) || /^0( |$)(kg|litr)?/.test(row.value) || /технические характеристики/i.test(row.value)) continue;
     if (AMBIGUOUS.test(latin(row.label)) || /\d.*(dan kam|dan kop)$/.test(latin(row.value))) continue;
     const k = latin(row.label);
@@ -331,24 +348,30 @@ async function fromWeb(title: string, pageUrl: string, missing: string[], known:
   };
 }
 
+const LOOKALIKE: Record<string, string> = { а: 'a', в: 'b', е: 'e', к: 'k', м: 'm', н: 'h', о: 'o', р: 'p', с: 'c', т: 't', х: 'x' };
 /** Sahifa sarlavhasida aynan shu model yozilganmi: katalog yoki boshqa mahsulot sahifasidan parametr olinmaydi */
-function pageIsAbout(html: string, title: string): boolean {
+export function pageIsAbout(html: string, title: string): boolean {
   const m = modelCode(title);
-  const texts = Array.from(html.matchAll(/<(?:title|h1)[^>]*>([\s\S]*?)<\/(?:title|h1)>/gi)).map((x) => x[1].replace(/<[^>]+>/g, ' '));
+  const texts = Array.from(html.matchAll(/<(?:title|h1)[^>]*>([\s\S]*?)<\/(?:title|h1)>/gi)).map((x) => plusWord(x[1].replace(/<[^>]+>/g, ' ').replace(/&#x2f;/gi, '/').replace(/&#x27;/gi, "'").trim()));
   if (!m) {
     if (nameKey(title)) return texts.some((t) => sameName(t, title));
     // Brendi noma'lum yoki raqamsiz nom: sarlavhada shu nomning kamida to'rtdan uch qismi bo'lishi kerak
-    const mine = tokens(title).filter((w) => w !== '|' && w.length > 1);
+    const words = tokens(title).filter((w) => w !== '|' && w.length > 1);
+    const named = words.filter((w) => !isGenericWord(w));
+    const mine = named.length >= 2 ? named : words;
     return texts.some((t) => { const theirs = new Set(tokens(t)); return mine.filter((w) => theirs.has(w)).length >= mine.length * 0.75 && mine.every((w) => !/\d/.test(w) || theirs.has(w)); });
   }
-  const heads = texts.map((t) => t.toLowerCase().replace(/[^a-z0-9]/g, ''));
-  return heads.some((h) => {
-    const i = h.indexOf(m.code);
-    // "hd276fn" sahifasi "hd276fnd" bo'lib chiqmasin
-    const rest = i >= 0 ? h.slice(i + m.code.length) : '';
-    if (/^(pro|max|plus|lite|ultra)/.test(rest)) return false; // "55E7Q" sahifasi "55E7Q Pro" bo'lib chiqmasin
-    return i >= 0 && !/^(nd|d)(?![a-z]*x)/.test(h.slice(i + m.code.length, i + m.code.length + 3));
-  });
+  // Suv isitgichning boshqa litrli sahifasi — boshqa buyum
+  const litres = classifyTitle(title).type?.key === 'water_heater' ? heaterLitres(title) : undefined;
+  const sameSize = (t: string) => { const l = litres === undefined ? null : heaterLitres(t); return !l || l === litres || m.code.includes(l); };
+  const code = new RegExp(m.code.split('').join('[^a-z0-9]*'), 'g');
+  // Kirillcha yozilgan indeks ham tanib olinadi: "АС2729" (o'xshash harflar) va "АК-10 ГП" (talaffuzi)
+  const heads = texts.filter(sameSize).flatMap((t) => [t.toLowerCase(), t.toLowerCase().replace(/[авекмнорстх]/g, (c) => LOOKALIKE[c]), latin(t)]);
+  return heads.some((h) => Array.from(h.matchAll(code)).some((x) => {
+    const rest = h.slice((x.index || 0) + x[0].length);
+    // "55E7Q" sahifasi "55E7Q Pro", "hd276fn" sahifasi "hd276fnd" bo'lib chiqmasin
+    return !/^[^a-z0-9]*(pro|max|plus|lite|ultra)(?![a-z])/.test(rest) && !/^(nd|d)(?![a-z]*x)/.test(rest);
+  }));
 }
 
 /** Aynan shu model boshqa do'konlarda: bozor bazasi va jonli qidiruvdan mahsulot sahifalari (AI'siz) */
@@ -361,7 +384,7 @@ async function sameModelPages(title: string, type: string | null, ownUrl: string
     hasDb()
       ? query(
           `SELECT title, url FROM catalog_offers
-            WHERE url <> '' AND NOT ai_found AND regexp_replace(lower(title), '[^a-z0-9]', '', 'g') LIKE $1 LIMIT 40`,
+            WHERE url <> '' AND NOT ai_found AND regexp_replace(replace(lower(title), '+', 'plus'), '[^a-z0-9]', '', 'g') LIKE $1 LIMIT 40`,
           [`%${model.code}%`]
         ).catch(() => [])
       : [],
@@ -393,7 +416,8 @@ async function gather(title: string, url: string, category: string | null, store
   const sources: SpecSource[] = [];
 
   if (url) {
-    const page = await fetchPageHtml(url);
+    const own = isListingUrl(url) ? null : await fetchPageHtml(url);
+    const page = own && pageIsAbout(own.html, title) ? own : null;
     const pairs = page ? extractSpecPairs(page.html) : [];
     const text = page ? specsText(page.html) : null;
     if (page && text && hasAnthropic()) {
@@ -449,11 +473,11 @@ async function gather(title: string, url: string, category: string | null, store
     if (web.source.official) sources.unshift(web.source); else sources.push(web.source);
   }
 
-  const complete = rows.length >= 4;
+  const settled = rows.length >= 4;
   const facts = factsFromTitle(title, category);
   // Turi, brendi va modeli har doim ko'rinadi; qolgan sarlavha ma'lumotlari faqat sahifalardan kam topilganda qo'shiladi
   const head = facts.filter((f) => ['Mahsulot turi', 'Brend', 'Model'].includes(f.label));
-  rows = mergeSpecs(complete ? head : facts, rows, true);
+  rows = mergeSpecs(settled ? head : facts, rows, true);
   return {
     brand: brand || facts.find((f) => f.label === 'Brend')?.value || '',
     model,
@@ -461,7 +485,7 @@ async function gather(title: string, url: string, category: string | null, store
     sources,
     source: sources[0]?.url || '',
     sourceIsOfficial: Boolean(sources[0]?.official),
-    complete,
+    complete: isEnough(type, rows),
   };
 }
 
@@ -476,7 +500,7 @@ export async function getProductSpecs(title: string, url: string, category: stri
   const hit = await load(key);
   const facts = factsFromTitle(title, category);
   // Turi va brendi har doim ko'rinadi (eski yozuvda brend o'rnida mamlakat turgan bo'lishi mumkin)
-  if (hit?.status === 'full' && Date.now() - hit.at < ttlOf(hit.data)) return { data: { ...hit.data, specs: mergeSpecs(facts.filter((f) => ['Mahsulot turi', 'Brend', 'Model'].includes(f.label)), hit.data.specs, true) }, pending: false };
+  if (hit?.status === 'full' && Date.now() - hit.at < ttlOf(hit.data)) return { data: { ...hit.data, complete: isEnough(classifyTitle(title).type?.key || getAppliance(category)?.key || null, hit.data.specs), specs: mergeSpecs(facts.filter((f) => ['Mahsulot turi', 'Brend', 'Model'].includes(f.label)), hit.data.specs, true) }, pending: false };
   const partial: SpecsResult = {
     brand: hit?.data.brand || '', model: hit?.data.model || '', specs: mergeSpecs(hit?.data.specs || [], facts, false),
     sources: hit?.data.sources || [], source: hit?.data.source || '', sourceIsOfficial: Boolean(hit?.data.sourceIsOfficial), complete: false,
@@ -493,7 +517,8 @@ export async function getProductSpecs(title: string, url: string, category: stri
       await store(key, title, 'working', partial);
       try {
         const data = await gather(title, url, category, hit?.data || null);
-        if (data.complete) await store(key, title, 'full', data);
+        // Yetarli qatori bor natija saqlanadi (muddati ttlOf bo'yicha); "complete" esa xaridorga to'liq ekanini bildiradi
+        if (data.specs.filter((r) => !['Mahsulot turi', 'Brend', 'Model'].includes(r.label)).length >= 4) await store(key, title, 'full', data);
         else {
           FAILED.set(key, { at: Date.now(), data });
           if (FAILED.size > 1000) FAILED.delete(FAILED.keys().next().value as string);
@@ -524,8 +549,13 @@ export async function getKnownSpecs(items: Array<{ title: string; url: string }>
         if (model.rows.length >= MIN_ROWS) { out[it.title] = mergeSpecs(hit?.data.specs || [], model.rows, false); continue; }
         if (hit && hit.status !== 'working' && Date.now() - hit.at < ttlOf(hit.data)) { out[it.title] = mergeSpecs(hit.data.specs, model.rows, false); continue; }
         if (hit?.status === 'working') continue;
-        const page = await fetchPageHtml(it.url, 6000);
-        if (!page) continue;
+        const page = isListingUrl(it.url) ? null : await fetchPageHtml(it.url, 6000);
+        if (!page || !pageIsAbout(page.html, it.title)) {
+          if (model.rows.length) out[it.title] = model.rows;
+          // Boshqa buyum sahifasi: har qidiruvda qayta ochilmasin
+          if (!hit && (page || isListingUrl(it.url))) await store(key, it.title, 'page', { brand: '', model: '', specs: [], sources: [], source: '', sourceIsOfficial: false, complete: false });
+          continue;
+        }
         const specs = cleanRows(extractSpecPairs(page.html));
         out[it.title] = mergeSpecs(specs, model.rows, false);
         const source = { url: page.url, official: isOfficialHost(hostOf(page.url)) };
@@ -537,29 +567,76 @@ export async function getKnownSpecs(items: Array<{ title: string; url: string }>
 }
 
 // ---------------------------------------------------------------- bozor bazasini API'siz to'ldirish
-interface FillGroup { key: string; title: string; type: string; urls: string[]; offers: number }
+export interface FillGroup {
+  key: string; title: string; type: string; urls: string[]; offers: number;
+  /** Shu model ilgari qaysi kalitlar bilan saqlangan bo'lishi mumkin (faqat boshqa modelga tegishli bo'lmaganlari) */
+  aliases: string[];
+}
 let groupsCache: { at: number; list: FillGroup[] } | null = null;
 
 /** Bozor bazasidagi maishiy texnika: bir model = bitta guruh (do'konlardagi hamma sahifalari bilan) */
 async function fillGroups(): Promise<FillGroup[]> {
   if (groupsCache && Date.now() - groupsCache.at < 30 * 60e3) return groupsCache.list;
   const rows = await query("SELECT category_key, title, url, ai_found FROM catalog_offers WHERE url <> '' AND url !~* '^https?://([^/]+\\.)?zoodmall\\.' ORDER BY ai_found, id");
+  const list = groupModels(rows as any[]);
+  groupsCache = { at: Date.now(), list };
+  return list;
+}
+
+export function groupModels(rows: Array<{ category_key: string | null; title: string; url: string }>): FillGroup[] {
   const map = new Map<string, FillGroup>();
-  for (const r of rows as any[]) {
+  const owners = new Map<string, Set<string>>();
+  const regions = new Map<string, Set<string>>();
+  for (const r of rows) {
     const cls = classifyTitle(r.title);
     if (cls.kind === 'accessory') continue;
     const type = cls.type || classifyTitle(getMarketCategory(r.category_key)?.label || '').type;
     if (!type?.household) continue;
     const key = modelStoreKey(r.title) || `t:${keyOf(r.title)}`;
-    const g = map.get(key) || { key, title: r.title, type: type.key, urls: [], offers: 0 };
+    const g = map.get(key) || { key, title: r.title, type: type.key, urls: [], offers: 0, aliases: [] };
     g.offers++;
+    const region = regionKey(r.title);
+    if (region && !oldKeys(r.title).includes(region)) regions.set(key, (regions.get(key) || new Set<string>()).add(region));
+    for (const old of [...oldKeys(r.title), ...(region ? [region] : [])]) {
+      if (old === key || `t:${old}` === key) continue;
+      const o = owners.get(old) || new Set<string>();
+      owners.set(old, o.add(key));
+      if (!g.aliases.includes(old)) g.aliases.push(old);
+    }
     if (!g.urls.includes(r.url)) g.urls.push(r.url);
     map.set(key, g);
   }
+  // Bir eski kalitga bir necha model tushgan bo'lsa, undagi qatorlar qaysi biriniki ekani noma'lum — olinmaydi
+  for (const g of Array.from(map.values())) g.aliases = g.aliases.filter((a) => owners.get(a)?.size === 1 && !map.has(a) && !((regions.get(g.key)?.size || 0) > 1 && regions.get(g.key)?.has(a)));
   // Ko'p do'konda bor modellar birinchi
-  const list = Array.from(map.values()).sort((a, b) => b.offers - a.offers || a.key.localeCompare(b.key));
-  groupsCache = { at: Date.now(), list };
-  return list;
+  return Array.from(map.values()).sort((a, b) => b.offers - a.offers || a.key.localeCompare(b.key));
+}
+
+/**
+ * Oldingi versiya shu sarlavhani saqlagan kalitlar: to'liq sarlavha va "Pro/Max" ajratilmagan model indeksi.
+ * O'lcham qo'shilgan eski indekslar olinmaydi: ularda boshqa hajmdagi buyum bo'lishi mumkin. Bozor belgisi (EU) qo'shilgani
+ * faqat modelning yagona shunday kaliti bo'lsa o'qiladi (groupModels).
+ */
+export function oldKeys(title: string): string[] {
+  const m = modelCode(title, false);
+  const brand = detectBrand(title);
+  // Suv isitgich: hajmsiz eski indeks 80 va 100 litrlikka umumiy edi, "rwh2080l" esa aynan shu hajmniki
+  const litres = modelStoreKey(title)?.match(/_(\d+l)$/)?.[1];
+  if (m && litres) return [keyOf(title), `m:${brand.toLowerCase()}|${m.code}${litres}`];
+  return [keyOf(title), ...(m && brand !== OTHER_BRAND ? [`m:${brand.toLowerCase()}|${m.code}`] : [])];
+}
+const regionKey = (title: string): string | null => {
+  const m = modelCode(title, false, true);
+  const brand = detectBrand(title);
+  return m && brand !== OTHER_BRAND && !/_\d+l$/.test(modelStoreKey(title) || '') ? `m:${brand.toLowerCase()}|${m.code}` : null;
+};
+
+/** Model uchun saqlangan hamma qatorlar: yangi kalit, keyin eski kalitlar */
+export function rowsOfGroup(g: FillGroup, read: (key: string) => SpecRow[]): SpecRow[] {
+  const own = g.key.startsWith('t:');
+  let rows = own ? read(g.key.slice(2)) : withoutColour(read(g.key));
+  if (!own) for (const a of g.aliases) rows = mergeSpecs(rows, withoutColour(read(a)), false);
+  return rows;
 }
 
 /** Nomda yozilgan texnik qiymatlar (diagonal, hajm, BTU). Turi, brendi va modeli parametr hisobiga qo'shilmaydi */
@@ -573,17 +650,23 @@ export async function fillStep(offset: number, limit: number, force = false) {
       const own = g.key.startsWith('t:');
       const key = own ? g.key.slice(2) : g.key;
       const hit = await load(key);
-      const before = own ? hit?.data.specs || [] : (await loadModel(g.title)).rows;
+      // Eski kalitlardagi ma'lumot yangi kalitga ko'chiriladi
+      const old = new Map<string, SpecsResult>();
+      if (!own) for (const a of g.aliases.slice(0, 40)) { const h = await load(a); if (h && h.status !== 'working' && h.data.specs.length) old.set(a, h.data); }
+      const known = rowsOfGroup(g, (k) => (k === key ? hit?.data.specs : old.get(k)?.specs) || []);
+      const moved = known.length > (own ? hit?.data.specs.length || 0 : withoutColour(hit?.data.specs || []).length);
+      const before = mergeSpecs(seedRows(g.key.slice(2)), known, false);
       const facts = titleExtras(g);
-      if (!force && isEnough(g.type, mergeSpecs(before, facts, false))) return { key: g.key, rows: before.length, enough: true };
-      let rows = own ? hit?.data.specs || [] : withoutColour(hit?.data.specs || []);
+      if (!force && !moved && isEnough(g.type, mergeSpecs(before, facts, false))) return { key: g.key, rows: before.length, enough: true };
+      let rows = known;
       const sources = [...(hit?.data.sources || [])];
+      if (moved) for (const d of Array.from(old.values())) for (const s of d.sources) if (!sources.some((x) => x.url === s.url)) sources.push(s);
       const perHost = new Map<string, number>();
       let read = 0;
       for (const url of g.urls) {
-        if (/\/(katalog|catalog|category|categories|search)(\/|\?|$)/i.test(url)) continue; // turkum sahifasi — mahsulot emas
+        if (isListingUrl(url)) continue; // turkum sahifasi — mahsulot emas
         const host = hostOf(url);
-        if (read >= 6 || isEnough(g.type, mergeSpecs(rows, facts, false))) break;
+        if (read >= 6 || isEnough(g.type, mergeSpecs(moved ? before : rows, facts, false)) || isEnough(g.type, mergeSpecs(rows, facts, false))) break;
         if ((perHost.get(host) || 0) >= 3) continue;
         perHost.set(host, (perHost.get(host) || 0) + 1);
         read++;
@@ -619,14 +702,14 @@ const readable = (t: string) => t.replace(/&amp;/g, '&').replace(/&#0?39;/g, "'"
 export async function fillStatus() {
   const groups = await fillGroups();
   const stored = new Map<string, SpecRow[]>(
-    (await query("SELECT product_key, specs FROM product_specs WHERE status <> 'working'")).map((r: any) => [r.product_key, cleanRows(r.specs)])
+    (await query("SELECT product_key, specs, sources FROM product_specs WHERE status <> 'working'")).map((r: any) => [r.product_key, storedRows(r)])
   );
   const left: Array<{ key: string; title: string; type: string; offers: number; rows: number; missing: string[]; urls: string[] }> = [];
   const byType: Record<string, { total: number; enough: number }> = {};
   const count = { total: groups.length, enough: 0, partial: 0, empty: 0 };
   for (const g of groups) {
     const seed = seedRows(g.key.slice(2));
-    const known = mergeSpecs(seed, stored.get(g.key.startsWith('t:') ? g.key.slice(2) : g.key) || [], false);
+    const known = mergeSpecs(seed, rowsOfGroup(g, (k) => stored.get(k) || []), false);
     const rows = mergeSpecs(known, titleExtras(g), false);
     const t = (byType[g.type] ||= { total: 0, enough: 0 });
     t.total++;

@@ -375,7 +375,7 @@ test('model kaliti: o‘lcham va bozor belgisi model emas; Pro alohida; bir nomn
   assert.strictEqual(modelCode('Midea Cold Low Voltage 145V-265V - 18'), null);
   assert.notStrictEqual(modelCode('Hisense 55E7Q Pro televizor').code, modelCode('Hisense 55E7Q').code);
   assert.strictEqual(modelCode('Shivaki US55H3501 Ultra HD 4K').code, 'us55h3501');
-  assert.strictEqual(nameKey('Швейная машина Janome 2077'), nameKey('Janome 2077 Tikuv mashinasi'));
+  assert.strictEqual(nameKey('Кондиционер Gree Bora 12'), nameKey('Gree Bora 12 konditsioner')); assert(nameKey('Кондиционер Gree Bora 12'));
   assert.notStrictEqual(nameKey('Кондиционер Gree Bora 12'), nameKey('Кондиционер Gree Bora Inverter 12'));
   assert(sameName('Купить кондиционер Gree Bora 12 белый в Ташкенте', 'Konditsioner Gree Bora 12'));
   assert(!sameName('Кондиционер Gree Bora 12 Inverter', 'Konditsioner Gree Bora 12'));
@@ -413,6 +413,71 @@ test('yopilgan do‘kon havolasi (zoodmall) natijalarga chiqmaydi', () => {
     it('Muzlatgich Artel HD 276 FN oq', 3100000, 'Texnomart', 'https://texnomart.uz/product/detail/1/', 'serpapi'),
   ], { ...q.ruleIntent('Artel HD 276 muzlatgich'), source: 'llm' });
   assert.deepStrictEqual(r.items.map((x) => x.source), ['Texnomart']);
+});
+
+test('model kaliti: "X10+" va "X10", "2 Pro+" va "2 Pro", 80 va 100 litrli isitgich — alohida; A+ sinfi indeks emas', () => {
+  const { modelStoreKey: k } = lib('product-specs');
+  const { modelCode, plusWord } = lib('model-code');
+  assert.notStrictEqual(k('Робот-пылесос Xiaomi Robot Vacuum X10+'), k('Робот-пылесос Xiaomi Robot Vacuum X10'));
+  assert.strictEqual(k('Робот-пылесос Xiaomi Robot Vacuum X10+'), k('Robot changyutgich Xiaomi Robot Vacuum X10 Plus'));
+  assert.notStrictEqual(k('Xiaomi Robot Vacuum 2 Pro+'), k('Xiaomi Robot Vacuum 2 Pro'));
+  assert.notStrictEqual(k('Водонагреватель Royal R WH 2.0 80L'), k('Водонагреватель Royal R WH 2.0 100L'));
+  assert.strictEqual(plusWord('Холодильник Artel HD276FN A+ белый'), 'Холодильник Artel HD276FN A+ белый');
+  assert.strictEqual(modelCode('Philips AC2729/10 2 in 1 iqlim kompleksi').code, 'ac272910');
+});
+
+test('parametrlar: turkum sahifasi va undan saqlangan qatorlar ishlatilmaydi; sahifa aynan shu model haqida bo‘lishi shart', () => {
+  const { isListingUrl, storedRows, pageIsAbout } = lib('product-specs');
+  const bad = 'https://texnomart.uz/katalog/kondicionery-split-sistemy/';
+  assert(isListingUrl(bad) && isListingUrl('https://mediapark.uz/products/category/morozilniki-910/morozilniki-artel-179') && !isListingUrl('https://texnomart.uz/product/detail/87198/'));
+  const specs = [{ label: 'Elektr sarfi', value: '1200/955 Vt' }];
+  assert.deepStrictEqual(storedRows({ specs, sources: [{ url: bad, official: false }] }), []);
+  assert.strictEqual(storedRows({ specs, sources: [{ url: 'https://texnomart.uz/product/detail/1/', official: false }] }).length, 1);
+  const h1 = (t) => `<h1 class="x">${t}</h1>`;
+  assert(!pageIsAbout(h1('Split-tizim kondisionerlar'), 'Konditsioner Samsung AR18TSGYAWKU'));
+  assert(pageIsAbout(h1('Goodwell GW-1600BI Dispenseri'), 'Goodwell GW-1600BI Dispenseri'));
+  assert(pageIsAbout(h1('Климатический комплекс 2 в 1 Philips АС2729/10'), 'Philips AC2729/10 2 in 1 iqlim kompleksi'));
+  assert(pageIsAbout(h1('Газовая плита Vesta AK-10 ГП, серый'), 'Gazovaya plita Vesta AK-10 GP'));
+  assert(!pageIsAbout(h1('Холодильник Artel HD276FND'), 'Холодильник Artel HD276FN'));
+  assert(!pageIsAbout(h1('Водонагреватель Royal R WH 2.0 100L'), 'Водонагреватель Royal R WH 2.0 80L'));
+  assert(!pageIsAbout(h1('Робот-пылесос Xiaomi Robot Vacuum X10+'), 'Робот-пылесос Xiaomi Robot Vacuum X10'));
+});
+
+test('parametrlar: yetkazib berish va narx matni parametr emas; blender motori "siqish tezligi" emas', () => {
+  const clean = (rows) => lib('product-specs').cleanRows(rows.map(([label, value]) => ({ label, value }))).map((r) => `${r.label}=${r.value}`);
+  assert.deepStrictEqual(clean([['Toshkent shahri', '72 soat ichida'], ['Viloyatlar', '5–7 kun ichida'], ['Tovar nomi', 'Narxi'], ['Доставка', 'бесплатно'], ['Quvvat', '85 Vt']]), ['Quvvat=85 Vt']);
+  assert.deepStrictEqual(clean([['Скорость вращения', '28000 об/мин']]), ['Aylanish tezligi=28000 ayl/daq']);
+  assert.deepStrictEqual(clean([['Siqish tezligi', '28000'], ['Расположение', 'внутри']]), ['Aylanish tezligi=28000']);
+  assert.deepStrictEqual(clean([['Скорость вращения', '1400 об/мин'], ['Расположение', 'отдельно стоящая'], ['3D', 'нет']]), ['Siqish tezligi=1400 ayl/daq', 'O‘rnatish turi=Alohida turadigan', '3D=Yo‘q']);
+});
+
+test('parametrlar: faqat kafolat, mamlakat va og‘irlik bilan model to‘liq hisoblanmaydi', () => {
+  const { isEnough } = lib('product-specs');
+  const rows = (...l) => l.map((label) => ({ label, value: '1' }));
+  const weak = ['Kafolat', 'Ishlab chiqarilgan mamlakat', 'Og‘irligi', 'Seriya', 'Korpus materiali', 'Rangi', 'Komplekt', 'Displey', 'Taymer'];
+  for (const t of ['hair', 'sewing', 'iron', 'toaster', 'ac']) assert(!isEnough(t, rows(...weak)), t);
+  assert(isEnough('hair', rows(...weak, 'Quvvat')));
+  assert(!isEnough('sewing', rows('Quvvat', 'Kafolat', 'Og‘irligi')));
+});
+
+test('parametrlar: eski kalitdagi ma’lumot yangi kalitga faqat bitta modelniki bo‘lsa ko‘chadi', () => {
+  const { groupModels, rowsOfGroup } = lib('product-specs');
+  const offers = ['Кондиционер Gree Bora 12', 'Gree Bora 12 konditsioner', 'Робот-пылесос Xiaomi Robot Vacuum S40C EU, white', 'Телевизор Hisense 55E7Q', 'Телевизор Hisense 55E7Q Pro', 'Водонагреватель Royal R WH 2.0 80L']
+    .map((title, i) => ({ category_key: null, title, url: `https://texnomart.uz/product/detail/${i}/` }));
+  const groups = groupModels(offers);
+  const of = (t) => groups.find((g) => g.title === t);
+  const db = { 'gree bora 12 konditsioner': [{ label: 'Quvvat', value: '1085 Vt' }, { label: 'Rangi', value: 'Oq' }], 'm:xiaomi|s40ceu': [{ label: 'Quvvat', value: '45 Vt' }], 'm:hisense|55e7q': [{ label: 'Quvvat', value: '200 Vt' }] };
+  const rows = (t) => rowsOfGroup(of(t), (k) => db[k] || []).map((r) => `${r.label}=${r.value}`);
+  assert.deepStrictEqual(rows('Кондиционер Gree Bora 12'), ['Quvvat=1085 Vt']);
+  assert.deepStrictEqual(rows('Робот-пылесос Xiaomi Robot Vacuum S40C EU, white'), ['Quvvat=45 Vt']);
+  assert.deepStrictEqual(rows('Телевизор Hisense 55E7Q Pro'), []);
+  // Hajmsiz eski kalit (80 va 100 litrlikka umumiy) o'qilmaydi, hajmi yozilgani o'qiladi
+  assert.deepStrictEqual(of('Водонагреватель Royal R WH 2.0 80L').aliases.filter((a) => a.startsWith('m:')), ['m:royal|rwh2080l']);
+});
+
+test('market.beeline.uz sahifasi o‘qishga ruxsat etilgan do‘konlar qatorida', () => {
+  assert(lib('page-text').allowedPageUrl('https://market.beeline.uz/product/1'));
+  assert.strictEqual(lib('page-text').allowedPageUrl('https://market.beeline.uz.evil.com/product/1'), null);
 });
 
 let ok = 0;

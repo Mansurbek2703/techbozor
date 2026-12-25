@@ -409,6 +409,7 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   if (name) l = name;
   // Muzlatgichlarda "Расположение: снизу" — muzlatish kamerasi qayerda
   if (/^(расположение|joylashuvi)$/.test(low) && /^(снизу|сверху|сбоку|pastda|yuqorida|yonda)$/i.test(v)) l = 'Muzlatish kamerasi joylashuvi';
+  if (/^(расположение|joylashuvi)$/.test(low) && /отдельно|встраив|alohida|o.rnatiladigan/i.test(v)) l = 'O‘rnatish turi';
   // "Производитель: Узбекистан" — brend emas, mamlakat
   if (l === 'Brend' && COUNTRY.test(v)) l = 'Ishlab chiqarilgan mamlakat';
   // "Энергопотребление: класс A+" — sarf emas, sinf
@@ -419,6 +420,8 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   // Kafolat va xizmat muddatida "1 г" — gramm emas, yil
   if (/^(kafolat|xizmat muddati)/i.test(l)) v = v.replace(/(\d) g(?![a-z])/g, '$1 yil');
   if (l === 'Kompressor turi' && /^\d+( dona)?$/.test(v)) l = 'Kompressorlar soni';
+  // Kir mashinasi 2 000 dan tez siqmaydi: "Скорость вращения 28000" — blender yoki changyutgich motori
+  if (l === 'Siqish tezligi' && Number((v.replace(/(\d)\s(?=\d{3})/g, '$1').match(/\d+/) || [0])[0]) > 2000) l = 'Aylanish tezligi';
   if (l === 'Iqlim sinfi') v = v.replace(/^класс\s+/i, '');
   if (l === 'Energiya sinfi') v = v.replace(/^(klass|класс)\s+/i, '');
   if (axes && /\d/.test(v)) v = `${v} (${axes})`;
