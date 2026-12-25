@@ -454,7 +454,7 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   // Uy texnikasi sekundiga o'nlab kub havo haydamaydi: "800 м³/с" — soatiga
   if (/^(havo oqimi|unumdorligi|so‘rish quvvati)$/i.test(l)) v = v.replace(/^(\d{2,}(?:[.,]\d+)?)\s*(?:m|м)[³3ᵌ]\s*\/\s*(?:s|с)(?:ek|ек)?\.?$/i, '$1 m³/soat');
   if (btu && (/^(sovutish|isitish) quvvati$/i.test(l) || /^btu$/i.test(l))) l = `${/^btu$/i.test(l) ? 'Sovutish quvvati' : l} (BTU)`;
-  if (/BTU/.test(l)) v = v.replace(/^0(?=\d[ .]?\d{3})/, '');
+  if (/BTU/.test(l + v)) v = v.replace(/^0(?=\d(?:[ .]?\d{3}|\s*BTU|$))/, '');
   if (l === 'Havo oqimi' && /^\d+$/.test(v)) v = /м\s*[3³ᵌ]/i.test(label) ? `${v} m³/soat` : v;
   // "Quvvati: 12 BTU" — konditsionerning sovutish quvvati
   if (/^quvvat(i|)$/i.test(l) && /btu/i.test(v)) { l = 'Sovutish quvvati (BTU)'; const n = v.match(/\d[\d ]*/)?.[0].replace(/ /g, '') || ''; v = n.length <= 2 ? `${n} 000` : n.replace(/(\d)(?=(\d{3})+$)/g, '$1 '); }
