@@ -346,6 +346,15 @@ export function requestedSizes(rawQuery: string): string[] {
   return Array.from(out).slice(0, 3);
 }
 
+const LITRES = /(\d{1,4})\s*(?:litr\w*|литр[а-яё]*|l|л)(?![a-zа-яё0-9])/i;
+/** "muzlatgich 300 litr" → 300; boshqa so'rovda null */
+export const litresAsked = (rawQuery: string): number | null => Number(String(rawQuery || '').match(LITRES)?.[1]) || null;
+/** "muzlatgich 300 litr" → "muzlatgich": hajm sarlavhada kam yoziladi, shuning uchun hajmsiz ham qidiriladi */
+export const withoutLitres = (rawQuery: string): string => String(rawQuery || '').replace(LITRES, ' ').replace(/\s+/g, ' ').trim();
+const TITLE_LITRES = /(\d{1,4}(?:[.,]\d+)?)\s*(?:l|litr\w*)(?![a-z])/g;
+/** Sarlavhada hajm yozilganmi (lotinchalangan matnda) */
+export const titleLitres = (title: string): number[] => Array.from(normText(title).matchAll(TITLE_LITRES)).map((m) => Number(m[1].replace(',', '.')));
+
 /**
  * So'rovdagi byudjet: "5 mln gacha", "3,5 million so'mgacha", "до 7 млн", "4000000 gacha".
  * Byudjet so'rovdan olib tashlanadi (do'kon qidiruviga yuborilmaydi) va natijalar shu narxdan oshmaydiganlarga saralanadi.
@@ -376,7 +385,7 @@ export function extractBudget(rawQuery: string): { maxSom: number | null; query:
 const SIZE_TERM = /^\d+(\s?(l|litr\w*|litrli|kg|kilo\w*|dyuym\w*|duym\w*|inch\w*|sm|btu|vt|w|m2|kv))?$/;
 const GENERIC_PLURAL = /(кондиционеры|холодильники|морозильники|телевизоры|пылесосы|машины|плиты|печи|водонагреватели|обогреватели|вентиляторы|чайники|утюги|(muzlatgich|konditsioner|televizor|changyutgich|changyutkich|mashina|plita|isitgich|choynak|dazmol)lar)(?![a-zа-яё])/i;
 
-export function assessResults(items: SerpProductItem[], intent: SearchIntent, rawQuery = ''): { items: AssessedItem[]; stats: AssessmentStats } {
+export function assessResults(items: SerpProductItem[], intent: SearchIntent, rawQuery = '', volumes?: Map<string, number>): { items: AssessedItem[]; stats: AssessmentStats } {
   const dropped: Record<string, number> = {};
   const drop = (why: string) => { dropped[why] = (dropped[why] || 0) + 1; };
   const exclude = intent.excludeTerms.map(normText).filter(Boolean);
@@ -443,7 +452,10 @@ export function assessResults(items: SerpProductItem[], intent: SearchIntent, ra
     const fits = stage1.filter((x) => { const t = normText(x.item.title); return sizes.every((n) => {
       // Hajm (litr) modellarda aynan teng bo'lmaydi: ±12% ham mos
       if (new RegExp(`${n}\\s*(litr|литр)`, 'i').test(rawQuery)) {
-        return Array.from(t.matchAll(/(\d{1,4})\s*(l|litr\w*)(?![a-z])/g)).some((m) => Math.abs(Number(m[1]) - Number(n)) <= Number(n) * 0.12);
+        // Sarlavhada yozilmagan bo'lsa — shu modelning saqlangan parametridagi hajm
+        const said = titleLitres(x.item.title);
+        const saved = volumes?.get(x.item.title);
+        return (said.length || !saved ? said : [saved]).some((v) => Math.abs(v - Number(n)) <= Number(n) * 0.12);
       }
       // Konditsionerda "12" — 12 000 BTU, modelda "09" ko'rinishida ham yoziladi
       if (wanted?.key === 'ac') return new RegExp(`(^|[^0-9])0?${n}(?:[ .]?000)?([^0-9]|$)`).test(t);

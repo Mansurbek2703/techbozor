@@ -38,7 +38,7 @@ export const APPLIANCES: ApplianceType[] = [
   T('dishwasher', 'Idish yuvish mashinasi', 'idish yuvish mashinasi', 'посудомоечная машина', 1_500_000,
     ['idish yuvish', 'idish yuvadigan', 'posudomoech', 'posudomoyk', 'dishwasher']),
   T('tv', 'Televizor', 'televizor', 'телевизор', 500_000,
-    ['televizor', 'tv$', 'televisor', 'smarttv', 'redmi tv', 'qled', 'oled'], /\b(monitor|smartfon|noutbuk|noutbook|box|boks|quti\w*|moslama\w*|ushlagich\w*|pristavka\w*|tyuner|stick)\b/),
+    ['televizor', 'tv$', 'televisor', 'smarttv', 'redmi tv', 'qled', 'oled'], /\b(monitor|smartfon|noutbuk|noutbook|box|boks|quti\w*|moslama\w*|ushlagich\w*|pristavka\w*|tyuner|stick|tumba\w*)\b/),
   T('ac', 'Konditsioner', 'konditsioner', 'кондиционер', 1_500_000,
     ['konditsioner', 'kondisioner', 'konditsaner', 'split sistem', 'split tizim', 'multi split', 'air conditioner'],
     /\b(bel[iy]?(?:yo|ya|ye|yu|yom)\b|volos|soch|lenor|vernel|opolask|kir uchun|kir yuvish uchun|avtomobil|shampun)/),

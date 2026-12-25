@@ -188,7 +188,7 @@ function rowToItem(r: any, region?: string): SerpProductItem {
 export async function searchCatalogOffers(raw: string, opts: { limit?: number; region?: string } = {}): Promise<SerpProductItem[]> {
   const tokens = catalogTokens(raw);
   if (tokens.length === 0) return [];
-  const limit = Math.min(200, opts.limit ?? 80);
+  const limit = Math.min(600, opts.limit ?? 80);
   const rows = await query(
     `SELECT id,title,store,price,url,image,brand,ai_found,last_seen
        FROM catalog_offers

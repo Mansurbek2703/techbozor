@@ -880,6 +880,17 @@ test('televizor diagonali indeksdan o‘qiladi, boshqa texnikada va noaniq indek
   assert.strictEqual(normalizeSpec('Мощность', '110 Вт').label, 'Quvvat');
 });
 
+test('hajm so‘ralsa: sarlavhada yozilmagan bo‘lsa saqlangan parametr bo‘yicha tanlanadi; TV tumba televizor emas', () => {
+  const { litresOf } = lib('product-specs');
+  assert.deepStrictEqual([q.litresAsked('muzlatgich 300 litr'), q.litresAsked('холодильник 250 л'), q.litresAsked('televizor lg 55'), q.withoutLitres('muzlatgich 300 litr oq')], [300, 250, null, 'muzlatgich oq']);
+  assert.strictEqual(litresOf([{ label: 'Foydali hajm', value: '290 l' }, { label: 'Umumiy hajm', value: '310 l' }]), 310);
+  const intent = q.ruleIntent('muzlatgich 300 litr');
+  const list = ['Холодильник Artel HD 395 FWEN', 'Холодильник Beko RCSK 250', 'Холодильник LG GC-B247', 'Muzlatgich Samsung RT38, 305 litr', 'Muzlatgich Samsung RT53, 526 litr'].map((t, i) => it(t, 4000000 + i, 'Alif Shop', `https://alifshop.uz/p${i}`, 'alif'));
+  const got = q.assessResults(list, intent, 'muzlatgich 300 litr', new Map([[list[0].title, 302], [list[1].title, 200], [list[4].title, 300]])).items.map((x) => x.title);
+  assert.deepStrictEqual(got.sort(), [list[0].title, list[3].title].sort());
+  assert.notStrictEqual(lib('appliances').classifyTitle('TV tumba AIKO "Doris" 140/55/40').type?.key, 'tv');
+});
+
 test('og‘irlikka o‘lchov tartibi yozilmaydi, havo sarfi soatiga', () => {
   const { normalizeSpec } = lib('spec-names');
   assert.strictEqual(normalizeSpec('Вес (ВхШхГ)', '9.72 кг').value, '9.72 kg');

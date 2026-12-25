@@ -760,6 +760,32 @@ export async function getProductSpecs(title: string, url: string, category: stri
   return done ? { data: done, pending: false } : { data: partial, pending: true };
 }
 
+/** Qatorlardagi umumiy hajm, litrda */
+export function litresOf(rows: SpecRow[]): number | null {
+  for (const name of ['Umumiy hajm', 'Hajmi', 'Foydali hajm']) {
+    const r = rows.find((x) => x.label === name);
+    const n = r && !/ml|мл|m³/i.test(r.value) ? singleNumber(r.value) : null;
+    if (n) return n;
+  }
+  return null;
+}
+
+/** Qidiruv uchun: sarlavhasida hajm yozilmagan texnikaning saqlangan hajmi. Bitta so'rov, sahifalar ochilmaydi */
+export async function savedLitres(titles: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const keys = new Map(titles.map((t) => [t, [modelStoreKey(t), keyOf(t)].filter((k): k is string => Boolean(k))]));
+  if (!keys.size || !hasDb()) return out;
+  const found = await query("SELECT product_key, title, specs, sources FROM product_specs WHERE product_key = ANY($1::text[]) AND status <> 'working'", [Array.from(new Set(Array.from(keys.values()).flat()))]);
+  const rows = new Map<string, SpecRow[]>();
+  const pause = pauser();
+  for (const r of found) { rows.set(r.product_key, storedRows(r as any)); const p = pause(); if (p) await p; }
+  for (const [title, own] of Array.from(keys)) {
+    const n = own.reduce<number | null>((v, k) => v ?? litresOf(seedRows(k.replace(/^m:/, ''))) ?? litresOf(rows.get(k) || []), null);
+    if (n) out.set(title, n);
+  }
+  return out;
+}
+
 /** Filtrlar uchun: saqlangan yoki do'kon sahifasidan AI'siz o'qilgan parametrlar */
 export async function getKnownSpecs(items: Array<{ title: string; url: string }>): Promise<Record<string, SpecRow[]>> {
   const out: Record<string, SpecRow[]> = {};
