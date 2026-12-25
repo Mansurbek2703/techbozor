@@ -447,7 +447,7 @@ test('parametrlar: yetkazib berish va narx matni parametr emas; blender motori "
   const clean = (rows) => lib('product-specs').cleanRows(rows.map(([label, value]) => ({ label, value }))).map((r) => `${r.label}=${r.value}`);
   assert.deepStrictEqual(clean([['Toshkent shahri', '72 soat ichida'], ['Viloyatlar', '5–7 kun ichida'], ['Tovar nomi', 'Narxi'], ['Доставка', 'бесплатно'], ['Quvvat', '85 Vt']]), ['Quvvat=85 Vt']);
   assert.deepStrictEqual(clean([['Скорость вращения', '28000 об/мин']]), ['Aylanish tezligi=28000 ayl/daq']);
-  assert.deepStrictEqual(clean([['Siqish tezligi', '28000'], ['Расположение', 'внутри']]), ['Aylanish tezligi=28000']);
+  assert.deepStrictEqual(clean([['Siqish tezligi', '28000'], ['Расположение', 'внутри']]), ['Aylanish tezligi=28000 ayl/daq']);
   assert.deepStrictEqual(clean([['Скорость вращения', '1400 об/мин'], ['Расположение', 'отдельно стоящая'], ['3D', 'нет']]), ['Siqish tezligi=1400 ayl/daq', 'O‘rnatish turi=Alohida turadigan', '3D=Yo‘q']);
 });
 
@@ -473,6 +473,36 @@ test('parametrlar: eski kalitdagi ma’lumot yangi kalitga faqat bitta modelniki
   assert.deepStrictEqual(rows('Телевизор Hisense 55E7Q Pro'), []);
   // Hajmsiz eski kalit (80 va 100 litrlikka umumiy) o'qilmaydi, hajmi yozilgani o'qiladi
   assert.deepStrictEqual(of('Водонагреватель Royal R WH 2.0 80L').aliases.filter((a) => a.startsWith('m:')), ['m:royal|rwh2080l']);
+});
+
+test('model kaliti: bitta modelning turlicha yozilishi bitta guruh; boshqa seriya, tur va Pro alohida', () => {
+  const { groupModels, modelStoreKey, pageIsAbout } = lib('product-specs');
+  const { sameName } = lib('model-code');
+  const group = (...titles) => groupModels(titles.map((title, i) => ({ category_key: null, title, url: `https://texnomart.uz/product/detail/${i}/` })));
+  const one = (...t) => { const g = group(...t); assert.strictEqual(g.length, 1, `${t.join(' / ')} → ${g.map((x) => x.key).join(', ')}`); };
+  one('Changyutgich Artel VCC 0120', 'Changyutgich Artel Vcc 0120 Sky');
+  one('Очиститель воздуха Artel AP 151', 'Artel Ap 151 havo tozalagichi');
+  one('Газовая плита Vesta AK-00 GP', 'Gaz plita Vesta Ak 00 Gp');
+  assert.strictEqual(group('Changyutgich Artel VCC 0120', 'Changyutgich Artel Vcc 0120 Sky', 'Changyutgich Artel Vcc 0120 Eco').length, 3);
+  assert.strictEqual(group('Changyutgich Artel VCC 0120', 'Changyutgich Artel Vcc 0120 Inverter').length, 2);
+  assert.strictEqual(group('Кондиционер Gree LOMO 18', 'Gree Lomo 18 инверторный кондиционер').length, 2);
+  assert.notStrictEqual(modelStoreKey('Вытяжка Artel 0120'), modelStoreKey('Пылесос Artel 0120'));
+  assert(sameName('Кондиционер Artel Marvarid 12000 BTU Cтандартный', 'Konditsioner Artel Marvarid 12000 BTU Standart'));
+  assert(pageIsAbout('<h1>Кондиционер Artel Marvarid 12000 BTU Cтандартный</h1>', 'Konditsioner Artel Marvarid 12000 BTU Standart'));
+  assert(!pageIsAbout('<h1>Кондиционер Artel Marvarid 12000 BTU Inverter</h1>', 'Konditsioner Artel Marvarid 12000 BTU Standart'));
+});
+
+test('parametrlar: oddiy va maksimal quvvat ikki qator; kompressor brendi va nomdagi kafolat saqlanadi', () => {
+  const clean = (rows) => lib('product-specs').cleanRows(rows.map(([label, value]) => ({ label, value }))).map((r) => `${r.label}=${r.value}`);
+  const two = ['Quvvat=1200 Vt', 'Maksimal quvvat=2000 Vt'];
+  assert.deepStrictEqual(clean([['Quvvat', '1200 Vt'], ['Maksimal quvvat', '2000 Вт']]), two);
+  assert.deepStrictEqual(clean([['Потребляемая мощность', '1200 Вт'], ['Максимальная потребляемая мощность', '2000 Вт']]), two);
+  assert.deepStrictEqual(clean([['Quvvat', '1200 Vt'], ['Maksimal quvvat', '2000 W']]).length, 2);
+  assert.deepStrictEqual(clean([['Мощность', '1200 Вт'], ['Мощность', '2000 Вт']]), []);
+  assert.deepStrictEqual(clean([['Максимальная мощность', '2000 Вт']]), ['Quvvat=2000 Vt']);
+  assert.deepStrictEqual(clean([['Компрессор', 'Embraco Toshiba GMCC'], ['3 года гарантии', 'Bor']]), ['Kompressor brendi=Embraco Toshiba GMCC', 'Kafolat=3 yil']);
+  assert.strictEqual(clean([['Дополнительные характеристики', '7000 Pa'], ['Qo‘shimcha funksiyalar', '3 ta rejim']]).length, 1);
+  assert.deepStrictEqual(clean([['Энергоэффективность', '0.85']]), []);
 });
 
 test('market.beeline.uz sahifasi o‘qishga ruxsat etilgan do‘konlar qatorida', () => {

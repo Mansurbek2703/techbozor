@@ -385,7 +385,12 @@ function takeAxes(s: string): { rest: string; axes: string } | null {
   return { rest: s.replace(AXES, ' ').replace(/\s+/g, ' ').trim(), axes: names.join(' × ') };
 }
 
+const COMPRESSOR_BRAND = /^(?!.*(inv|инв)).*(embraco|toshiba|gmcc|jiaxipera|donper|secop|huayi|rechi|highly|panasonic|mitsubishi|wanbao|danfoss|cubigel|samsung|midea|(^|\W)lg(\W|$))/i;
+
 export function normalizeSpec(label: string, value: string): { label: string; value: string } {
+  // "3 года гарантии: есть" — qiymat nomning o'zida
+  const years = label.match(/^(\d{1,2})\s*(год|года|лет|yil|мес\S*|oy)\S*\s+(гаранти|kafolat)/i);
+  if (years && /^(да|есть|bor|ha|\+)$/i.test(value.trim())) return { label: 'Kafolat', value: `${years[1]} ${/^(мес|oy)/i.test(years[2]) ? 'oy' : 'yil'}` };
   const joinUnits = (s: string) => s.replace(/квт\s*[/·*]?\s*ч(?:ас)?(?![а-яё])/gi, 'кВт·ч').replace(/^расположение\s+(?=сверху|снизу|сбоку)/i, '');
   let l = joinUnits(label).replace(/\s*\([^)]*не (?:более|менее)[^)]*\)/i, '').replace(/[ВB]\s*[ТT]\s*[UУ](?![a-zа-я])/gi, 'BTU').trim();
   let v = joinUnits(value.replace(/[\u2600-\u27BF\uD83C-\uDBFF\uDC00-\uDFFF\uFE0F]/g, '').trim()).replace(/\s+,/g, ',').trim();
@@ -419,9 +424,11 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   for (const [re, to] of UNITS) v = v.replace(re, to);
   // Kafolat va xizmat muddatida "1 г" — gramm emas, yil
   if (/^(kafolat|xizmat muddati)/i.test(l)) v = v.replace(/(\d) g(?![a-z])/g, '$1 yil');
+  if (l === 'Kompressor turi' && COMPRESSOR_BRAND.test(v)) l = 'Kompressor brendi';
+  if (l === 'Aylanish tezligi' && /^\d[\d ]*$/.test(v)) v = `${v} ayl/daq`;
   if (l === 'Kompressor turi' && /^\d+( dona)?$/.test(v)) l = 'Kompressorlar soni';
   // Kir mashinasi 2 000 dan tez siqmaydi: "Скорость вращения 28000" — blender yoki changyutgich motori
-  if (l === 'Siqish tezligi' && Number((v.replace(/(\d)\s(?=\d{3})/g, '$1').match(/\d+/) || [0])[0]) > 2000) l = 'Aylanish tezligi';
+  if (l === 'Siqish tezligi' && Number((v.replace(/(\d)\s(?=\d{3})/g, '$1').match(/\d+/) || [0])[0]) > 2000) { l = 'Aylanish tezligi'; if (/^\d[\d ]*$/.test(v)) v = `${v} ayl/daq`; }
   if (l === 'Iqlim sinfi') v = v.replace(/^класс\s+/i, '');
   if (l === 'Energiya sinfi') v = v.replace(/^(klass|класс)\s+/i, '');
   if (axes && /\d/.test(v)) v = `${v} (${axes})`;

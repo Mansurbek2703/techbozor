@@ -9,6 +9,17 @@ const CAPACITY = /^(\d+[.,]\d+(L|KG|W|V|M)|\d{1,2}(L|KG)|\d+V([-/]\d+V)?)$/;
 /** "55E7Q" va "55E7Q Pro" — ikki xil model, kichik harfda yozilgan bo'lsa ham */
 const VARIANT = /^(pro|max|plus|lite|ultra)$/i;
 
+const TO_LATIN: Record<string, string> = { а: 'a', в: 'b', е: 'e', к: 'k', м: 'm', н: 'h', о: 'o', р: 'p', с: 'c', т: 't', у: 'y', х: 'x', А: 'A', В: 'B', Е: 'E', К: 'K', М: 'M', Н: 'H', О: 'O', Р: 'P', С: 'C', Т: 'T', У: 'Y', Х: 'X' };
+const TO_CYRILLIC: Record<string, string> = Object.fromEntries(Object.entries(TO_LATIN).map(([c, l]) => [l, c]));
+/** Bitta so'zda kirill va lotin aralash: "Cтандартный" (C lotincha), "AС2729" (С kirillcha). Ko'p qismi qaysi alifboda bo'lsa, o'shanga keltiriladi */
+export const unmix = (s: string): string => s.replace(/[A-Za-zА-Яа-яЁё\d]+/g, (w) => {
+  const cyr = (w.match(/[А-Яа-яЁё]/g) || []).length;
+  const lat = (w.match(/[A-Za-z]/g) || []).length;
+  if (!cyr || !lat) return w;
+  const map = cyr > lat ? TO_CYRILLIC : TO_LATIN;
+  return Array.from(w).map((c) => map[c] || c).join('');
+});
+
 /** "X10+" — "X10" emas: belgi "PLUS" so'ziga aylanadi. Energiya sinfi ("A+", "A++") tegilmaydi */
 export const plusWord = (s: string): string => s.replace(/([A-Za-z0-9]*[A-Za-z0-9])\+(?=$|[\s,;|()/"'\]])/g, (all, w) => (/^[a-g]$/i.test(w) || !/\d|pro$|max$|ultra$|lite$/i.test(w) ? all : `${w} PLUS`));
 
@@ -24,7 +35,7 @@ export function heaterLitres(title: string): string | null {
  * Bitta harf farq qilsa ham boshqa model hisoblanadi: parametrlar faqat aynan shu modeldan olinadi.
  */
 export function modelCode(raw: string, variants = true, regions = false): { code: string; text: string } | null {
-  const title = variants ? plusWord(raw) : raw;
+  const title = variants ? plusWord(unmix(raw)) : raw;
   const brand = detectBrand(title).toUpperCase();
   let run: string[] = [];
   const done = (): { code: string; text: string } | null => {
@@ -36,7 +47,8 @@ export function modelCode(raw: string, variants = true, regions = false): { code
   const words = title.replace(/[,;|()"“”«»]/g, ' , ').split(/\s+/);
   for (let i = 0; i < words.length; i++) {
     const w = words[i];
-    const isUnitNumber = /^\d+([.,]\d+)?$/.test(w) && /^(l|л|litr\w*|литр\w*|kg|кг|btu|vt|вт|w|gb|гб|dyuym\w*|дюйм\S*|sm|см|hz|гц|in|в|,)$/i.test(words[i + 1] || '');
+    const isUnitNumber = /^\d+([.,]\d+)?$/.test(w) && /^(l|л|litr\w*|литр\w*|kg|кг|btu|vt|вт|w|gb|гб|dyuym\w*|дюйм\S*|sm|см|hz|гц|,)$/i.test(words[i + 1] || '')
+      || /^\d$/.test(w) && /^(in|в)$/i.test(words[i + 1] || '') && /^\d/.test(words[i + 2] || ''); // "2 in 1"
     if (variants && VARIANT.test(w) && !/^u?hd$/i.test(words[i + 1] || '') && run.length && /\d/.test(run.join('')) && /[A-Z]/.test(run.join(''))) { run.push(w.toUpperCase()); continue; }
     if (/^[A-Z0-9][A-Z0-9/.-]*$/.test(w) && (regions || !REGION.has(w)) && !CAPACITY.test(w) && !NOT_CODE.has(w) && !isUnitNumber && (brand === OTHER_BRAND.toUpperCase() || w !== brand)) { run.push(w); continue; }
     const hit = done();
@@ -51,11 +63,14 @@ const GENERIC = new RegExp(
     'shveyn\\w*', 'vishivaln\\w*', 'tikuv', 'mashin\\w*', 'kon?dis\\w*', 'kondits\\w*', 'xolodiln\\w*', 'holodiln\\w*', 'muzlat[gk]ich\\w*', 'sovutgich\\w*', 'morozil\\w*',
     'robot', 'pilesos\\w*', 'changyut\\w*', 'televizor\\w*', 'tv', 'stiraln\\w*', 'kir', 'yuvish', 'avtomat\\w*', 'plit\\w*', 'gazov\\w*', 'gaz', 'duxov\\w*', 'shkaf\\w*', 'pech\\w*', 'mikrovoln\\w*', 'mikrotolqinli',
     'blender\\w*', 'myasorub\\w*', 'gosht\\w*', 'maydalagich\\w*', 'qiymalagich\\w*', 'fen\\w*', 'utyug\\w*', 'dazmol\\w*', 'toster\\w*', 'vodonagrevatel\\w*', 'suv', 'isit\\w*', 'obogrevatel\\w*', 'ventilyator\\w*',
+    'ochistitel\\w*', 'vozdux\\w*', 'havo', 'tozalagich\\w*', 'vityajk\\w*', 'aerogril\\w*', 'grili', 'multivark\\w*', 'chaynik\\w*', 'choynak\\w*',
     'nastenn\\w*', 'split', 'sistem\\w*', 'beli\\w*', 'belo\\w*', 'chern\\w*', 'cherno\\w*', 'chorn\\w*', 'ser\\w{2,3}', 'serebrist\\w*', 'krasn\\w*', 'sini\\w*', 'zelen\\w*', 'zelyon\\w*', 'bejev\\w*', 'rozov\\w*', 'fioletov\\w*', 'zolotist\\w*', 'korichnev\\w*', 'stalnoy',
     'white', 'black', 'gray', 'grey', 'silver', 'red', 'blue', 'green', 'gold', 'pink', 'oq', 'qora', 'kulrang', 'kumushrang', 'qizil', 'kok', 'yashil', 'jigarrang', 'pushti', 'oltinrang',
     'v', 'kredit', 'tashkent\\w*', 'original\\w*', 'uz', 'eu', 'dlya', 'uchun', 'i', 's',
   ].join('|')})$`
 );
+/** "Стандартный" va "Standart" — bitta so'z */
+const nameWords = (s: string): string[] => tokens(plusWord(unmix(s))).map((w) => (/^standartn\w+$/.test(w) ? 'standart' : w));
 export const isGenericWord = (w: string): boolean => GENERIC.test(w);
 
 /**
@@ -64,7 +79,7 @@ export const isGenericWord = (w: string): boolean => GENERIC.test(w);
  */
 export function nameKey(title: string): string | null {
   if (detectBrand(title) === OTHER_BRAND) return null;
-  const words = Array.from(new Set(tokens(plusWord(title)).filter((w) => w !== '|' && !GENERIC.test(w)))).sort();
+  const words = Array.from(new Set(nameWords(title).filter((w) => w !== '|' && !GENERIC.test(w)))).sort();
   return words.length >= 2 && words.length <= 9 && words.some((w) => /\d/.test(w)) ? words.join(' ') : null;
 }
 
@@ -72,6 +87,6 @@ export function nameKey(title: string): string | null {
 export function sameName(heading: string, title: string): boolean {
   const mine = nameKey(title)?.split(' ');
   if (!mine) return false;
-  const theirs = tokens(plusWord(heading)).filter((w) => w !== '|');
+  const theirs = nameWords(heading).filter((w) => w !== '|');
   return mine.every((w) => theirs.includes(w)) && !theirs.some((w) => !mine.includes(w) && (/\d/.test(w) || /^(pro|max|plus|lite|ultra|inverter|invertor|inv)$/.test(w)));
 }

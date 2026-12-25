@@ -17,7 +17,7 @@ import { classifyTitle, getAppliance } from './appliances';
 import { getMarketCategory } from './specialties';
 import { attributesOf, facetsFor, type SpecRow } from './smart-filters';
 import seedJson from '../data/model-specs.json';
-import { heaterLitres, isGenericWord, modelCode, nameKey, plusWord, sameName } from './model-code';
+import { heaterLitres, isGenericWord, modelCode, nameKey, plusWord, sameName, unmix } from './model-code';
 import { normalizeSpec } from './spec-names';
 import { factsFromTitle } from './title-facts';
 import { detectBrand, OTHER_BRAND } from '@/components/product/brand';
@@ -109,7 +109,10 @@ export function modelStoreKey(title: string): string | null {
   const m = modelCode(title);
   const brand = detectBrand(title);
   if (brand === OTHER_BRAND) return null;
-  const name = m ? null : nameKey(title);
+  // Bitta so'zli nom ("Artel 0120") turli buyumlarda takrorlanadi: turi ham kalitga kiradi
+  const words = m ? null : nameKey(title);
+  const kind = words && words.split(' ').length <= 2 ? classifyTitle(title).type?.key : null;
+  const name = words && (kind ? `${words} ~${kind}` : words);
   const litres = m && classifyTitle(title).type?.key === 'water_heater' ? heaterLitres(title) : null;
   return m ? `m:${brand.toLowerCase()}|${m.code}${litres && !m.code.includes(litres) ? `_${litres}l` : ''}` : name ? `m:${brand.toLowerCase()}|${name}` : null;
 }
@@ -220,6 +223,10 @@ export function cleanRows(list: unknown): SpecRow[] {
     String(s?.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 60),
     String(s?.value ?? '').replace(/\s+/g, ' ').trim().slice(0, 160)
   ));
+  // Oddiy va eng yuqori quvvat — ikki xil parametr: sonlari farq qilsa, ikkalasi ham ko'rsatiladi
+  const isMax = list.map((s) => /максимальн|макс\.|maksimal|peak|пиков/i.test(String(s?.label ?? '')));
+  const usual = named.find((r, i) => r.label === 'Quvvat' && !isMax[i] && watts(r.value) !== null);
+  if (usual) named.forEach((r, i) => { const w = r.label === 'Quvvat' && isMax[i] ? watts(r.value) : null; if (w !== null && w > (watts(usual.value) as number) * 1.1) r.label = 'Maksimal quvvat'; });
   // Konditsionerning sovutish quvvati 1,8 kVt dan kam bo'lmaydi: bunday son aslida elektr sarfi, qaysi biri ekani noma'lum — ko'rsatilmaydi
   const isAc = named.some((r) => /^(sovutish quvvati \(btu\)|xona maydoni|konditsioner turi|ichki blok|tashqi blok)|ichki\/tashqi/.test(latin(r.label)));
   const tooWeak = (r: SpecRow) => {
@@ -245,10 +252,14 @@ export function cleanRows(list: unknown): SpecRow[] {
     // Sahifaning o'zida bir parametrga ikki xil son yozilgan: qaysi biri to'g'riligi noma'lum, ikkalasi ham ko'rsatilmaydi
     const [a, b] = [out[i].value, row.value].map((v) => { const n = singleNumber(v); return n !== null && /\dkvt(?!·)/i.test(v.replace(/\s/g, '')) ? n * 1000 : n; });
     const otherUnit = /btu/i.test(out[i].value) !== /btu/i.test(row.value);
-    if (a !== null && b !== null && !otherUnit && Math.abs(a - b) > Math.max(a, b) * 0.1) conflict.add(k);
+    // Erkin matndagi son ("3 ta rejim, ilova") o'lchov emas
+    const text = /funksiya|xususiyat|texnologiya|rejimlar|dasturlar|komplekt/.test(k);
+    if (a !== null && b !== null && !otherUnit && !text && Math.abs(a - b) > Math.max(a, b) * 0.1) conflict.add(k);
   }
   return out.filter((r) => !conflict.has(latin(r.label))).slice(0, MAX_ROWS);
 }
+/** Quvvat vattda: "2 kVt" → 2000 */
+const watts = (v: string): number | null => { const n = singleNumber(v); return n !== null && /\d\s*(kvt|kw|квт)(?!·)/i.test(v) ? n * 1000 : n; };
 /** "1 800 Vt" → 1800; "50.1 – 70 m²" → 60.05 (oraliq o'rtasi); bir nechta son yoki son yo'q → null */
 function singleNumber(v: string): number | null {
   const n = (v.replace(/(\d)\s(?=\d{3}(?!\d))/g, '$1').match(/\d+(?:[.,]\d+)?/g) || []).map((x) => parseFloat(x.replace(',', '.')));
@@ -352,7 +363,7 @@ const LOOKALIKE: Record<string, string> = { а: 'a', в: 'b', е: 'e', к: 'k', 
 /** Sahifa sarlavhasida aynan shu model yozilganmi: katalog yoki boshqa mahsulot sahifasidan parametr olinmaydi */
 export function pageIsAbout(html: string, title: string): boolean {
   const m = modelCode(title);
-  const texts = Array.from(html.matchAll(/<(?:title|h1)[^>]*>([\s\S]*?)<\/(?:title|h1)>/gi)).map((x) => plusWord(x[1].replace(/<[^>]+>/g, ' ').replace(/&#x2f;/gi, '/').replace(/&#x27;/gi, "'").trim()));
+  const texts = Array.from(html.matchAll(/<(?:title|h1)[^>]*>([\s\S]*?)<\/(?:title|h1)>/gi)).map((x) => plusWord(unmix(x[1].replace(/<[^>]+>/g, ' ').replace(/&#x2f;/gi, '/').replace(/&#x27;/gi, "'")).trim()));
   if (!m) {
     if (nameKey(title)) return texts.some((t) => sameName(t, title));
     // Brendi noma'lum yoki raqamsiz nom: sarlavhada shu nomning kamida to'rtdan uch qismi bo'lishi kerak
@@ -571,6 +582,8 @@ export interface FillGroup {
   key: string; title: string; type: string; urls: string[]; offers: number;
   /** Shu model ilgari qaysi kalitlar bilan saqlangan bo'lishi mumkin (faqat boshqa modelga tegishli bo'lmaganlari) */
   aliases: string[];
+  /** Shu modelning boshqa yozilishidan chiqqan kalitlar ("Artel VCC 0120" va "Artel Vcc 0120 Sky"): natija ularga ham yoziladi */
+  also: string[];
 }
 let groupsCache: { at: number; list: FillGroup[] } | null = null;
 
@@ -593,7 +606,7 @@ export function groupModels(rows: Array<{ category_key: string | null; title: st
     const type = cls.type || classifyTitle(getMarketCategory(r.category_key)?.label || '').type;
     if (!type?.household) continue;
     const key = modelStoreKey(r.title) || `t:${keyOf(r.title)}`;
-    const g = map.get(key) || { key, title: r.title, type: type.key, urls: [], offers: 0, aliases: [] };
+    const g = map.get(key) || { key, title: r.title, type: type.key, urls: [], offers: 0, aliases: [], also: [] };
     g.offers++;
     const region = regionKey(r.title);
     if (region && !oldKeys(r.title).includes(region)) regions.set(key, (regions.get(key) || new Set<string>()).add(region));
@@ -606,10 +619,75 @@ export function groupModels(rows: Array<{ category_key: string | null; title: st
     if (!g.urls.includes(r.url)) g.urls.push(r.url);
     map.set(key, g);
   }
+  const into = sameModels(map, rows);
+  for (const [k, target] of Array.from(into)) {
+    const from = map.get(k) as FillGroup;
+    const g = map.get(target) as FillGroup;
+    g.offers += from.offers;
+    for (const u of from.urls) if (!g.urls.includes(u)) g.urls.push(u);
+    for (const a of from.aliases) if (!g.aliases.includes(a)) g.aliases.push(a);
+    g.also.push(k);
+    map.delete(k);
+    if (regions.has(k)) regions.set(target, new Set([...Array.from(regions.get(target) || []), ...Array.from(regions.get(k) as Set<string>)]));
+  }
+  for (const [old, keys] of Array.from(owners)) owners.set(old, new Set(Array.from(keys).map((k) => into.get(k) || k)));
   // Bir eski kalitga bir necha model tushgan bo'lsa, undagi qatorlar qaysi biriniki ekani noma'lum — olinmaydi
   for (const g of Array.from(map.values())) g.aliases = g.aliases.filter((a) => owners.get(a)?.size === 1 && !map.has(a) && !((regions.get(g.key)?.size || 0) > 1 && regions.get(g.key)?.has(a)));
   // Ko'p do'konda bor modellar birinchi
   return Array.from(map.values()).sort((a, b) => b.offers - a.offers || a.key.localeCompare(b.key));
+}
+
+/**
+ * Bitta modelning ikki kaliti: indeksli ("vcc0120") va nomli ("0120 artel sky vcc"). Qaytaradi: nomli kalit → indeksli kalit.
+ * Shart: turi bir xil va sarlavhasi (registrsiz) aynan bir xil, yoki nomdagi hamma so'z indeksni to'liq tashkil qiladi.
+ * Ortiqcha bitta so'z (seriya) faqat shu indeks bilan yagona bo'lib kelsa mumkin; Pro/Max/Inverter — boshqa model.
+ */
+function sameModels(map: Map<string, FillGroup>, rows: Array<{ title: string }>): Map<string, string> {
+  const out = new Map<string, string>();
+  const codes = new Map<string, string[]>();
+  for (const k of Array.from(map.keys())) if (/^m:[^|]+\|[a-z0-9_]+$/.test(k)) { const b = k.split('|')[0]; codes.set(b, [...(codes.get(b) || []), k]); }
+  const titles = new Map<string, Set<string>>();
+  for (const t of Array.from(new Set(rows.map((r) => r.title)))) {
+    const key = modelStoreKey(t);
+    if (key && map.has(key)) { const w = tokens(plusWord(unmix(t))).filter((x) => x !== '|').join(' '); titles.set(w, (titles.get(w) || new Set<string>()).add(key)); }
+  }
+  for (const set of Array.from(titles.values())) {
+    const own = Array.from(set);
+    const coded = own.filter((k) => (codes.get(k.split('|')[0]) || []).includes(k));
+    if (own.length === 2 && coded.length === 1 && map.get(own[0])?.type === map.get(own[1])?.type) out.set(own.find((k) => k !== coded[0]) as string, coded[0]);
+  }
+  const extra = new Map<string, Map<string, string[]>>();
+  for (const [k, g] of Array.from(map)) {
+    if (out.has(k) || !/^m:[^|]+\|.*[ ]/.test(k)) continue;
+    const [b, name] = k.split('|');
+    const brand = b.slice(2);
+    const words = name.replace(/ ~\w+$/, '').split(' ').filter((w) => !brand.split(/[^a-z0-9]+/).includes(w));
+    const hits = (codes.get(b) || []).flatMap((c) => {
+      if (map.get(c)?.type !== g.type) return [];
+      const rest = leftover(words, c.split('|')[1]);
+      return rest && (!rest.length || (rest.length === 1 && /^[a-z]{3,}$/.test(rest[0]) && !/^(pro|max|plus|lite|ultra|mini|smart|turbo|inv.*|standart.*)$/.test(rest[0]))) ? [{ c, rest: rest[0] || '' }] : [];
+    });
+    if (hits.length !== 1) continue;
+    const by = extra.get(hits[0].c) || new Map<string, string[]>();
+    by.set(hits[0].rest, [...(by.get(hits[0].rest) || []), k]);
+    extra.set(hits[0].c, by);
+  }
+  for (const [c, by] of Array.from(extra)) {
+    const series = Array.from(by.keys()).filter(Boolean);
+    for (const [word, keys] of Array.from(by)) if (!word || series.length === 1) for (const k of keys) out.set(k, c);
+  }
+  return out;
+}
+/** Indeks so'zlardan to'liq yig'ilsa — ishlatilmagan so'zlar, aks holda null */
+function leftover(words: string[], code: string): string[] | null {
+  const plain = words.map((w) => w.replace(/[^a-z0-9]/g, ''));
+  const build = (rest: string, used: number[]): number[] | null => {
+    if (!rest) return used;
+    for (let i = 0; i < plain.length; i++) if (!used.includes(i) && plain[i] && rest.startsWith(plain[i])) { const r = build(rest.slice(plain[i].length), [...used, i]); if (r) return r; }
+    return null;
+  };
+  const used = build(code, []);
+  return used && words.filter((_, i) => !used.includes(i));
 }
 
 /**
@@ -635,7 +713,7 @@ const regionKey = (title: string): string | null => {
 export function rowsOfGroup(g: FillGroup, read: (key: string) => SpecRow[]): SpecRow[] {
   const own = g.key.startsWith('t:');
   let rows = own ? read(g.key.slice(2)) : withoutColour(read(g.key));
-  if (!own) for (const a of g.aliases) rows = mergeSpecs(rows, withoutColour(read(a)), false);
+  if (!own) for (const a of [...g.also, ...g.aliases]) rows = mergeSpecs(rows, withoutColour(read(a)), false);
   return rows;
 }
 
@@ -652,12 +730,14 @@ export async function fillStep(offset: number, limit: number, force = false) {
       const hit = await load(key);
       // Eski kalitlardagi ma'lumot yangi kalitga ko'chiriladi
       const old = new Map<string, SpecsResult>();
-      if (!own) for (const a of g.aliases.slice(0, 40)) { const h = await load(a); if (h && h.status !== 'working' && h.data.specs.length) old.set(a, h.data); }
+      if (!own) for (const a of [...g.also, ...g.aliases].slice(0, 40)) { const h = await load(a); if (h && h.status !== 'working' && h.data.specs.length) old.set(a, h.data); }
       const known = rowsOfGroup(g, (k) => (k === key ? hit?.data.specs : old.get(k)?.specs) || []);
       const moved = known.length > (own ? hit?.data.specs.length || 0 : withoutColour(hit?.data.specs || []).length);
-      const before = mergeSpecs(seedRows(g.key.slice(2)), known, false);
+      const behind = g.also.filter((k) => (old.get(k)?.specs.length || 0) < known.length);
+      const seeded = [g.key, ...g.also].reduce<SpecRow[]>((all, k) => mergeSpecs(all, seedRows(k.slice(2)), false), []);
+      const before = mergeSpecs(seeded, known, false);
       const facts = titleExtras(g);
-      if (!force && !moved && isEnough(g.type, mergeSpecs(before, facts, false))) return { key: g.key, rows: before.length, enough: true };
+      if (!force && !moved && !behind.length && isEnough(g.type, mergeSpecs(before, facts, false))) return { key: g.key, rows: before.length, enough: true };
       let rows = known;
       const sources = [...(hit?.data.sources || [])];
       if (moved) for (const d of Array.from(old.values())) for (const s of d.sources) if (!sources.some((x) => x.url === s.url)) sources.push(s);
@@ -683,8 +763,9 @@ export async function fillStep(offset: number, limit: number, force = false) {
         rows = mergeSpecs(rows, found, official);
         if (rows.length > n && !sources.some((x) => x.url === page.url)) sources.push({ url: page.url, official });
       }
-      if (rows.length > (hit?.data.specs.length || 0)) {
-        await store(key, g.title, rows.length >= MIN_ROWS ? 'full' : 'page', {
+      const short = [...(rows.length > (hit?.data.specs.length || 0) ? [key] : []), ...g.also.filter((k) => (old.get(k)?.specs.length || 0) < rows.length)];
+      for (const k of short) {
+        await store(k, g.title, rows.length >= MIN_ROWS ? 'full' : 'page', {
           brand: detectBrand(g.title) === OTHER_BRAND ? '' : detectBrand(g.title), model: modelCode(g.title)?.text || '', specs: rows,
           sources: sources.slice(0, 5), source: sources[0]?.url || '', sourceIsOfficial: Boolean(sources[0]?.official), complete: rows.length >= 4,
         });
@@ -708,7 +789,7 @@ export async function fillStatus() {
   const byType: Record<string, { total: number; enough: number }> = {};
   const count = { total: groups.length, enough: 0, partial: 0, empty: 0 };
   for (const g of groups) {
-    const seed = seedRows(g.key.slice(2));
+    const seed = [g.key, ...g.also].reduce<SpecRow[]>((all, k) => mergeSpecs(all, seedRows(k.slice(2)), false), []);
     const known = mergeSpecs(seed, rowsOfGroup(g, (k) => stored.get(k) || []), false);
     const rows = mergeSpecs(known, titleExtras(g), false);
     const t = (byType[g.type] ||= { total: 0, enough: 0 });

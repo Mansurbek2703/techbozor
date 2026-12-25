@@ -82,6 +82,7 @@ async function main() {
   const gNew = N.groupModels(offers.filter((o) => !/^https?:\/\/([^/]+\.)?zoodmall\./i.test(o.url)));
   const newOf = new Map(); // sarlavha → yangi guruh
   const byKey = new Map(gNew.map((g) => [g.key, g]));
+  for (const g of gNew) for (const k of g.also) byKey.set(k, g);
   for (const o of offers) { const k = N.modelStoreKey(o.title) || `t:${N.keyOf(o.title)}`; if (byKey.has(k)) newOf.set(o.title, byKey.get(k)); }
 
   const readOld = (k) => (stored.has(k) ? O.cleanRows(stored.get(k).specs) : []);
@@ -94,7 +95,7 @@ async function main() {
   const oldClean = memo((g) => withFacts(O, g, N.rowsOfGroup(g, readOld)));
   const noAlias = memo((g) => withFacts(N, g, direct(g, readNew)));
   const noSeed = memo((g) => withFacts(N, g, N.rowsOfGroup(g, readNew)));
-  const final = memo((g) => withFacts(N, g, N.mergeSpecs(N.seedRows(g.key.slice(2)), N.rowsOfGroup(g, readNew), false)));
+  const final = memo((g) => withFacts(N, g, N.mergeSpecs([g.key, ...g.also].reduce((all, k) => N.mergeSpecs(all, N.seedRows(k.slice(2)), false), []), N.rowsOfGroup(g, readNew), false)));
 
   console.log(`Takliflar: ${offers.length}, saqlangan yozuvlar: ${stored.size}, modellar: eski ${gOld.length}, yangi ${gNew.length}`);
   console.log('\n1. TO‘LIQ / QISMAN / DEYARLI BO‘SH            eski mezon            yangi mezon');
