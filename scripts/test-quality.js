@@ -279,6 +279,21 @@ test('modelsiz umumiy e’lon eng arzon bo‘lib chiqmaydi', () => {
   assert.deepStrictEqual(r.items.map((x) => x.priceNumber), [3388000, 4000000], JSON.stringify(r.stats));
 });
 
+test('parametrlar: glotr tavsifidagi kodlangan matn, "nomi - qiymat" va ketma-ket qatorlar o‘qiladi', () => {
+  const pt = lib('page-text'); const ps = lib('product-specs');
+  const enc = (t) => t.replace(/[А-Яа-яЁё]/g, (c) => `&#${c.charCodeAt(0)};`);
+  const rows = (inner) => Object.fromEntries(ps.cleanRows(pt.extractSpecPairs(pt.decodeLetters(enc(`<div class='editor-content'>${inner}</div>`)))).map((r) => [r.label, r.value]));
+  const a = rows('<p>Характеристики</p><ul><li>Вес: 45 кг</li><li>Общий объем: 212 л</li></ul>');
+  assert.strictEqual(a['Umumiy hajm'], '212 litr'); assert.strictEqual(a['Og‘irligi'], '45 kg');
+  const b = rows('<p><strong>Общие характеристики</strong></p><p>Общий полезный объем</p><p>212 л </p><p>Технология NO FROST</p><p>нет</p><p><strong>Энергопотребление</strong></p><p>Энергопотребление в год</p><p>219 кВт / ч</p><p><strong>Морозильная камера</strong></p><p>Объем морозильной камеры</p><p>46 л</p><p>Высокая энергоэффективность</p><p>Светодиодная подсветка</p>');
+  assert.strictEqual(b['Umumiy hajm'], '212 litr'); assert.strictEqual(b['No Frost'], 'Yo‘q'); assert.strictEqual(b['Muzlatish kamerasi hajmi'], '46 litr');
+  assert(!Object.values(b).some((v) => /подсветка|объем/i.test(v)), JSON.stringify(b));
+  const t = rows('<p>Характеристики</p><table><tr><td>Энергопотребление</td><td> </td></tr><tr><td>Холодильная камера</td><td> </td></tr><tr><td>Вес</td><td>46 кг</td></tr></table>');
+  assert.deepStrictEqual(t, { 'Og‘irligi': '46 kg' });
+  const c = rows('<p>Общие характеристики</p><p>Общий полезный объем, л - 212</p><p>Уровень шума, дБ - 42</p>');
+  assert.deepStrictEqual(c, { 'Umumiy hajm': '212 litr', 'Shovqin darajasi': '42 dB' });
+});
+
 let ok = 0;
 for (const [n, f] of tests) { try { f(); ok++; console.log('  ✓', n); } catch (e) { console.log('  ✗', n, '\n     ', e.message); } }
 console.log(`\n${ok} o'tdi, ${tests.length - ok} yiqildi`);

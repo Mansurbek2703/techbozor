@@ -678,7 +678,11 @@ export default function ArzonOlingSearchPage() {
 
   // Eng arzon taklif joriy filtrlar ichidan olinadi
   const cheapest = useMemo(
-    () => smart.filtered.reduce<SerpProductItem | null>((best, p) => (p.priceNumber && (!best || p.priceNumber < (best.priceNumber || Infinity)) ? p : best), null),
+    () => {
+      const min = (list: SerpProductItem[]) => list.reduce<SerpProductItem | null>((best, p) => (p.priceNumber && (!best || p.priceNumber < (best.priceNumber || Infinity)) ? p : best), null);
+      // Texnikada nomida model ko'rsatilmagan e'lon «eng arzon» deb e'lon qilinmaydi: aynan nima sotilayotgani noma'lum
+      return min(smart.filtered.filter((p) => !canAskCheaper(p) || /\d/.test(p.title))) || min(smart.filtered);
+    },
     [smart.filtered]
   );
 

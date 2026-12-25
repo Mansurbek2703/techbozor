@@ -110,7 +110,7 @@ function isEnough(type: string | null, rows: SpecRow[]): boolean {
   return rows.length >= MIN_ROWS && missingCore(type, rows).length <= 1;
 }
 
-const EMPTY_VALUE = /^(—|-|yo‘q ma'lumot|ma'lumot yo‘q|aniqlanmadi|noma'?lum|n\/a|не указано|нет данных|null|undefined)?$/i;
+const EMPTY_VALUE = /^(—|-|yo‘q ma'lumot|ma'lumot yo‘q|aniqlanmadi|noma'?lum|n\/a|не указано|неприменимо|не применимо|нет данных|null|undefined)?$/i;
 export function cleanRows(list: unknown): SpecRow[] {
   if (!Array.isArray(list)) return [];
   const at = new Map<string, number>();
@@ -369,7 +369,7 @@ export async function getKnownSpecs(items: Array<{ title: string; url: string }>
       for (let it = queue.shift(); it; it = queue.shift()) {
         const key = keyOf(it.title);
         const hit = await load(key);
-        if (hit && hit.status !== 'working' && Date.now() - hit.at < TTL_MS) { out[it.title] = hit.data.specs; continue; }
+        if (hit && hit.status !== 'working' && Date.now() - hit.at < ttlOf(hit.data)) { out[it.title] = hit.data.specs; continue; }
         if (hit?.status === 'working') continue;
         const page = await fetchPageHtml(it.url, 6000);
         if (!page) continue;

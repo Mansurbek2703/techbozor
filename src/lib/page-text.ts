@@ -2,6 +2,7 @@
  * Do'kon mahsulot sahifasini server tomonda o'qib, matnga aylantiradi (parametrlarni ajratish uchun).
  * Xavfsizlik: faqat https va faqat ruxsat etilgan O'zbekiston do'konlari domenlari (SSRF'dan himoya).
  */
+import { isKnownSpec, startsWithSpecName } from './spec-names';
 import { UZ_STORE_DOMAINS, BRAND_OFFICIAL_DOMAINS } from './uz-market';
 
 const MAX_HTML = 2_000_000;
@@ -44,6 +45,14 @@ export function htmlToText(html: string): string {
 }
 
 /** Sahifa HTML'i; ochilmasa yoki ruxsat etilmagan bo'lsa null */
+/** Ayrim do'konlar (glotr.uz) tavsifdagi kirill harflarini "&#1042;" ko'rinishida yozadi. HTML belgilariga (<, &, ") tegilmaydi */
+export function decodeLetters(html: string): string {
+  return html.replace(/&#(?:x([0-9a-f]{2,5})|(\d{3,6}));/gi, (e, hex, dec) => {
+    const n = hex ? parseInt(hex, 16) : Number(dec);
+    return n >= 160 && n < 0x10000 ? String.fromCharCode(n) : e;
+  });
+}
+
 export async function fetchPageHtml(rawUrl: string, timeoutMs = 8000): Promise<{ url: string; html: string } | null> {
   const u = allowedPageUrl(rawUrl);
   if (!u) return null;
@@ -62,7 +71,7 @@ export async function fetchPageHtml(rawUrl: string, timeoutMs = 8000): Promise<{
     // Yo'naltirishdan keyin ham ruxsat etilgan domenda qolganini tekshiramiz
     if (!res.ok || !allowedPageUrl(res.url || u.toString())) return null;
     if (!(res.headers.get('content-type') || '').toLowerCase().includes('html')) return null;
-    return { url: u.toString(), html: (await res.text()).slice(0, MAX_HTML) };
+    return { url: u.toString(), html: decodeLetters(await res.text()).slice(0, MAX_HTML) };
   } catch {
     return null;
   } finally {
@@ -82,6 +91,30 @@ export function specsText(html: string, maxChars = 14000): string | null {
 
 const plain = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, (e) => ENTITIES[e.toLowerCase()] ?? ' ').replace(/\s+/g, ' ').trim();
 const NOT_SPEC = /(narx|цена|price|yetkaz|достав|aksiya|акци|muddatli|рассроч|to.?lov|оплат|savat|корзин|sharh|отзыв|artikul|артикул|sku|telefon raqam|^\d+$)/i;
+
+/**
+ * Tavsif matnidagi parametrlar: "Характеристики" sarlavhasidan keyingi qatorlar — "Вес: 45 кг", "Объем, л - 212"
+ * yoki nomi bir qatorda, qiymati keyingisida. Oxirgi holatda faqat ma'lum parametr nomlari olinadi, aks holda juftlik siljib ketadi.
+ */
+function descriptionPairs(body: string): Array<{ label: string; value: string }> {
+  const out: Array<{ label: string; value: string }> = [];
+  for (const m of Array.from(body.matchAll(/<div[^>]*class=["'][^"']*(?:editor-content|description)[^"']*["'][^>]*>((?:(?!<\/?div)[\s\S])*)<\/div>/gi))) {
+    const at = m[1].search(/характеристик|xususiyat|parametr/i);
+    if (at < 0) continue;
+    // Jadvallar yuqorida <tr> bo'yicha o'qilgan
+    const lines = m[1].slice(at).replace(/<table[\s\S]*?<\/table>/gi, '').split(/<\/?(?:p|li|h\d|tr|ul|ol)(?:\s[^>]*)?>|<br\s*\/?>/i).map(plain).filter(Boolean);
+    const pairOf = (l: string) => l.match(/^([^:]{2,60}):\s+(.{1,120})$/) || l.match(/^(.{2,60}?)\s+[-–—]\s+([^-–—]{1,120})$/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!line || line.length > 200) continue;
+      const one = pairOf(line);
+      if (one) { out.push({ label: one[1], value: one[2] }); continue; }
+      const next = lines[i + 1] || '';
+      if (isKnownSpec(line) && next && next.length <= 60 && !startsWithSpecName(next) && !pairOf(next)) { out.push({ label: line, value: next }); i++; }
+    }
+  }
+  return out;
+}
 
 /**
  * Sahifadagi "nomi — qiymati" juftliklari (jadval, dl, ro'yxat, JSON-LD) — AI'siz, aynan sahifada yozilganidek.
@@ -126,5 +159,6 @@ export function extractSpecPairs(html: string): Array<{ label: string; value: st
     if (c) add(c[1], c[2]);
   }
   for (const m of Array.from(body.matchAll(/<li[^>]*>\s*(?:<(?:b|strong|span)[^>]*>)?([^<:]{2,60}):\s*(?:<\/(?:b|strong|span)>)?\s*(?:<span[^>]*>)?([^<]{1,160})/gi))) add(m[1], m[2]);
-  return out.slice(0, 60);
+  for (const p of descriptionPairs(body)) add(p.label, p.value);
+  return out.slice(0, 80);
 }

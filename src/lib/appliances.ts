@@ -306,6 +306,6 @@ export function canAskCheaper(item: { title?: string; category?: string | null }
   return acceptsRequests(c.type || getAppliance(item.category));
 }
 
-/** Avtomobil uchun mo'ljallangan turi (12V changyutgich, avto muzlatgich) — uy texnikasi so'ralganda aralashmasligi kerak */
-const CAR = /\b(avtomobil\w*|avto|avtopilesos\w*|dlya (avto\w*|mashin\w*)|mashina uchun|car|12 ?v)\b/;
+/** Avtomobil yoki ish stoli uchun kichik turi (12V changyutgich, avto muzlatgich, klaviatura changyutgichi) — uy texnikasi so'ralganda aralashmasligi kerak */
+const CAR = /\b(avtomobil\w*|avto|avtopilesos\w*|dlya (avto\w*|mashin\w*)|mashina uchun|car|12 ?v|desktop|nastoln\w*|klaviatur\w*|stol usti)\b/;
 export const isCarVersion = (text: string): boolean => CAR.test(latin(text));

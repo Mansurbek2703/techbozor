@@ -10,7 +10,24 @@ const LABELS: Array<[RegExp, string]> = [
   [/^цвет( корпуса| товара)?$/, 'Rangi'],
   [/материал полок/, 'Tokchalar materiali'],
   [/материал (покрытия|корпуса)|^материал$/, 'Korpus materiali'],
-  [/(общий|полный|полезный) об[ъь]?[её]м|^об[ъь]?[её]м( холодильника)?$/, 'Umumiy hajm'],
+  [/(габарит|размер).*с упаковк/, 'Qadoq o‘lchamlari'],
+  [/(вес|масса).*с упаковк/, 'Qadoq bilan og‘irligi'],
+  [/no.?frost/, 'No Frost'],
+  [/климатическ/, 'Iqlim sinfi'],
+  [/^количество полок (на )?двер/, 'Eshik tokchalari soni'],
+  [/освещение/, 'Ichki yoritish'],
+  [/^ящик для (хранения )?(фрукт|овощ)/, 'Sabzavot tortmalari soni'],
+  [/^количество отделений/, 'Bo‘limlar soni'],
+  [/^решеточная полка/, 'Panjarali tokcha'],
+  [/^управление работой/, 'Boshqaruv turi'],
+  [/^вид$/, 'Mahsulot turi'],
+  [/^(количество полок|полки)$/, 'Tokchalar soni'],
+  [/генератор льда/, 'Muz generatori'],
+  [/^тип холодильника$/, 'Turi'],
+  [/^система холодильника$/, 'Muzdan tushirish tizimi'],
+  [/мощность замор/, 'Muzlatish quvvati'],
+  [/^цвет/, 'Rangi'],
+  [/(общий|полный|полезный)( полезный)? об[ъь]?[её]м|^об[ъь]?[её]м( холодильника)?$/, 'Umumiy hajm'],
   [/об[ъь]?[её]м.*морозил/, 'Muzlatish kamerasi hajmi'],
   [/об[ъь]?[её]м.*холодильн/, 'Sovutish kamerasi hajmi'],
   [/^морозильная камера$|расположение морозил/, 'Muzlatish kamerasi joylashuvi'],
@@ -98,6 +115,7 @@ const LABELS: Array<[RegExp, string]> = [
 
 const VALUES: Record<string, string> = {
   'да': 'Ha', 'есть': 'Bor', 'нет': 'Yo‘q', 'отсутствует': 'Yo‘q',
+  'двухкамерный': 'Ikki kamerali', 'однокамерный': 'Bir kamerali', 'холодильник': 'Muzlatgich', 'электромеханическое': 'Elektromexanik', 'электронная': 'Elektron', 'механическая': 'Mexanik', 'ручное': 'Qo‘lda', 'капельное': 'Tomchili', 'капельная система': 'Tomchili', 'закалённое стекло': 'Toblangan shisha', 'закаленное стекло': 'Toblangan shisha',
   'механическое': 'Mexanik', 'механический': 'Mexanik', 'электронное': 'Elektron', 'сенсорное': 'Sensorli', 'кнопочное': 'Tugmali',
   'сверху': 'Yuqorida', 'снизу': 'Pastda', 'сбоку': 'Yonda', 'стекло': 'Shisha', 'пластик': 'Plastik', 'металл': 'Metall', 'сталь': 'Po‘lat', 'металл/сталь': 'Metall/po‘lat', 'нержавеющая сталь': 'Zanglamas po‘lat',
   'низкий': 'Past', 'средний': 'O‘rtacha', 'высокий': 'Yuqori', 'сухая': 'Quruq', 'влажная': 'Nam', 'мешок': 'Qop', 'контейнер': 'Konteyner', 'на корпусе': 'Korpusda',
@@ -112,16 +130,23 @@ const UNITS: Array<[RegExp, string]> = [
   [/(\d)\s*(?:литр(?:ов|а)?|л)(?![а-яё])/gi, '$1 litr'], [/(\d)\s*кг(?![а-яё])/gi, '$1 kg'], [/(\d)\s*мм(?![а-яё])/gi, '$1 mm'], [/(\d)\s*см(?![а-яё])/gi, '$1 sm'],
   [/(\d)\s*дб(?![а-яё])/gi, '$1 dB'], [/(\d)\s*гц(?![а-яё])/gi, '$1 Hz'], [/(\d)\s*об(?:\.|оротов)?\s*\/?\s*мин(?![а-яё])/gi, '$1 ayl/daq'], [/(\d)\s*(?:кв\.?\s*м|м²|м2)(?![а-яё])/gi, '$1 m²'],
   [/(\d)\s*(?:часов|часа|час|ч)(?![а-яё])/gi, '$1 soat'], [/(\d)\s*(?:лет|года|год|г)(?![а-яё])/gi, '$1 yil'], [/(\d)\s*(?:месяцев|месяца|мес\.?)(?![а-яё])/gi, '$1 oy'], [/(\d)\s*гб(?![а-яё])/gi, '$1 GB'], [/(\d)\s*м(?![а-яё²2])/gi, '$1 m'],
-  [/\/год/gi, '/yil'], [/(\d)\s*[хx]\s*(?=\d)/gi, '$1 × '],
+  [/\/\s*сут(?:ки)?(?![а-яё])/gi, '/sutka'], [/^до\s+(.*\d.*)$/i, '$1 gacha'], [/\/год/gi, '/yil'], [/(\d)\s*[хx]\s*(?=\d)/gi, '$1 × '],
 ];
 /** Nomda yozilgan birlik: "Мощность (Вт)", "Уровень шума, дБ" — qiymatga ko'chiriladi */
-const LABEL_UNIT = /[,(]\s*(вт|w|квт|дб|л|кг|мм|см|м²|м2|кв\.?\s*м|гц|об\/мин|м)\.?\s*\)?\s*$/i;
+const LABEL_UNIT = /[,(]\s*(вт|w|квт·ч|квт|дб|л|кг|мм|см|м²|м2|кв\.?\s*м|гц|об\/мин|м)\.?\s*\)?\s*$/i;
 
 const lower = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 
+/** Shu qator parametr nomimi (qiymat emas) */
+export const isKnownSpec = (line: string): boolean => line.length <= 60 && !/\d/.test(line.replace(/3d/i, '')) && LABELS.some(([re]) => re.test(lower(line)));
+
+/** Qator parametr nomi bilan boshlanadi, davomida qiymati ham bo'lishi mumkin ("Вес без упаковки 46 кг") */
+export const startsWithSpecName = (line: string): boolean => LABELS.some(([re]) => re.test(lower(line.replace(/\s*\d.*$/, '')) || '-'));
+
 export function normalizeSpec(label: string, value: string): { label: string; value: string } {
-  let l = label.replace(/\s*\([^)]*не более[^)]*\)/i, '').trim();
-  let v = value.replace(/\s+,/g, ',').trim();
+  const joinUnits = (s: string) => s.replace(/квт\s*[/·*]?\s*ч(?:ас)?(?![а-яё])/gi, 'кВт·ч').replace(/^расположение\s+(?=сверху|снизу|сбоку)/i, '');
+  let l = joinUnits(label).replace(/\s*\([^)]*не более[^)]*\)/i, '').trim();
+  let v = joinUnits(value).replace(/\s+,/g, ',').trim().replace(/^(\d+)[.,]0+$/, '$1');
   const unit = l.match(LABEL_UNIT);
   if (unit) {
     l = l.slice(0, unit.index).trim();
@@ -130,6 +155,8 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   const low = lower(l);
   const name = LABELS.find(([re]) => re.test(low))?.[1];
   if (name) l = name;
+  // "Энергопотребление: класс A+" — sarf emas, sinf
+  if (name === 'Energiya sarfi') { const c = v.match(/^класс\s*([a-gа]\+*)/i); if (c) { l = 'Energiya sinfi'; v = c[1].toUpperCase().replace('А', 'A'); } }
   v = v.split(/\s*,\s+/).map((part) => VALUES[lower(part)] || part).join(', ');
   for (const [re, to] of UNITS) v = v.replace(re, to);
   // "9" — 9 000 BTU ning do'konlardagi qisqa yozilishi

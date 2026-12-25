@@ -12,7 +12,7 @@ export function modelCode(title: string): { code: string; text: string } | null 
   const done = (): { code: string; text: string } | null => {
     const text = run.join(' ');
     run = [];
-    const code = text.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/(?<=\d)ux[a-z]{2}$/, '');
+    const code = text.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/(?<=\d)ux[a-z]{2}$/, '').replace(brand === 'ARTEL' ? /^art(?=[a-z]*\d)/ : /^$/, '');
     return code.length >= 5 && /\d/.test(code) && /[a-z]/.test(code) ? { code, text } : null;
   };
   const words = title.replace(/[,;|()"“”«»]/g, ' , ').split(/\s+/);
