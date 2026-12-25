@@ -4,7 +4,7 @@
  *   2) classifyTitle  — sarlavha texnikaning O'ZImi yoki u UCHUN narsami (tozalagich, polka, g'ilof…)
  *   3) canAskCheaper  — «Yanada arzonroq olish» faqat platforma shug'ullanadigan texnikada chiqadi
  */
-import { editDistance, phonetic, tokens } from './text-normalize';
+import { editDistance, latin, phonetic, tokens } from './text-normalize';
 
 export interface ApplianceType {
   key: string;
@@ -148,7 +148,7 @@ const isPart = (w: string) => PART_STEMS.some((s) => w.startsWith(s)) && !/(li|l
 const isOwnedPart = (w: string) => isPart(w) && /(i|si|lari)$/.test(w);
 /** Qisqa so'zlarda eng ko'p uchraydigan xatolar (umumiy qoida 5 harfdan boshlab ishlaydi) */
 const SHORT_FIX: Record<string, string> = { plta: 'plita', artl: 'artel', atrel: 'artel', arte: 'artel', samsng: 'samsung', tilvizor: 'televizor' };
-const FOR_BEFORE = new Set(['dlya', 'na', 'k', 'ot', 'pod', 'iz', 'for']);
+const FOR_BEFORE = new Set(['dlya', 'na', 'nad', 'k', 'ot', 'pod', 'iz', 'for']);
 
 export interface TitleClass {
   /** product — texnikaning o'zi; accessory — texnika uchun narsa; unknown — tur so'zi yo'q */
@@ -305,3 +305,7 @@ export function canAskCheaper(item: { title?: string; category?: string | null }
   if (c.kind === 'accessory') return false;
   return acceptsRequests(c.type || getAppliance(item.category));
 }
+
+/** Avtomobil uchun mo'ljallangan turi (12V changyutgich, avto muzlatgich) — uy texnikasi so'ralganda aralashmasligi kerak */
+const CAR = /\b(avtomobil\w*|avto|avtopilesos\w*|dlya (avto\w*|mashin\w*)|mashina uchun|car|12 ?v)\b/;
+export const isCarVersion = (text: string): boolean => CAR.test(latin(text));

@@ -95,8 +95,10 @@ export function extractSpecPairs(html: string): Array<{ label: string; value: st
     if (label.length < 2 || label.length > 60 || !value || value.length > 160 || label === value) return;
     if (!/[a-zа-яё]/i.test(label) || NOT_SPEC.test(label)) return;
     const k = label.toLowerCase();
-    if (seen.has(k)) return;
-    seen.add(k);
+    // Bir nom turli qiymat bilan takrorlansa ikkalasi ham qoladi: ziddiyatni cleanRows hal qiladi
+    const pair = `${k}|${value.toLowerCase()}`;
+    if (seen.has(pair)) return;
+    seen.add(pair);
     out.push({ label, value });
   };
   for (const m of Array.from(html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi))) {
@@ -118,6 +120,11 @@ export function extractSpecPairs(html: string): Array<{ label: string; value: st
   for (const m of Array.from(body.matchAll(/<dt[^>]*>([\s\S]*?)<\/dt>\s*<dd[^>]*>([\s\S]*?)<\/dd>/gi))) add(m[1], m[2]);
   // <li|div class="…spec|char|param|attr|property…"><span>nomi</span><span>qiymati</span></li>
   for (const m of Array.from(body.matchAll(/<(li|div)[^>]*class=["'][^"']*(?:spec|char|param|attr|propert|xususiyat)[^"']*["'][^>]*>\s*<(span|div|p|b|strong)[^>]*>([^<]{2,80})<\/\2>\s*<(span|div|p|b|a)[^>]*>([^<]{1,160})<\/\4>/gi))) add(m[3], m[5]);
+  // <li><div>nomi</div><div>qiymati</div></li> (glotr.uz)
+  for (const m of Array.from(body.matchAll(/<li[^>]*>((?:(?!<li)[\s\S])*?)<\/li>/gi))) {
+    const c = m[1].match(/^\s*<div[^>]*>((?:(?!<div)[\s\S])*?)<\/div>\s*<div[^>]*>((?:(?!<div)[\s\S])*?)<\/div>\s*$/i);
+    if (c) add(c[1], c[2]);
+  }
   for (const m of Array.from(body.matchAll(/<li[^>]*>\s*(?:<(?:b|strong|span)[^>]*>)?([^<:]{2,60}):\s*(?:<\/(?:b|strong|span)>)?\s*(?:<span[^>]*>)?([^<]{1,160})/gi))) add(m[1], m[2]);
   return out.slice(0, 60);
 }

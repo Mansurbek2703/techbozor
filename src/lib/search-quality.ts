@@ -6,7 +6,7 @@
  *   4) writeAnalysis   — faqat berilgan haqiqiy ma'lumotlardan qisqa xulosa (o'ylab topmaydi)
  */
 import type { SerpProductItem } from './serpapi';
-import { classifyTitle, correctQuery, getAppliance, parseQueryType, typeAccepts, APPLIANCES } from './appliances';
+import { classifyTitle, correctQuery, getAppliance, isCarVersion, parseQueryType, typeAccepts, APPLIANCES } from './appliances';
 import { llmComplete, llmCompleteJson } from './llm';
 
 export interface SearchIntent {
@@ -296,6 +296,7 @@ export function assessResults(items: SerpProductItem[], intent: SearchIntent, ra
     // Texnika UCHUN narsa (tozalagich, polka, kronshteyn) yoki boshqa turdagi buyum — hech qachon o'tmaydi
     if (!intent.wantsAccessory && cls.kind === 'accessory') { drop('aksessuar'); continue; }
     if (wanted && cls.type && !typeAccepts(wanted.key, cls.type.key)) { drop('boshqa_tur'); continue; }
+    if (wanted?.household && isCarVersion(item.title) && !isCarVersion(rawQuery || '')) { drop('avtomobil_uchun'); continue; }
     if (floor && price < floor) { drop('narx_bu_tur_uchun_past'); continue; }
     const typed = Boolean(wanted && cls.type);
     // Turi tasdiqlangan texnikada "filtr", "pult", "kabel" — komplekt tavsifi, aksessuar emas

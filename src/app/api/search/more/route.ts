@@ -4,7 +4,7 @@ import { parseJsonLoose } from '@/lib/llm';
 import { withBreaker } from '@/lib/circuit-breaker';
 import { rateLimit } from '@/lib/rate-limit';
 import { generateUniqueId, type SerpProductItem } from '@/lib/serpapi';
-import { classifyTitle, correctQuery, getAppliance, parseQueryType, typeAccepts } from '@/lib/appliances';
+import { classifyTitle, correctQuery, getAppliance, isCarVersion, parseQueryType, typeAccepts } from '@/lib/appliances';
 import { RELIABILITY_RULES } from '@/lib/uz-market';
 
 export const dynamic = 'force-dynamic';
@@ -95,6 +95,7 @@ export async function POST(request: Request) {
       const cls = classifyTitle(title);
       if (!asked.accessory && cls.kind === 'accessory') continue;
       if (wanted && cls.type && !typeAccepts(wanted.key, cls.type.key)) continue;
+      if (wanted?.household && isCarVersion(title) && !isCarVersion(query)) continue;
       if (wanted?.household && priceNum < wanted.minPrice) continue;
       const k = `${store.name}|${title.toLowerCase()}`;
       if (seen.has(k)) continue;

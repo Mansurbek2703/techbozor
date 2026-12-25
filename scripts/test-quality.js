@@ -186,6 +186,32 @@ test('parametrlar: jadvaldan o‘qiladi, rasmiy manba ustun, sarlavhadan ham bo�
   assert(facts.length >= 3 && facts.some((r) => r.value === '345 litr'), JSON.stringify(facts));
 });
 
+test('jonli sinovda chiqqan xatolar: rakovina kir mashina emas, avtomobil changyutgichi uy changyutgichi emas', () => {
+  const w = q.assessResults([
+    it('Раковина над стиральной машиной, умывальник 55х60', 1452748, 'Glotr', 'https://glotr.uz/r-p-1/', 'glotr'),
+    it('Стиральная машина Artel TG70FP 7 кг, голубой', 1399000, 'Alif Shop', 'https://alifshop.uz/moderated-offer/a', 'alif'),
+  ], q.ruleIntent('kir yuvish mashinasi'), 'kir yuvish mashinasi');
+  assert.deepStrictEqual(w.items.map((x) => x.priceNumber), [1399000], JSON.stringify(w.stats));
+  const list = [
+    it('Автомобильный пылесос 12v "Car Use Vacuum Cleaner"', 270000, 'Glotr', 'https://glotr.uz/c-p-1/', 'glotr'),
+    it('Пылесос Samsung SC-5241 Синий 1800Вт', 1380892, 'Glotr', 'https://glotr.uz/c-p-2/', 'glotr'),
+  ];
+  assert.deepStrictEqual(q.assessResults(list, q.ruleIntent('changyutgich'), 'changyutgich').items.map((x) => x.priceNumber), [1380892]);
+  assert(q.assessResults(list, q.ruleIntent('avtomobil changyutgich'), 'avtomobil changyutgich').items.some((x) => x.priceNumber === 270000));
+});
+
+test('parametrlar: ruscha nomlar o‘zbekchaga o‘tadi, zid sonlar va reklama qatorlari tashlanadi', () => {
+  const rows = lib('product-specs').cleanRows(lib('page-text').extractSpecPairs(
+    "<ul><li class='row'><div class='a'><span>Страна производства</span></div><div><span><a href='/x'>Узбекистан</a></span></div></li>" +
+    "<li><div>Максимальная площадь помещения (кв.м)</div><div>50.1 - 70</div></li><li>Рекомендуемая площадь помещения(м²): 25</li>" +
+    '<li>Мощность (BTU): 9</li><li>Уровень шума: 38 дБ</li></ul><table><tr><td>📦 Ichki sig‘imi</td><td>170 litr</td></tr></table>'));
+  assert.deepStrictEqual(rows, [
+    { label: 'Ishlab chiqarilgan mamlakat', value: 'O‘zbekiston' },
+    { label: 'Sovutish quvvati (BTU)', value: '9 000' },
+    { label: 'Shovqin darajasi', value: '38 dB' },
+  ]);
+});
+
 let ok = 0;
 for (const [n, f] of tests) { try { f(); ok++; console.log('  ✓', n); } catch (e) { console.log('  ✗', n, '\n     ', e.message); } }
 console.log(`\n${ok} o'tdi, ${tests.length - ok} yiqildi`);

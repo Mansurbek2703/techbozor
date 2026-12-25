@@ -15,6 +15,7 @@ import { BRAND_OFFICIAL_DOMAINS } from './uz-market';
 import { latin, tokens } from './text-normalize';
 import { classifyTitle, getAppliance } from './appliances';
 import { attributesOf, facetsFor, type SpecRow } from './smart-filters';
+import { normalizeSpec } from './spec-names';
 import { factsFromTitle } from './title-facts';
 
 export type { SpecRow };
@@ -107,17 +108,30 @@ function isEnough(type: string | null, rows: SpecRow[]): boolean {
 const EMPTY_VALUE = /^(—|-|yo‘q ma'lumot|ma'lumot yo‘q|aniqlanmadi|noma'?lum|n\/a|не указано|нет данных|null|undefined)?$/i;
 export function cleanRows(list: unknown): SpecRow[] {
   if (!Array.isArray(list)) return [];
-  const seen = new Set<string>();
+  const at = new Map<string, number>();
+  const conflict = new Set<string>();
   const out: SpecRow[] = [];
   for (const s of list) {
-    const label = String(s?.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
-    const value = String(s?.value ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
-    const k = latin(label);
-    if (!label || EMPTY_VALUE.test(value) || seen.has(k)) continue;
-    seen.add(k);
-    out.push({ label, value });
+    const row = normalizeSpec(
+      String(s?.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 60),
+      String(s?.value ?? '').replace(/\s+/g, ' ').trim().slice(0, 160)
+    );
+    // Belgi (emoji) bilan boshlangan qatorlar — reklama matni
+    if (!/^[a-zа-яёўқғҳ\d]/i.test(row.label) || EMPTY_VALUE.test(row.value)) continue;
+    const k = latin(row.label);
+    const i = at.get(k);
+    if (i === undefined) { at.set(k, out.length); out.push(row); continue; }
+    // Sahifaning o'zida bir parametrga ikki xil son yozilgan: qaysi biri to'g'riligi noma'lum, ikkalasi ham ko'rsatilmaydi
+    const [a, b] = [out[i].value, row.value].map(singleNumber);
+    if (a !== null && b !== null && Math.abs(a - b) > Math.max(a, b) * 0.1) conflict.add(k);
   }
-  return out.slice(0, 40);
+  return out.filter((r) => !conflict.has(latin(r.label))).slice(0, 40);
+}
+/** "1 800 Vt" → 1800; "50.1 – 70 m²" → 60.05 (oraliq o'rtasi); bir nechta son yoki son yo'q → null */
+function singleNumber(v: string): number | null {
+  const n = (v.replace(/(\d)\s(?=\d{3}(?!\d))/g, '$1').match(/\d+(?:[.,]\d+)?/g) || []).map((x) => parseFloat(x.replace(',', '.')));
+  if (n.length === 1) return n[0];
+  return n.length === 2 && /\d\s*[-–—]\s*\d/.test(v) ? (n[0] + n[1]) / 2 : null;
 }
 
 /** Bo'sh joylarni to'ldiradi; rasmiy manba qiymati do'konnikidan ustun turadi */
@@ -236,7 +250,9 @@ async function gather(title: string, url: string, category: string | null, store
 
   const complete = rows.length >= 4;
   const facts = factsFromTitle(title, category);
-  if (!complete) rows = mergeSpecs(rows, facts, false);
+  // Turi, brendi va modeli har doim ko'rinadi; qolgan sarlavha ma'lumotlari faqat sahifalardan kam topilganda qo'shiladi
+  const head = facts.filter((f) => ['Mahsulot turi', 'Brend', 'Model'].includes(f.label));
+  rows = mergeSpecs(complete ? head : facts, rows, true);
   return {
     brand: brand || facts.find((f) => f.label === 'Brend')?.value || '',
     model,
