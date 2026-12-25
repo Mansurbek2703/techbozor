@@ -756,7 +756,10 @@ const regionKey = (title: string): string | null => {
 /** Sarlavhadagi konditsioner quvvati, ming BTU: "ALBA PRO 18LV" → 18, "PROCOOL 24.000" → 24. Ikki xil son bo'lsa — noma'lum */
 export function titleBtu(title: string): number | null {
   const t = latin(title).replace(/(\d{1,2})[ .]?000(?!\d)/g, ' $1 ').replace(/(^|[^a-z0-9])r-?\d{2,3}a?(?![a-z0-9])/g, ' ').replace(/\d+\s*(m2|m²|kv|v|w|vt)(?![a-z0-9])/g, ' ');
-  const found = new Set((t.match(/(?<![\d.])(0?7|0?9|12|18|24|30|36|48|60)(?![\d.])/g) || []).map(Number));
+  const sizes = (x: string) => x.match(/(?<![\d.])(0?7|0?9|12|18|24|30|36|48|60)(?![\d.])/g) || [];
+  // "7TECH 7AC4G12WS2": harfga yopishgan yakka 7 yoki 9 — brend yoki indeksning bo'lagi, agar boshqa o'lcham yozilgan bo'lsa
+  const bare = sizes(t.replace(/(?<![a-z\d])[79](?=[a-z]{2})(?!btu|bte)/g, ' '));
+  const found = new Set((bare.length ? bare : sizes(t)).map(Number));
   return found.size === 1 ? Array.from(found)[0] : null;
 }
 /** 1 000 BTU ga 2,5–3 m² to'g'ri keladi; 12 lik sahifadan ko'chirilgan "28 m²" 18 lik modelniki emas */

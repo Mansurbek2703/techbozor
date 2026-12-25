@@ -568,7 +568,7 @@ test('parametrlar: konditsioner nomiga zid qatorlar tashlanadi, BTU nomi ostidag
   assert.deepStrictEqual(left('Кондиционер Artel SIB1W12BE Inverter', r('Inverter', 'Yo‘q'), r('Sovutish quvvati (BTU)', '12 000')), ['Sovutish quvvati (BTU)=12 000']);
   assert.deepStrictEqual(left('Кондиционер Midea ALBA PRO 18LV', r('Sovutish quvvati (BTU)', '24 000'), r('Inverter', 'Yo‘q')), ['Inverter=Yo‘q']);
   assert.deepStrictEqual(left('Кондиционер LG 09 AC09BK', r('Sovutish quvvati (BTU)', '24 000'), r('Sovutish quvvati', '2.6 kVt')), ['Sovutish quvvati=2.6 kVt']);
-  for (const [t, n] of [['LG PROCOOL 18.000 Inverter', 18], ['Premier PRMFR-12', 12], ['Pular Inverter R32 12', 12], ['Artel Marvarid 12000 BTU Standart', 12], ['Samsung AR09TXHQASINUA', 9], ['Shivaki 9/12', null], ['Haier AS35S2SF1FA', null]]) assert.strictEqual(titleBtu(t), n, t);
+  for (const [t, n] of [['LG PROCOOL 18.000 Inverter', 18], ['Premier PRMFR-12', 12], ['Pular Inverter R32 12', 12], ['Artel Marvarid 12000 BTU Standart', 12], ['Samsung AR09TXHQASINUA', 9], ['Shivaki 9/12', null], ['Shivaki 9BTU 12BTU', null], ['Кондиционер 7TECH 7AC4G12WS2', 12], ['Haier AS35S2SF1FA', null]]) assert.strictEqual(titleBtu(t), n, t);
   const clean = (...rows) => cleanRows(rows.map(([l, v]) => r(l, v))).map((x) => `${x.label}=${x.value}`);
   assert.deepStrictEqual(clean(['Sovutish rejimidagi quvvati', '900 W'], ['Isitish rejimidagi quvvati', '1950 Vt']), ['Elektr sarfi (sovutish)=900 W', 'Elektr sarfi (isitish)=1950 Vt']);
   assert.deepStrictEqual(clean(['Sovitish rejimida quvvati', '1040 W']), ['Elektr sarfi (sovutish)=1040 W']);
