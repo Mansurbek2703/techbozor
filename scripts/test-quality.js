@@ -359,6 +359,29 @@ test('parametrlar: Artel Marvarid — quvvat BTU va kVt da alohida, birligi nomd
   assert.deepStrictEqual(twice, [{ label: 'Sovutish quvvati (BTU)', value: '12 000' }]);
 });
 
+test('parametrlar: glotr oddiy matnli tavsifidan ham faqat nomi ma’lum parametrlar o‘qiladi', () => {
+  const rows = (inner) => rowsOf(`<div class='editor-content'>${inner}</div>`);
+  assert.deepStrictEqual(rows('<p>Тип кондиционера&nbsp; &nbsp; &nbsp; &nbsp;настенная сплит-система</p><p>Потребляемая мощность кондиционера при охлаждении&nbsp; &nbsp; &nbsp; 1090 Вт</p><p>Мощность кондиционера в режиме охлаждения&nbsp; &nbsp; &nbsp; 3250 Вт</p>'),
+    { 'Konditsioner turi': 'Devoriy split-tizim', 'Elektr sarfi (sovutish)': '1090 Vt', 'Sovutish quvvati': '3250 Vt' });
+  assert.deepStrictEqual(rows('<p>Компактные размеры<br>Класс энергопотребления А+<br>Материал полок закаленное стекло<br>Полезный объем 175 л<br>Три полки, пять дверных полок</p>'),
+    { 'Energiya sinfi': 'A+', 'Tokchalar materiali': 'Toblangan shisha', 'Umumiy hajm': '175 litr' });
+  assert.deepStrictEqual(rows('<h2>Используемый кофе</h2><p>&nbsp; молотый / зерновой Тип управления сенсорное Мощность &nbsp; 1500 Вт Объем &nbsp; 1.8 л Максимальное давление &nbsp; 15 бар Манометр &nbsp; нет Подача горячей воды есть Вес 7.3 кг</p>')['Quvvat'], '1500 Vt');
+  assert.deepStrictEqual(rows('<p>Мы доставим за 2 дня. В 2024 году выпущено 500 штук. Звоните!</p>'), {});
+});
+
+test('model kaliti: o‘lcham va bozor belgisi model emas; Pro alohida; bir nomning turli yozilishi bitta kalit', () => {
+  const { modelCode, nameKey, sameName } = lib('model-code');
+  assert.strictEqual(modelCode('Xiaomi Smart Air Fryer 6.5L EU'), null);
+  assert.strictEqual(modelCode('Midea Cold Low Voltage 145V-265V - 18'), null);
+  assert.notStrictEqual(modelCode('Hisense 55E7Q Pro televizor').code, modelCode('Hisense 55E7Q').code);
+  assert.strictEqual(modelCode('Shivaki US55H3501 Ultra HD 4K').code, 'us55h3501');
+  assert.strictEqual(nameKey('Швейная машина Janome 2077'), nameKey('Janome 2077 Tikuv mashinasi'));
+  assert.notStrictEqual(nameKey('Кондиционер Gree Bora 12'), nameKey('Кондиционер Gree Bora Inverter 12'));
+  assert(sameName('Купить кондиционер Gree Bora 12 белый в Ташкенте', 'Konditsioner Gree Bora 12'));
+  assert(!sameName('Кондиционер Gree Bora 12 Inverter', 'Konditsioner Gree Bora 12'));
+  assert(!sameName('Кондиционеры Gree Bora 9, 12, 18', 'Konditsioner Gree Bora 12'));
+});
+
 let ok = 0;
 for (const [n, f] of tests) { try { f(); ok++; console.log('  ✓', n); } catch (e) { console.log('  ✗', n, '\n     ', e.message); } }
 console.log(`\n${ok} o'tdi, ${tests.length - ok} yiqildi`);

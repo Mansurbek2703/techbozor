@@ -1,4 +1,5 @@
 import { detectBrand, OTHER_BRAND } from '@/components/product/brand';
+import { tokens } from './text-normalize';
 
 const NOT_CODE = new Set(['LED', 'TV', 'UHD', '4K', '8K', 'FHD', 'QLED', 'OLED', 'BTU', 'WI-FI', 'WIFI', 'SMART', 'INVERTER', 'NO', 'FROST', 'NEW', 'FULL', 'DC', 'GB', 'KG', 'L', 'W', 'HZ']);
 
@@ -31,4 +32,34 @@ export function modelCode(title: string): { code: string; text: string } | null 
     if (hit) return hit;
   }
   return done();
+}
+
+/** Mahsulotni ajratmaydigan so'zlar: turi, rangi va savdo iboralari (lotinchaga o'girilgan holda) */
+const GENERIC = new RegExp(
+  `^(${[
+    'shveyn\\w*', 'vishivaln\\w*', 'tikuv', 'mashin\\w*', 'kon?dis\\w*', 'kondits\\w*', 'xolodiln\\w*', 'holodiln\\w*', 'muzlat[gk]ich\\w*', 'sovutgich\\w*', 'morozil\\w*',
+    'robot', 'pilesos\\w*', 'changyut\\w*', 'televizor\\w*', 'tv', 'stiraln\\w*', 'kir', 'yuvish', 'avtomat\\w*', 'plit\\w*', 'gazov\\w*', 'gaz', 'duxov\\w*', 'shkaf\\w*', 'pech\\w*', 'mikrovoln\\w*', 'mikrotolqinli',
+    'blender\\w*', 'myasorub\\w*', 'gosht\\w*', 'maydalagich\\w*', 'qiymalagich\\w*', 'fen\\w*', 'utyug\\w*', 'dazmol\\w*', 'toster\\w*', 'vodonagrevatel\\w*', 'suv', 'isit\\w*', 'obogrevatel\\w*', 'ventilyator\\w*',
+    'nastenn\\w*', 'split', 'sistem\\w*', 'beli\\w*', 'belo\\w*', 'chern\\w*', 'cherno\\w*', 'chorn\\w*', 'ser\\w{2,3}', 'serebrist\\w*', 'krasn\\w*', 'sini\\w*', 'zelen\\w*', 'zelyon\\w*', 'bejev\\w*', 'rozov\\w*', 'fioletov\\w*', 'zolotist\\w*', 'korichnev\\w*', 'stalnoy',
+    'white', 'black', 'gray', 'grey', 'silver', 'red', 'blue', 'green', 'gold', 'pink', 'oq', 'qora', 'kulrang', 'kumushrang', 'qizil', 'kok', 'yashil', 'jigarrang', 'pushti', 'oltinrang',
+    'v', 'kredit', 'tashkent\\w*', 'original\\w*', 'uz', 'eu', 'dlya', 'uchun', 'i', 's',
+  ].join('|')})$`
+);
+
+/**
+ * Harfli model indeksi bo'lmagan nomlar: "Швейная машина Janome 2077" va "Janome 2077 Tikuv mashinasi" → "2077 janome".
+ * Tur, rang va savdo so'zlaridan boshqa HAMMA so'z saqlanadi ("Bora 12" va "Bora Inverter 12" — boshqa-boshqa). Raqamsiz nom juda umumiy — kalit berilmaydi.
+ */
+export function nameKey(title: string): string | null {
+  if (detectBrand(title) === OTHER_BRAND) return null;
+  const words = Array.from(new Set(tokens(title).filter((w) => w !== '|' && !GENERIC.test(w)))).sort();
+  return words.length >= 2 && words.length <= 9 && words.some((w) => /\d/.test(w)) ? words.join(' ') : null;
+}
+
+/** Sahifa sarlavhasi shu nomdagi mahsulotmi: hamma so'z bor, boshqa raqamli yoki variant so'zi yo'q */
+export function sameName(heading: string, title: string): boolean {
+  const mine = nameKey(title)?.split(' ');
+  if (!mine) return false;
+  const theirs = tokens(heading).filter((w) => w !== '|');
+  return mine.every((w) => theirs.includes(w)) && !theirs.some((w) => !mine.includes(w) && (/\d/.test(w) || /^(pro|max|plus|lite|ultra|inverter|invertor|inv)$/.test(w)));
 }

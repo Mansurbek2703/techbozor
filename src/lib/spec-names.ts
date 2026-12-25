@@ -85,6 +85,58 @@ const LABELS: Array<[RegExp, string]> = [
   [/^(akustik tizim|акустическая система)$/, 'Akustik tizim'],
   [/^(turi|тип) \(tv\)$/, 'Televizor turi'],
   [/^maksimal (aylanish|burilish) tezligi/, 'Maksimal aylanish tezligi'],
+  [/^(номинальная |максимальная )?(входная|потребляемая) мощность$|^мощность (номинальная|максимальная|потребления|потребляемая|фена|прибора|устройства|мясорубки|блендера|утюга)$/, 'Quvvat'],
+  [/^(maksimal|nominal) quvvati?$/, 'Quvvat'],
+  [/^внутренн(его|ий) блока?/, 'Ichki blok o‘lchamlari'],
+  [/^(наружн|внешн)(ого|ий) блока?/, 'Tashqi blok o‘lchamlari'],
+  [/^ichki blokning ol?cham/, 'Ichki blok o‘lchamlari'],
+  [/^tashqi blokning ol?cham/, 'Tashqi blok o‘lchamlari'],
+  [/^ichki blokning (vazni|ogirligi)/, 'Ichki blok og‘irligi'],
+  [/^tashqi blokning (vazni|ogirligi)/, 'Tashqi blok og‘irligi'],
+  [/^ichki blokning shovqin/, 'Ichki blok shovqini'],
+  [/^tashqi blokning shovqin/, 'Tashqi blok shovqini'],
+  [/^isitish rejimidagi quvvati/, 'Elektr sarfi (isitish)'],
+  [/^sovutish rejimidagi quvvati/, 'Elektr sarfi (sovutish)'],
+  [/^(tavsiya etilgan hudud|xona hajmi, m2)/, 'Xona maydoni'],
+  [/^asosiy rejimlar/, 'Ish rejimlari'],
+  [/^maksimal havo oqimi/, 'Havo oqimi'],
+  [/операци/, 'Tikuv operatsiyalari soni'],
+  [/^(тип )?челнока?$/, 'Chelnok turi'],
+  [/^выполнение петли|^петля$/, 'Ilmoq (petlya) turi'],
+  [/^максимальн\S* длин\S* стежка/, 'Maksimal tikuv uzunligi'],
+  [/^максимальн\S* ширин\S* стежка|^maksimal (tikish eni|chok kengligi)/, 'Maksimal tikuv eni'],
+  [/^нитевдеватель/, 'Ip o‘tkazgich'],
+  [/^рукавная платформа/, 'Yeng platformasi'],
+  [/^(samaradorligi|производительность мясорубки)/, 'Unumdorligi'],
+  [/^(система )?реверс|^teskari tizim/, 'Revers'],
+  [/^количество перфорированных дисков/, 'Panjara disklari soni'],
+  [/^защита двигателя|^dvigatelni ortiqcha/, 'Motor himoyasi'],
+  [/^холодный обдув|^подача холодного воздуха/, 'Sovuq havo'],
+  [/^ионизация/, 'Ionizatsiya'],
+  [/^температурные режимы/, 'Harorat rejimlari soni'],
+  [/^(tortish kuchi|сила всасывания|вакуум)/, 'So‘rish quvvati'],
+  [/^(chang yiggichning sigimi|bak sigimi)/, 'Chang idishi hajmi'],
+  [/^(shnur|kabel) uzunligi/, 'Sim uzunligi'],
+  [/^quv?vatla(sh|n)\S* vaqti|^quvatlanish vaqti/, 'Zaryadlash vaqti'],
+  [/^ishchi stolidagi konforkalar soni|^plitalar soni/, 'Konforkalar soni'],
+  [/^boshqari?sh turi|^boshqaruv usuli/, 'Boshqaruv turi'],
+  [/^xajmi$/, 'Hajmi'],
+  [/^gaz-?\s?nazorat/, 'Gaz nazorati'],
+  [/^elektr ot oldirgich/, 'Elektr yondirish'],
+  [/^ekran olchamlari/, 'Ekran ruxsati'],
+  [/^поддержка (dvb|bluetooth|dlna)/, 'Qo‘llab-quvvatlaydi'],
+  [/^год создания модели|^ishlab chiqarilgan yil/, 'Ishlab chiqarilgan yil'],
+  [/^время отклика/, 'Javob vaqti'],
+  [/^прогрессивная развертка|^progressiv razv/, 'Progressiv tasvir'],
+  [/^автовыключение|^автоматическое выключение/, 'Avtomatik o‘chish'],
+  [/^паровой удар/, 'Bug‘ zarbi'],
+  [/пар(а|овая)? .*г\/мин|^постоянн\S* (подача )?пар/, 'Bug‘ berish'],
+  [/^подошва|^материал подошвы/, 'Taglik materiali'],
+  [/^поддержание тепла/, 'Issiq saqlash'],
+  [/^отложенный старт/, 'Kechiktirilgan start'],
+  [/^максимальное давление/, 'Eng yuqori bosim'],
+  [/^используемый кофе/, 'Qahva turi'],
+  [/^кпд/, 'Foydali ish koeffitsiyenti'],
   [/^источник питания/, 'Quvvat manbai'],
   [/^функции стиральной машины/, 'Qo‘shimcha funksiyalar'],
   [/^программы и режимы|^программы$/, 'Dasturlar'],
@@ -306,13 +358,16 @@ const LABEL_UNIT = /(?:[,(]|\)\s)\s*(kg|sm|mm|l|vt|вт|w|квт·ч|квт|дб
 
 // "Мavjud" ba'zi sahifalarda kirillcha "М" bilan yozilgan; apostroflar har xil bo'lgani uchun olib tashlanadi
 const lower = (s: string) => s.toLowerCase().replace(/^м(?=avjud)/, 'm').replace(/['’‘`ʻʼ]/g, '').replace(/\s+/g, ' ').trim();
-const COUNTRY = /^(узбекистан|китай|россия|турция|вьетнам|(южная )?корея|польша|германия|казахстан|таиланд|малайзия|индия|италия|беларусь|япония|сша|франция|o[‘’']?zbekiston|xitoy|rossiya|turkiya)$/i;
+const COUNTRY = /^(uzbekistan|vyetnam.*|узбекистан|китай|россия|турция|вьетнам|(южная )?корея|польша|германия|казахстан|таиланд|малайзия|индия|италия|беларусь|япония|сша|франция|o[‘’']?zbekiston|xitoy|rossiya|turkiya)$/i;
 
 /** Shu qator parametr nomimi (qiymat emas) */
-export const isKnownSpec = (line: string): boolean => line.length <= 60 && !/\d/.test(line.replace(/3d/i, '')) && LABELS.some(([re]) => re.test(lower(line)));
+export const isKnownSpec = (line: string): boolean => line.length <= 60 && !/\d/.test(line.replace(/3d/i, '')) && (Boolean(LABEL_WORDS[lower(line)]) || LABELS.some(([re]) => re.test(lower(line))));
+
+/** Lug'atda bor qiymat yoki energiya sinfi: "электромеханическое", "есть", "А+" */
+export const isKnownValue = (v: string): boolean => Boolean(VALUES[lower(v)] || VALUE_WORDS[lower(v)]) || /^[A-GАВС]\+{0,3}$/.test(v);
 
 /** Qator parametr nomi bilan boshlanadi, davomida qiymati ham bo'lishi mumkin ("Вес без упаковки 46 кг") */
-export const startsWithSpecName = (line: string): boolean => LABELS.some(([re]) => re.test(lower(line.replace(/\s*\d.*$/, '')) || '-'));
+export const startsWithSpecName = (line: string): boolean => Boolean(LABEL_WORDS[lower(line)]) || LABELS.some(([re]) => re.test(lower(line.replace(/\s*\d.*$/, '')) || '-'));
 
 /** O'lcham tartibi: "ExBxCh", "ШхВхГ" */
 const AXIS: Record<string, string> = { ш: 'eni', в: 'balandligi', г: 'chuqurligi', д: 'uzunligi', e: 'eni', b: 'balandligi', c: 'chuqurligi', с: 'chuqurligi', ch: 'chuqurligi', u: 'uzunligi' };

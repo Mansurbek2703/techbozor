@@ -2,7 +2,7 @@
  * Do'kon mahsulot sahifasini server tomonda o'qib, matnga aylantiradi (parametrlarni ajratish uchun).
  * Xavfsizlik: faqat https va faqat ruxsat etilgan O'zbekiston do'konlari domenlari (SSRF'dan himoya).
  */
-import { isKnownSpec, startsWithSpecName } from './spec-names';
+import { isKnownSpec, isKnownValue, startsWithSpecName } from './spec-names';
 import { UZ_STORE_DOMAINS, BRAND_OFFICIAL_DOMAINS } from './uz-market';
 
 const MAX_HTML = 2_000_000;
@@ -117,25 +117,71 @@ export function specsText(html: string, maxChars = 14000): string | null {
 const plain = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, (e) => ENTITIES[e.toLowerCase()] ?? ' ').replace(/\s+/g, ' ').trim();
 const NOT_SPEC = /(narx|цена|price|yetkaz|достав|aksiya|акци|muddatli|рассроч|to.?lov|оплат|savat|корзин|sharh|отзыв|artikul|артикул|sku|telefon raqam|^\d+$)/i;
 
+/** &nbsp; do'kon tavsifida nom bilan qiymat orasidagi ajratkich vazifasini bajaradi — plain() dan oldin belgilab olamiz */
+const GAP = '\u0001';
+const lineOf = (h: string) => plain(h.replace(/&nbsp;|&#160;|\u00a0/gi, GAP)).replace(new RegExp(`\\s*${GAP}\\s*`, 'g'), GAP);
+const spaced = (s: string) => s.replace(new RegExp(`${GAP}+`, 'g'), ' ').replace(/\s+/g, ' ').trim();
+const pairOf = (l: string) => l.match(/^([^:]{2,60}):\s*(\S.{0,119})$/) || l.match(/^(.{2,60}?)\s+[-–—]\s+([^-–—]{1,120})$/);
+const cleanLabel = (s: string) => spaced(s).replace(/\s*\([^)]*\d[^)]*\)$/, '').replace(/[-–—:\s]+$/, '');
+
+/**
+ * Bitta qatordagi ma'lum parametr: "Класс энергопотребления А+", "Полезный объем 175 л", "Мощность&nbsp;860 Вт", "Конвекция +".
+ * Nomi ma'lum parametrlar ro'yxatida bo'lmasa yoki qiymati shaklan mos kelmasa olinmaydi.
+ */
+function knownPair(raw: string, inSpecs = false): { label: string; value: string } | null {
+  const gaps = Array.from(raw.matchAll(new RegExp(`${GAP}+`, 'g'))).sort((x, y) => y[0].length - x[0].length);
+  if (gaps[0]) {
+    const at = gaps[0].index || 0;
+    const label = cleanLabel(raw.slice(0, at));
+    const value = spaced(raw.slice(at).replace(new RegExp(`^${GAP}+`), '').split(GAP)[0]);
+    if (label && value && label.length <= 60 && value.length <= 120 && (gaps[0][0].length >= 3 || isKnownSpec(label))) return { label, value };
+  }
+  const line = spaced(raw);
+  if (line.length > 110) return null;
+  const has = line.match(/^(.{3,50}?)(?<!\s[A-GАВС]\+{0,2})\s*\+$/) || line.match(/^([^\d.,]{3,40}) mavjud$/i);
+  if (has) return { label: has[1], value: 'есть' };
+  const uz = line.match(/^([^\d:-]{3,40})-\s*(\d.{0,40}|yo.?q|elektron|mexanik|sensorli)$/i);
+  if (uz && isKnownSpec(uz[1])) return { label: uz[1], value: uz[2] };
+  const num = line.match(/^([^\d<>=~≈±+-]{3,60}?)\s+((?:до|от|gacha)?\s*[~≈±+-]?\d.{0,60})$/i);
+  if (num && (inSpecs || isKnownSpec(cleanLabel(num[1]))) && num[2].split(' ').length <= 6) return { label: cleanLabel(num[1]), value: num[2] };
+  const words = line.split(' ');
+  for (let i = 1; i < words.length && i <= 7; i++) {
+    const label = words.slice(0, i).join(' ');
+    if (isKnownSpec(label) && isKnownValue(words.slice(i).join(' '))) return { label, value: words.slice(i).join(' ') };
+  }
+  return null;
+}
+
 /**
  * Tavsif matnidagi parametrlar: "Характеристики" sarlavhasidan keyingi qatorlar — "Вес: 45 кг", "Объем, л - 212"
- * yoki nomi bir qatorda, qiymati keyingisida. Oxirgi holatda faqat ma'lum parametr nomlari olinadi, aks holda juftlik siljib ketadi.
+ * yoki nomi bir qatorda, qiymati keyingisida. Sarlavhasiz tavsifda faqat nomi ma'lum parametrlar olinadi, aks holda juftlik siljib ketadi.
  */
 function descriptionPairs(body: string): Array<{ label: string; value: string }> {
   const out: Array<{ label: string; value: string }> = [];
   for (const m of Array.from(body.matchAll(/<div[^>]*class=["'][^"']*(?:editor-content|description)[^"']*["'][^>]*>((?:(?!<\/?div)[\s\S])*)<\/div>/gi))) {
-    const at = m[1].search(/характеристик|xususiyat|parametr/i);
-    if (at < 0) continue;
     // Jadvallar yuqorida <tr> bo'yicha o'qilgan
-    const lines = m[1].slice(at).replace(/<table[\s\S]*?<\/table>/gi, '').split(/<\/?(?:p|li|h\d|tr|ul|ol)(?:\s[^>]*)?>|<br\s*\/?>/i).map(plain).filter(Boolean);
-    const pairOf = (l: string) => l.match(/^([^:]{2,60}):\s+(.{1,120})$/) || l.match(/^(.{2,60}?)\s+[-–—]\s+([^-–—]{1,120})$/);
+    const html = m[1].replace(/<table[\s\S]*?<\/table>/gi, '');
+    const cut = (part: string) => part.split(/<\/?(?:p|li|h\d|tr|ul|ol)(?:\s[^>]*)?>|<br\s*\/?>/i).map(lineOf).filter((l) => spaced(l));
+    const at = html.search(/характеристик|xususiyat|parametr/i);
+    const lines: string[] = [];
+    const from = at < 0 ? Infinity : cut(html.slice(0, at)).length;
+    for (const l of cut(html)) {
+      const glued = (x: string) => (x.length > 120 && x.split(GAP).length > 2 ? x.split(/\s+(?=[А-ЯЁ][а-яё]{2,})/) : [x]);
+      // "<h2>Используемый кофе</h2><p>&nbsp;молотый</p>": qiymat keyingi blokda
+      if (l.startsWith(GAP) && lines.length && !lines[lines.length - 1].includes(GAP)) lines.push(...glued(lines.pop() + l));
+      // Hamma parametr bitta abzasga yopishgan: har bosh harfdan yangi parametr boshlanadi
+      else lines.push(...glued(l));
+    }
     for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
+      const line = spaced(lines[i]);
       if (!line || line.length > 200) continue;
+      const known = knownPair(lines[i], i >= from);
+      if (known) { out.push(known); continue; }
       const one = pairOf(line);
-      if (one) { out.push({ label: one[1], value: one[2] }); continue; }
-      const next = lines[i + 1] || '';
-      if (isKnownSpec(line) && next && next.length <= 60 && !startsWithSpecName(next) && !pairOf(next)) { out.push({ label: line, value: next }); i++; }
+      if (one && (i >= from || isKnownSpec(cleanLabel(one[1])))) { if (one[2].length <= 80 || i >= from) out.push({ label: one[1], value: one[2] }); continue; }
+      if (i < from) continue;
+      const next = spaced(lines[i + 1] || '');
+      if (isKnownSpec(line) && next && next.length <= 60 && !startsWithSpecName(next) && !pairOf(next) && !knownPair(lines[i + 1])) { out.push({ label: line, value: next }); i++; }
     }
   }
   return out;
@@ -204,6 +250,10 @@ export function extractSpecPairs(html: string): Array<{ label: string; value: st
   // mediapark.uz: "Характеристики" sarlavhasidan keyingi <li><span>nomi</span><div>…qiymati…</div></li>
   const head = body.search(/<h2[^>]*>\s*(?:Характеристики|Xususiyatlar)/i);
   if (head >= 0) for (const m of Array.from(body.slice(head).matchAll(/<li[^>]*>\s*<span[^>]*>([^<]{2,60})<\/span>\s*(<div[^>]*>(?:(?!<\/?li)[\s\S])*)<\/li>/gi))) add(m[1], m[2]);
+  // market.beeline.uz: <span class="text-beelineGray">nomi</span><span …dotted></span><span class="text-beelineDark …">qiymati</span>
+  for (const m of Array.from(body.matchAll(/<span[^>]*text-beelineGray[^>]*>([^<]{2,60})<\/span>\s*<span[^>]*dotted[^>]*>\s*<\/span>\s*<span[^>]*text-beelineDark[^>]*>([^<]{1,160})<\/span>/gi))) add(m[1], m[2]);
+  // creditasia.uz → castore.uz: <span class="title">nomi</span> <span class="info">qiymati</span>
+  for (const m of Array.from(body.matchAll(/<span class="title">([^<]{2,60})<\/span>\s*<span class="info">([^<]{1,160})<\/span>/gi))) add(m[1], m[2]);
   for (const p of descriptionPairs(body)) add(p.label, p.value);
   return out.slice(0, 80);
 }

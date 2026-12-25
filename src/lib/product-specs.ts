@@ -17,7 +17,7 @@ import { classifyTitle, getAppliance } from './appliances';
 import { getMarketCategory } from './specialties';
 import { attributesOf, facetsFor, type SpecRow } from './smart-filters';
 import seedJson from '../data/model-specs.json';
-import { modelCode } from './model-code';
+import { modelCode, nameKey, sameName } from './model-code';
 import { normalizeSpec } from './spec-names';
 import { factsFromTitle } from './title-facts';
 import { detectBrand, OTHER_BRAND } from '@/components/product/brand';
@@ -98,7 +98,9 @@ const SEED = seedJson as unknown as Record<string, { sources: string[]; rows: Ar
 export function modelStoreKey(title: string): string | null {
   const m = modelCode(title);
   const brand = detectBrand(title);
-  return m && brand !== OTHER_BRAND ? `m:${brand.toLowerCase()}|${m.code}` : null;
+  if (brand === OTHER_BRAND) return null;
+  const name = m ? null : nameKey(title);
+  return m ? `m:${brand.toLowerCase()}|${m.code}` : name ? `m:${brand.toLowerCase()}|${name}` : null;
 }
 /** Rang aynan shu e'longa tegishli: bir modelning boshqa rangdagi e'lonidan olinmaydi va model bo'yicha saqlanmaydi */
 const withoutColour = (rows: SpecRow[]) => rows.filter((r) => !/^rangi?$/.test(latin(r.label)));
@@ -121,9 +123,15 @@ async function loadModel(title: string): Promise<{ rows: SpecRow[]; sources: Spe
 const CORE: Record<string, Array<[string, RegExp]>> = {
   fridge: [['Umumiy hajm', /hajm|obyom|obem/], ['Muzdan tushirish tizimi (No Frost / Low Frost / tomchili)', /frost|muzdan|razmoroz/], ['Kompressor turi (Inverter)', /inv[ei]rt|kompressor/], ['Energiya sinfi', /energi|energo/], ['O‘lchamlari', /olcham|balandli[kg]|(^|\W)eni|razmer|gabarit|visota/]],
   tv: [['Ekran diagonali', /diagonal/], ['Ekran ruxsati', /ruxsat|razresh/], ['Ekran turi', /ekran turi|matrits|matris|tip ekran|texnolog/], ['Smart TV va operatsion tizim', /smart|operatsion|operasion/], ['Yangilanish chastotasi', /chastota/]],
-  washing: [['Yuklash hajmi', /yuklash|zagruzk|sigim/], ['Siqish tezligi', /siqish|otjim/], ['Inverter motor', /inv[ei]rt|motor|dvigatel/], ['Energiya sinfi', /energi|energo/], ['O‘lchamlari', /olcham|razmer|gabarit|chuqurli[kg]|glubina/]],
+  washing: [['Yuklash hajmi', /yuklash|zagruzk|sigim/], ['Siqish tezligi', /siqish|otjim/], ['Inverter motor', /inv[ei]rt|motor|dvigatel/], ['Energiya sinfi', /energi|energo/], ['O‘lchamlari', /olcham|razmer|gabarit|(^|\W)eni|chuqurli[kg]|glubina/]],
   ac: [['Sovutish quvvati (BTU)', /btu|sovutish quv|oxlajd/], ['Sovutish maydoni', /maydon|ploshad/], ['Inverter', /inv[ei]rt|kompressor/], ['Energiya sinfi', /energi|energo/], ['Shovqin darajasi', /shovqin|shum/]],
-  vacuum: [['Quvvat', /quvvat|moshnost/], ['So‘rish quvvati', /sorish|vsasiv/], ['Chang idishi hajmi', /hajm|konteyner|obyom|obem/], ['Shovqin darajasi', /shovqin|shum/]],
+  sewing: [['Tikuv operatsiyalari soni', /operats/], ['Chelnok turi yoki quvvat', /chelnok|mokki|quvvat/]],
+  robot_vacuum: [['So‘rish quvvati', /sorish|quvvat/], ['Akkumulyator', /akkumul|batareya|ishlash vaqti/], ['Tozalash turi', /tozalash|filtr|chang/]],
+  hair: [['Quvvat', /quvvat|moshnost/]],
+  iron: [['Quvvat', /quvvat|moshnost/], ['Bug‘ berish', /bug|taglik|par /]],
+  meat_grinder: [['Quvvat', /quvvat|moshnost/], ['Unumdorligi yoki korpusi', /unumdor|korpus|material/]],
+  hood: [['Quvvat', /quvvat|moshnost/], ['Unumdorligi', /unumdor|havo oqimi|m3|m³/], ['O‘lchamlari', /olcham|eni|razmer/]],
+  vacuum: [['Quvvat', /quvvat|moshnost|akkumul/], ['So‘rish quvvati', /sorish quv|vsasiv/], ['Chang idishi hajmi', /hajm|konteyner|obyom|obem/], ['Shovqin darajasi', /shovqin|shum/]],
   dishwasher: [['Sig‘imi (komplekt)', /sigim|komplekt/], ['Dasturlar soni', /dastur|programm/], ['Energiya sinfi', /energi|energo/], ['Suv sarfi', /suv sarfi/], ['O‘lchamlari', /olcham|eni|razmer|gabarit/]],
   gas_stove: [['Konforkalar soni', /konfor/], ['O‘lchamlari', /olcham|eni|razmer|gabarit/], ['Duxovka', /duxovka/]],
   stove: [['Konforkalar soni', /konfor/], ['O‘lchamlari', /olcham|eni|razmer|gabarit/], ['Duxovka', /duxovka/]],
@@ -206,7 +214,8 @@ export function cleanRows(list: unknown): SpecRow[] {
     // Tavsifdagi bo'lim sarlavhasi qiymat bo'lib qolmasin; sarf har doim son bilan yoziladi
     if (HEADER_VALUE.test(row.value) || (row.label === 'Energiya sarfi' && !/\d/.test(row.value))) continue;
     // Do'kon e'loni va uzun reklama gaplari parametr emas
-    if (/^(наличие|работаем с|импортная сборка|преимущества|документация|микроволновая печь)/i.test(row.label) || (/[а-яё]/i.test(row.label) && row.value.length > 70)) continue;
+    if (/^([\d*•«(]|наличие|название|работаем с|импортная сборка|преимущества|документация|микроволновая печь)/i.test(row.label) || (/[а-яё]/i.test(row.label) && row.value.length > 70)) continue;
+    if (/\d\s*(?:сум|cум|so.m|sum|у\.е)/i.test(row.value)) continue;
     if (!fits(row) || /^0( |$)(kg|litr)?/.test(row.value) || /технические характеристики/i.test(row.value)) continue;
     if (AMBIGUOUS.test(latin(row.label)) || /\d.*(dan kam|dan kop)$/.test(latin(row.value))) continue;
     const k = latin(row.label);
@@ -321,8 +330,14 @@ async function fromWeb(title: string, pageUrl: string, missing: string[], known:
 /** Sahifa sarlavhasida aynan shu model yozilganmi: katalog yoki boshqa mahsulot sahifasidan parametr olinmaydi */
 function pageIsAbout(html: string, title: string): boolean {
   const m = modelCode(title);
-  if (!m) return false;
-  const heads = Array.from(html.matchAll(/<(?:title|h1)[^>]*>([\s\S]*?)<\/(?:title|h1)>/gi)).map((x) => x[1].replace(/<[^>]+>/g, ' ').toLowerCase().replace(/[^a-z0-9]/g, ''));
+  const texts = Array.from(html.matchAll(/<(?:title|h1)[^>]*>([\s\S]*?)<\/(?:title|h1)>/gi)).map((x) => x[1].replace(/<[^>]+>/g, ' '));
+  if (!m) {
+    if (nameKey(title)) return texts.some((t) => sameName(t, title));
+    // Brendi noma'lum yoki raqamsiz nom: sarlavhada shu nomning kamida to'rtdan uch qismi bo'lishi kerak
+    const mine = tokens(title).filter((w) => w !== '|' && w.length > 1);
+    return texts.some((t) => { const theirs = new Set(tokens(t)); return mine.filter((w) => theirs.has(w)).length >= mine.length * 0.75 && mine.every((w) => !/\d/.test(w) || theirs.has(w)); });
+  }
+  const heads = texts.map((t) => t.toLowerCase().replace(/[^a-z0-9]/g, ''));
   return heads.some((h) => {
     const i = h.indexOf(m.code);
     // "hd276fn" sahifasi "hd276fnd" bo'lib chiqmasin
@@ -562,6 +577,7 @@ export async function fillStep(offset: number, limit: number, force = false) {
       const perHost = new Map<string, number>();
       let read = 0;
       for (const url of g.urls) {
+        if (/\/(katalog|catalog|category|categories|search)(\/|\?|$)/i.test(url)) continue; // turkum sahifasi — mahsulot emas
         const host = hostOf(url);
         if (read >= 6 || isEnough(g.type, mergeSpecs(rows, facts, false))) break;
         if ((perHost.get(host) || 0) >= 3) continue;
@@ -570,7 +586,7 @@ export async function fillStep(offset: number, limit: number, force = false) {
         const stat = (hosts[host] ||= { pages: 0, read: 0 });
         stat.pages++;
         const page = await fetchPageHtml(url, 9000).catch(() => null);
-        if (!page || (!own && !pageIsAbout(page.html, g.title))) continue;
+        if (!page || !pageIsAbout(page.html, g.title)) continue;
         const all = cleanRows(extractSpecPairs(page.html));
         const found = own ? all : withoutColour(all);
         if (found.length < 3) continue;
