@@ -38,7 +38,7 @@ export const APPLIANCES: ApplianceType[] = [
   T('dishwasher', 'Idish yuvish mashinasi', 'idish yuvish mashinasi', 'посудомоечная машина', 1_500_000,
     ['idish yuvish', 'idish yuvadigan', 'posudomoech', 'posudomoyk', 'dishwasher']),
   T('tv', 'Televizor', 'televizor', 'телевизор', 500_000,
-    ['televizor', 'tv$', 'televisor', 'smarttv', 'redmi tv', 'qled', 'oled'], /\b(monitor|smartfon|noutbuk|noutbook|box|boks|pristavka\w*|tyuner|stick)\b/),
+    ['televizor', 'tv$', 'televisor', 'smarttv', 'redmi tv', 'qled', 'oled'], /\b(monitor|smartfon|noutbuk|noutbook|box|boks|quti\w*|moslama\w*|ushlagich\w*|pristavka\w*|tyuner|stick)\b/),
   T('ac', 'Konditsioner', 'konditsioner', 'кондиционер', 1_500_000,
     ['konditsioner', 'kondisioner', 'konditsaner', 'split sistem', 'split tizim', 'multi split', 'air conditioner'],
     /\b(bel[iy]?(?:yo|ya|ye|yu|yom)\b|volos|soch|lenor|vernel|opolask|kir uchun|kir yuvish uchun|avtomobil|shampun)/),
@@ -77,7 +77,8 @@ export const APPLIANCES: ApplianceType[] = [
   T('water_dispenser', 'Suv kuleri', 'kuler suv dispenser', 'кулер для воды', 150_000,
     ['kuler', 'suv dispenser', 'dispenser dlya vodi', 'suv kuler'], /\b(pro(ts|s)essor|cpu|am[45]|lga|korpus|kompyuter|rgb|argb|videokart)/),
   T('vacuum', 'Changyutgich', 'changyutgich', 'пылесос', 150_000,
-    ['changyutgich', 'changyutkich', 'chang yutgich', 'chang yutkich', 'chang tozalagich', 'pilesos', 'vacuum cleaner']),
+    ['changyutgich', 'changyutkich', 'chang yutgich', 'chang yutkich', 'chang tozalagich', 'pilesos', 'vacuum cleaner'],
+    /karcher.{0,20}\b2[ .]?\d{3}[ -]\d{3}/), // Karcher: 2.xxx-xxx — ehtiyot qism raqami, texnikaning o'zi 1.xxx bilan boshlanadi
   T('robot_vacuum', 'Robot changyutgich', 'robot changyutgich', 'робот-пылесос', 500_000,
     ['robot changyut', 'robot chang yut', 'robot pilesos', 'pilesos robot', 'changyutgich robot', 'robot vacuum']),
   T('iron', 'Dazmol', 'dazmol', 'утюг', 50_000, ['dazmol', 'utyug', 'otparivatel', 'bugli dazmol', 'parogenerator', 'steam iron'], /\b(soch|volos)/),

@@ -80,6 +80,17 @@ test('oq konditsioner ham konditsioner, kir konditsioneri esa emas', () => {
   for (const t of ['Кондиционер для белья Lenor 1 л', 'Кондиционер для детского белья', 'Kir uchun konditsioner Vernel', 'Кондиционер-ополаскиватель для белья', 'Бальзам-кондиционер для волос']) assert(!(classifyTitle(t).kind === 'product' && classifyTitle(t).type?.key === 'ac'), t);
 });
 
+test('AI taxmin qilgan narx haqiqiy arzon texnikani yashirmaydi; pristavka, kronshteyn va nasadka texnika emas', () => {
+  const items = [589000, 649440, 2100000, 2900000, 3900000].map((p, i) => it(`Стиральная машина Artel SE2${i} Mini`, p, 'Alif Shop', `https://alifshop.uz/moderated-offer/se2${i}-artel-mini`));
+  const r = q.assessResults(items, { ...q.ruleIntent('kir yuvish mashinasi Artel'), priceMin: 2500000, priceMax: 9000000, source: 'llm' }, 'kir yuvish mashinasi Artel');
+  assert.strictEqual(Math.min(...r.items.map((x) => x.priceNumber)), 589000);
+  const { classifyTitle } = lib('appliances');
+  const is = (t, k) => { const c = classifyTitle(t); return c.kind === 'product' && c.type?.key === k; };
+  for (const t of ['Z1 Mix Android smart TV qutisi', 'Televizorni eguvchi va burilish moslamasi 43-90″ 2E Godkokma']) assert(!is(t, 'tv'), t);
+  assert(!is('Пылесос с контейнером для пыли Karcher 2.863-234.0 , черный', 'vacuum'));
+  assert(is('Пылесос Karcher WD 3 S 1.628-135.0', 'vacuum') && is('Televizor Artel UA32H4101 steel', 'tv'));
+});
+
 test('macbook laminat: sahifalar, 136 so‘m, 131 trln so‘m, Lenovo noutbuklar tashlanadi; plenkalar qoladi', () => {
   const intent = { ...q.ruleIntent('macbook laminat'), requiredTerms: [['macbook', 'макбук'], ['plenka', 'laminat', 'пленк', 'покрыти', 'наклейк', 'skin']], wantsAccessory: true, priceMin: 50000, priceMax: 400000, source: 'llm' };
   const r = q.assessResults([
