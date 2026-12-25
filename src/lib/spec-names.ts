@@ -285,7 +285,7 @@ const LABELS: Array<[RegExp, string]> = [
   [/мощность всасыв/, 'So‘rish quvvati'],
   [/мощность.*(охлажд)/, 'Sovutish quvvati'],
   [/мощность.*(обогрев|нагрев)/, 'Isitish quvvati'],
-  [/мощность.*(btu|бте)/, 'Sovutish quvvati (BTU)'],
+  [/(мощность|^производительность|^unumdorligi).*(btu|бте)/, 'Sovutish quvvati (BTU)'],
   [/^(потребляемая |номинальная |максимальная |общая )?мощность( \(?(w|вт)\)?)?$/, 'Quvvat'],
   [/площадь/, 'Xona maydoni'],
   [/тип кондиционера/, 'Konditsioner turi'],
@@ -360,7 +360,7 @@ const UNITS: Array<[RegExp, string]> = [
   [/(\d)\s*(?:квт[·*⋅ ]?ч(?:ас)?)(\/год)?(?![а-яё])/gi, '$1 kVt·soat$2'], [/(\d)\s*квт(?![а-яё])/gi, '$1 kVt'], [/(\d)\.?\s*вт(?![а-яё])/gi, '$1 Vt'], [/(\d)\s*м[ᵌ3³]\s*\/\s*ч(?:ас)?(?![а-яё])/gi, '$1 m³/soat'], [/(\d)\s*(?:в|v)(?![а-яёa-z])/g, '$1 V'], [/(\d)\s*В(?![а-яёa-z])/g, '$1 V'], [/(\d)\s*мач/gi, '$1 mAh'], [/(\d)\s*мгц/gi, '$1 MHz'], [/(\d)\s*[рpп][аa](?![а-яёa-z])/gi, '$1 Pa'], [/(\d)\s*мпа/gi, '$1 MPa'], [/(\d)\s*кпа/gi, '$1 kPa'], [/(\d)\s*динамик\S*/gi, '$1 dinamik'], [/(\d)\s*кд\/м[²2]/gi, '$1 kd/m²'], [/(\d)\s*комлект\S*/gi, '$1 komplekt'],
   [/(\d)\s*(?:литр(?:ов|а)?|л)(?![а-яё])/gi, '$1 litr'], [/(\d)\s*кг(?![а-яё])/gi, '$1 kg'], [/(\d)\s*мм(?![а-яё])/gi, '$1 mm'], [/(\d)\s*см(?![а-яё])/gi, '$1 sm'],
   [/(\d)\s*(?:ст|стежк[а-я]*)\.?\s*\/\s*мин(?![а-яё])\.?/gi, '$1 chok/daq'], [/(\d)\s*(?:кг|kg)\s*\/\s*ч(?:ас)?(?![а-яё])/gi, '$1 kg/soat'],
-  [/(\d)\s*(?:дб|db)(?:\s*\([аa]\))?(?![а-яёa-z])/gi, '$1 dB'], [/(\d)\s*гц(?![а-яё])/gi, '$1 Hz'], [/(\d)\s*об(?:\.|оротов)?\s*\/?\s*мин(?![а-яё])/gi, '$1 ayl/daq'], [/(\d)\s*(?:кв\.?\s*м|м²|м2)(?![а-яё])/gi, '$1 m²'],
+  [/(\d)\s*(?:дб|db)(?:\s*\([аa]\))?(?![а-яёa-z])/gi, '$1 dB'], [/(\d)\s*гц(?![а-яё])/gi, '$1 Hz'], [/(\d)\s*об(?:\.|оротов)?\s*\/?\s*мин(?![а-яё])/gi, '$1 ayl/daq'], [/(\d)\s*(?:кв\.?\s*\/?\s*м|м²|м2)(?![а-яё])/gi, '$1 m²'],
   [/(\d)\s*(?:часов|часа|час|ч)(?![а-яё])/gi, '$1 soat'], [/(\d)\s*(?:лет|года|год)(?![а-яё])/gi, '$1 yil'], [/((?:19|20)\d\d)\s*г\.?(?![а-яё])/gi, '$1 yil'], [/(\d)\s*гр?(?![а-яё])/gi, '$1 g'], [/(\d)\s*сек(?![а-яё])/gi, '$1 soniya'], [/(\d g|\d kg|\d ml|\d litr)\s*\/\s*мин(?![а-яё])/gi, '$1/daq'], [/(\d)\s*бар(?![а-яё])/gi, '$1 bar'], [/(\d)\s*(?:месяцев|месяца|мес\.?)(?![а-яё])/gi, '$1 oy'], [/(\d)\s*гб(?![а-яё])/gi, '$1 GB'], [/(\d)\s*м(?![а-яё²2])/gi, '$1 m'],
   [/\/\s*[сc]ут(?:ки)?(?![а-яё])/gi, '/sutka'], [/^до\s+(.*\d.*)$/i, '$1 gacha'], [/\/год/gi, '/yil'], [/(\d)\s*[хx]\s*(?=\d)/gi, '$1 × '],
 ];
@@ -399,6 +399,10 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   const joinUnits = (s: string) => s.replace(/квт\s*[/·*]?\s*ч(?:ас)?(?![а-яё])/gi, 'кВт·ч').replace(/^расположение\s+(?=сверху|снизу|сбоку)/i, '');
   let l = joinUnits(label).replace(/\s*\([^)]*не (?:более|менее)[^)]*\)/i, '').replace(/[ВB]\s*[ТT]\s*[UУ](?![a-zа-я])/gi, 'BTU').trim();
   let v = joinUnits(value.replace(/[\u2600-\u27BF\uD83C-\uDBFF\uDC00-\uDFFF\uFE0F]/g, '').trim()).replace(/\s+,/g, ',').replace(/(\d\s*)(?:БТЕ|[ВB][ТT][UУ])(?![a-zа-яё])(\s*\/\s*(?:ч|час)(?![а-яё]))?/gi, (_, n, h) => `${n}BTU${h ? '/soat' : ''}`).trim();
+  // "-760 Vt", "– 1,5 л": quvvat, hajm, og'irlik va o'lcham manfiy bo'lmaydi, bu — sahifadagi tire. Harorat, dB va oraliqqa tegilmaydi
+  if (!/температур|harorat|temperatura/i.test(l)) v = v.replace(/^[-–—−]\s*(?=\d[\d .,]*\s*(?:к?вт|k?vt|k?w|л|l|литр\S*|litr|мл|ml|кг|kg|гр?|gr?|мм|см|м|mm|sm|cm|m|м²|m²)\.?$)/i, '');
+  // "Вт - 1410" — birlik oldin yozilgan; "От 27 до 38" — oraliq
+  v = v.replace(/^(к?вт|дб|кг|мм|см|л|м²)\s*[-–—:]\s*(\d+(?:[.,]\d+)?)$/i, '$2 $1').replace(/^от\s+(\d+(?:[.,]\d+)?)\s+до\s+(\d+(?:[.,]\d+)?)/i, '$1-$2');
   // "60.0" → "60", lekin versiya (Bluetooth 5.0) o'zgarmaydi
   if (!/bluetooth|usb|hdmi|верси|versiya/i.test(l)) v = v.replace(/^(\d+)[.,]0+$/, '$1');
   const inLabel = takeAxes(l);

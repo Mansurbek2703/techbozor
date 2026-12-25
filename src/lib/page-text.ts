@@ -20,7 +20,7 @@ export function allowedPageUrl(raw: string): URL | null {
   return ok ? u : null;
 }
 
-const ENTITIES: Record<string, string> = { '&nbsp;': ' ', '&amp;': '&', '&quot;': '"', '&#039;': '’', '&#39;': '’', '&lsquo;': '‘', '&rsquo;': '’', '&lt;': '<', '&gt;': '>', '&laquo;': '«', '&raquo;': '»' };
+const ENTITIES: Record<string, string> = { '&nbsp;': ' ', '&amp;': '&', '&quot;': '"', '&#039;': '’', '&#39;': '’', '&lsquo;': '‘', '&rsquo;': '’', '&lt;': '<', '&gt;': '>', '&laquo;': '«', '&raquo;': '»', '&sup2;': '²', '&sup3;': '³', '&deg;': '°', '&times;': '×', '&minus;': '-', '&ndash;': '–', '&mdash;': '—' };
 
 export function htmlToText(html: string): string {
   // JSON-LD (Product) bloklari ko'pincha eng toza manba — alohida saqlab qolamiz

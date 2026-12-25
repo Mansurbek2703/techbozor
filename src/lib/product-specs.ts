@@ -383,7 +383,7 @@ export function cleanRows(list: unknown, title = '', type: string | null = null)
     const text = /funksiya|xususiyat|texnologiya|rejimlar|dasturlar|komplekt/.test(k);
     if (a !== null && b !== null && !otherUnit && !text && Math.abs(a - b) > Math.max(a, b) * 0.1) conflict.add(k);
   }
-  return out.filter((r) => !conflict.has(latin(r.label))).slice(0, MAX_ROWS);
+  return powerAgrees(out.filter((r) => !conflict.has(latin(r.label)))).slice(0, MAX_ROWS);
 }
 /** Quvvat vattda: "2 kVt" → 2000 */
 const watts = (v: string): number | null => { const n = singleNumber(v); return n !== null && /\d\s*(kvt|kw|квт)(?!·)/i.test(v) ? n * 1000 : n; };
@@ -398,6 +398,26 @@ function singleNumber(v: string): number | null {
 function upperNumber(v: string): number | null {
   const n = (v.replace(/(\d)\s(?=\d{3}(?!\d))/g, '$1').match(/\d+(?:[.,]\d+)?/g) || []).map((x) => parseFloat(x.replace(',', '.')));
   return n.length === 1 ? n[0] : n.length === 2 && /\d\s*[-–—~÷]\s*\d/.test(v) ? Math.max(n[0], n[1]) : null;
+}
+
+/**
+ * Konditsionerda 1 000 BTU ≈ 0,293 kVt. "60 000 BTU" yonida "2.45 kVt" yozilgan bo'lsa, kVt boshqa buyumniki: 30% dan ko'p farqda
+ * vattdagi qator tashlanadi. Isitish quvvati ko'proq bo'lishi mumkin (inverterda ikki baravargacha). `sure` — ishonchliroq
+ * manbaning vatti: u bilan zid bo'lsa, aksincha BTU tashlanadi.
+ */
+function powerAgrees(rows: SpecRow[], sure: SpecRow[] = []): SpecRow[] {
+  const btuRow = rows.find((r) => r.label === 'Sovutish quvvati (BTU)');
+  const btu = btuRow ? upperNumber(btuRow.value) : null;
+  if (!btuRow || !btu || btu < 5000) return rows;
+  const wrong = (r: SpecRow) => {
+    const kind = r.label.match(/^(Sovutish|Isitish) quvvati$/)?.[1];
+    const n = kind ? upperNumber(r.value) : null;
+    if (n === null || !/\d\s*(vt|w|kvt|kw)(?![a-z·])/i.test(r.value)) return false;
+    const ratio = (/\d\s*(kvt|kw)/i.test(r.value) ? n * 1000 : n) / (btu * 0.293);
+    return ratio < 0.7 || ratio > (kind === 'Isitish' ? 2 : 1.3);
+  };
+  if (!sure.includes(btuRow) && sure.some((r) => r.label === 'Sovutish quvvati' && wrong(r))) return rows.filter((r) => r !== btuRow);
+  return rows.some(wrong) ? rows.filter((r) => !wrong(r)) : rows;
 }
 
 /** Bo'sh joylarni to'ldiradi; rasmiy manba qiymati do'konnikidan ustun turadi */
@@ -441,7 +461,8 @@ export function mergeSpecs(base: SpecRow[], extra: SpecRow[], extraIsOfficial: b
     if (i === undefined) { idx.set(latin(r.label), out.length); out.push({ ...r }); }
     else if (extraIsOfficial) out[i] = { ...r };
   }
-  return out.slice(0, MAX_ROWS);
+  const trusted = new Set((extraIsOfficial ? extra : base).map((r) => r.label));
+  return powerAgrees(out, out.filter((r) => trusted.has(r.label))).slice(0, MAX_ROWS);
 }
 
 // ---------------------------------------------------------------- AI ko'rsatmalari
@@ -926,7 +947,10 @@ export function agreesWithTitle(title: string, type: string | null, rows: SpecRo
   const btu = titleBtu(title);
   const out: SpecRow[] = [];
   // Isitish odatda sovutishdan kuchliroq, inverterning eng yuqori qiymati ikki baravargacha boradi
-  const near = (x: number, heat: boolean) => btu !== null && x >= btu * 0.7 && x <= btu * (heat ? 2 : 1.3);
+  // Nomda quvvat yozilmagan bo'lsa (Beko BBFEA120), sahifadagi BTU bilan solishtiriladi
+  const said = rows.find((r) => r.label === 'Sovutish quvvati (BTU)');
+  const base = btu ?? (said ? (upperNumber(said.value) ?? 0) / 1000 || null : null);
+  const near = (x: number, heat: boolean) => base !== null && x >= base * 0.7 && x <= base * (heat ? 2 : 1.3);
   const output = (r: SpecRow, heat: boolean) => { const w = watts(r.value); return w !== null && near(w / 293, heat); };
   // Juftlikning ikkinchisi aniq sarf (1,8 kVt dan kam) va sonlar yaqin bo'lsa, bu ham sarf: 9 lik modelda "900 W / 1950 Vt"
   const surelyUse = (r: SpecRow, use: string) => rows.some((x) => {
@@ -964,7 +988,7 @@ export function agreesWithTitle(title: string, type: string | null, rows: SpecRo
     const label = `${heat ? 'Isitish' : 'Sovutish'} quvvati (BTU)`;
     if (!inBtu && singleNumber(r.value) === n && n > 5000 && near(n / 1000, heat) && !rows.some((x) => x.label === label)) out.push({ label, value: String(n).replace(/(\d)(?=(\d{3})+$)/g, '$1 ') });
   }
-  return out;
+  return powerAgrees(out);
 }
 
 /** Qatorlarda konditsioner inverter ekani yozilganmi ("Dvigatel turi: Inverter", "Inverter: Bor") */

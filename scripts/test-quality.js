@@ -820,6 +820,31 @@ test('parametrlar: konditsioner nomiga zid qatorlar tashlanadi, BTU nomi ostidag
   assert.deepStrictEqual(kept('Кондиционер Samsung 18K Geo', ['Охлаждающая способность (BTU/ч)', '12000'], ['Sovutish quvvati (BTU)', '18 000']), ['Sovutish quvvati (BTU)=18 000']);
 });
 
+test('konditsioner: BTU bilan kVt zid bo‘lsa kVt ko‘rsatilmaydi; tire minus emas; "Производительность, BTU: 12" — 12 000', () => {
+  const { cleanRows, agreesWithTitle, mergeSpecs } = lib('product-specs');
+  const { normalizeSpec } = lib('spec-names');
+  const r = (label, value) => ({ label, value });
+  const show = (rows) => rows.map((x) => `${x.label}=${x.value}`);
+  const btu = r('Sovutish quvvati (BTU)', '60 000');
+  const [cold, warm] = [r('Sovutish quvvati', '2.45 kVt'), r('Isitish quvvati', '2.54 kVt')];
+  assert.deepStrictEqual(show(cleanRows([btu, cold, warm])), ['Sovutish quvvati (BTU)=60 000']);
+  assert.deepStrictEqual(show(agreesWithTitle('Кондиционер AUX ASF-H22A4/Y3R1', 'ac', [cold, btu, warm])), ['Sovutish quvvati (BTU)=60 000']);
+  const good = [r('Sovutish quvvati (BTU)', '12 000'), r('Sovutish quvvati', '3510 Vt'), r('Isitish quvvati', '5.4 kVt'), r('Elektr sarfi (sovutish)', '1090 Vt')];
+  assert.strictEqual(cleanRows(good).length, 4);
+  assert.strictEqual(cleanRows([good[0], r('Sovutish quvvati', '0.9-3.8 kVt')]).length, 2);
+  // Ishonchliroq manbaning kVt qiymati do'konning BTU sonidan ustun
+  assert.deepStrictEqual(show(mergeSpecs([r('Sovutish quvvati', '3.5 kVt')], [btu], false)), ['Sovutish quvvati=3.5 kVt']);
+  assert.deepStrictEqual(show(mergeSpecs([good[0]], [r('Sovutish quvvati', '7 kVt')], false)), ['Sovutish quvvati (BTU)=12 000']);
+  assert.strictEqual(normalizeSpec('Потребляемая мощность (обогрев)', '-760 Вт').value, '760 Vt');
+  assert.strictEqual(normalizeSpec('Вес', '– 9,5 кг').value, '9,5 kg');
+  assert.strictEqual(normalizeSpec('Минимальная температура', '-18 °C').value.replace(/\s/g, ''), '-18°C');
+  assert.strictEqual(normalizeSpec('Температура', '-18').value, '-18');
+  assert.strictEqual(normalizeSpec('Мощность обогрева', 'Вт - 1410').value, '1410 Vt');
+  assert.strictEqual(normalizeSpec('Площадь помещения', 'От 27 до 38 кв/м').value, '27-38 m²');
+  assert.deepStrictEqual(show(agreesWithTitle('Кондиционер Beko BBFEA', 'ac', [good[0], r('Elektr sarfi (sovutish)', '3500 Vt')])), ['Sovutish quvvati (BTU)=12 000', 'Sovutish quvvati=3500 Vt']);
+  assert.deepStrictEqual(normalizeSpec('Производительность, BTU', '12'), { label: 'Sovutish quvvati (BTU)', value: '12 000' });
+});
+
 test('og‘irlikka o‘lchov tartibi yozilmaydi, havo sarfi soatiga', () => {
   const { normalizeSpec } = lib('spec-names');
   assert.strictEqual(normalizeSpec('Вес (ВхШхГ)', '9.72 кг').value, '9.72 kg');
@@ -830,6 +855,7 @@ test('og‘irlikka o‘lchov tartibi yozilmaydi, havo sarfi soatiga', () => {
 
 test('market.beeline.uz sahifasi o‘qishga ruxsat etilgan do‘konlar qatorida', () => {
   assert(lib('page-text').allowedPageUrl('https://market.beeline.uz/product/1'));
+  assert(/50 м²/.test(lib('page-text').htmlToText('<p>Площадь помещения - 50 м&sup2;</p>')));
   assert.strictEqual(lib('page-text').allowedPageUrl('https://market.beeline.uz.evil.com/product/1'), null);
 });
 
