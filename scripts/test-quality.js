@@ -845,6 +845,12 @@ test('konditsioner: BTU bilan kVt zid bo‘lsa kVt ko‘rsatilmaydi; tire minus 
   assert.deepStrictEqual(normalizeSpec('Производительность, BTU', '12'), { label: 'Sovutish quvvati (BTU)', value: '12 000' });
 });
 
+test('televizor diagonali indeksdan o‘qiladi, boshqa texnikada va noaniq indeksda yozilmaydi', () => {
+  const { factsFromTitle } = lib('title-facts');
+  const inch = (t) => factsFromTitle(t).find((x) => x.label === 'Ekran diagonali')?.value ?? null;
+  for (const [t, v] of [['Televizor LG 49LK5100 Full HD', '49 dyuym'], ['Televizor SAMSUNG QE77S95DAUXUZ', '77 dyuym'], ['Televizor Sony KD-65XE9305 Smart', '65 dyuym'], ['Телевизор Shivaki US43H3303', '43 dyuym'], ['Televizor TCL 43 Smart TV, 43S65A', '43 dyuym'], ['Televizor Samsung QEQN90DAUXUZ', null], ['Кондиционер LG P12SP 43LK5100', null]]) assert.strictEqual(inch(t), v, t);
+});
+
 test('og‘irlikka o‘lchov tartibi yozilmaydi, havo sarfi soatiga', () => {
   const { normalizeSpec } = lib('spec-names');
   assert.strictEqual(normalizeSpec('Вес (ВхШхГ)', '9.72 кг').value, '9.72 kg');

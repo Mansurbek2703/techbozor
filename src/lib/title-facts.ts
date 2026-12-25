@@ -25,6 +25,11 @@ export function factsFromTitle(title: string, category?: string | null): SpecRow
   const lt = latin(title);
   const used = new Set<string>();
   for (const [re, label, fmt] of exact) { const m = lt.match(re); if (m) { rows.push({ label, value: fmt(m) }); used.add(label); } }
+  // Televizor indeksi diagonal bilan boshlanadi: "49LK5100", "QE77S95D", "KD-65XE9305", "US43H3303"
+  if (type?.key === 'tv' && !used.has('Ekran diagonali')) {
+    const inch = new Set(Array.from(lt.matchAll(/(?:^|[^a-z0-9])(?:[a-z]{1,3}-?)?(24|28|32|39|40|42|43|48|49|50|55|58|60|65|70|75|77|83|85|86|97|98|100)(?=[a-z]{1,4}\d)[a-z0-9]{4,}/g)).map((m) => m[1]));
+    if (inch.size === 1) rows.push({ label: 'Ekran diagonali', value: `${Array.from(inch)[0]} dyuym` });
+  }
   for (const f of facets) {
     if (!attrs[f.id].length || ['volume', 'size', 'load', 'btu', 'power'].includes(f.id)) continue;
     rows.push({ label: f.label, value: attrs[f.id].join(', ') });
