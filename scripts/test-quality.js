@@ -388,9 +388,10 @@ test('parametrlar: qo‘lda to‘plangan modellar — manbasi bor, kaliti to‘g
   const { modelCode } = lib('model-code');
   assert(Object.keys(seed).length > 50);
   for (const [key, { sources, rows }] of Object.entries(seed)) {
-    const [brand, code] = key.split('|');
+    // Uch xil kalit: "brend|indeks", "brend|nom so'zlari" va brendi ro'yxatda yo'q buyumning to'liq nomi
+    const [brand, code] = key.includes('|') ? key.split('|') : ['nom', key];
     assert(sources.length && sources.every((u) => /^https:\/\/[^/]+\/.+/.test(u)), key);
-    assert(/^[a-z]+$/.test(brand) && /^[a-z0-9]+$/.test(code), key);
+    assert(/^[a-z]+$/.test(brand) && /^[a-z0-9.~ ]+(_\d+l)?$/.test(code), key);
     const out = seedRows(key);
     assert(out.length >= rows.length - 1, `${key}: ${rows.length} → ${out.length}`);
     for (const r of out) assert(!/[а-яё]/i.test(r.label + r.value), `${key}: ${r.label}=${r.value}`);

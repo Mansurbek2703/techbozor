@@ -131,14 +131,16 @@ const withoutColour = (rows: SpecRow[]) => rows.filter((r) => !/^rangi?$/.test(l
 
 async function loadModel(title: string): Promise<{ rows: SpecRow[]; sources: SpecSource[] }> {
   const key = modelStoreKey(title);
-  if (!key) return { rows: [], sources: [] };
-  const seed = SEED[key.slice(2)];
+  // Brendi ro'yxatda yo'q buyum: qo'lda to'ldirilgani to'liq nomi bo'yicha
+  const seedKey = key ? key.slice(2) : keyOf(title);
+  const seed = SEED[seedKey];
+  if (!key && !seed) return { rows: [], sources: [] };
   const type = classifyTitle(title).type?.key || null;
   const seeded = {
-    rows: seedRows(key.slice(2)),
+    rows: seedRows(seedKey),
     sources: (seed?.sources || []).map((url) => ({ url, official: isOfficialHost(hostOf(url)) })),
   };
-  const hit = await load(key);
+  const hit = key ? await load(key) : null;
   if (!hit || hit.status === 'working' || !hit.data.specs.length) return seeded;
   return { rows: withoutColour(mergeSpecs(seeded.rows, agreesWithTitle(title, type, hit.data.specs), false)), sources: [...seeded.sources, ...hit.data.sources] };
 }
