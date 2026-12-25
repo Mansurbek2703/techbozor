@@ -165,6 +165,7 @@ const LABELS: Array<[RegExp, string]> = [
   [/(годовое|расход|потребление).*энерг|энергопотребление/, 'Energiya sarfi'],
   [/шум.*внешн/, 'Tashqi blok shovqini'],
   [/шум.*внутр/, 'Ichki blok shovqini'],
+  [/шумоподавл/, 'Shovqinni kamaytirish'],
   [/шум/, 'Shovqin darajasi'],
   [/^(тип )?управлени[ея]$|тип управления/, 'Boshqaruv turi'],
   [/^диагональ/, 'Ekran diagonali'],

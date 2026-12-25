@@ -121,6 +121,10 @@ const CORE: Record<string, Array<[string, RegExp]>> = {
   washing: [['Yuklash hajmi', /yuklash|zagruzk|sigim/], ['Siqish tezligi', /siqish|otjim/], ['Inverter motor', /inv[ei]rt|motor|dvigatel/], ['Energiya sinfi', /energi|energo/], ['O‘lchamlari', /olcham|razmer|gabarit|chuqurlik|glubina/]],
   ac: [['Sovutish quvvati (BTU)', /btu|sovutish quv|oxlajd/], ['Sovutish maydoni', /maydon|ploshad/], ['Inverter', /inv[ei]rt|kompressor/], ['Energiya sinfi', /energi|energo/], ['Shovqin darajasi', /shovqin|shum/]],
   vacuum: [['Quvvat', /quvvat|moshnost/], ['So‘rish quvvati', /sorish|vsasiv/], ['Chang idishi hajmi', /hajm|konteyner|obyom|obem/], ['Shovqin darajasi', /shovqin|shum/]],
+  dishwasher: [['Sig‘imi (komplekt)', /sigim|komplekt/], ['Dasturlar soni', /dastur|programm/], ['Energiya sinfi', /energi|energo/], ['Suv sarfi', /suv sarfi/], ['O‘lchamlari', /olcham|eni|razmer|gabarit/]],
+  gas_stove: [['Konforkalar soni', /konfor/], ['O‘lchamlari', /olcham|eni|razmer|gabarit/], ['Duxovka', /duxovka/]],
+  stove: [['Konforkalar soni', /konfor/], ['O‘lchamlari', /olcham|eni|razmer|gabarit/], ['Duxovka', /duxovka/]],
+  water_heater: [['Hajmi', /hajm|litr/], ['Quvvat', /quvvat|moshnost/], ['O‘lchamlari', /olcham|balandlig|razmer|gabarit/]],
   generic: [['Quvvat', /quvvat|moshnost/], ['O‘lchamlari', /olcham|razmer|gabarit|hajm|obyom|obem/], ['Rangi', /rang|svet/]],
 };
 CORE.freezer = CORE.fridge;
@@ -487,6 +491,9 @@ async function fillGroups(): Promise<FillGroup[]> {
   return list;
 }
 
+/** Nomda yozilgan texnik qiymatlar (diagonal, hajm, BTU). Turi, brendi va modeli parametr hisobiga qo'shilmaydi */
+const titleExtras = (g: FillGroup) => factsFromTitle(g.title, g.type).filter((f) => !['Mahsulot turi', 'Brend', 'Model'].includes(f.label));
+
 export async function fillStep(offset: number, limit: number, force = false) {
   const groups = await fillGroups();
   const hosts: Record<string, { pages: number; read: number }> = {};
@@ -496,14 +503,15 @@ export async function fillStep(offset: number, limit: number, force = false) {
       const key = own ? g.key.slice(2) : g.key;
       const hit = await load(key);
       const before = own ? hit?.data.specs || [] : (await loadModel(g.title)).rows;
-      if (!force && isEnough(g.type, before)) return { key: g.key, rows: before.length, enough: true };
+      const facts = titleExtras(g);
+      if (!force && isEnough(g.type, mergeSpecs(before, facts, false))) return { key: g.key, rows: before.length, enough: true };
       let rows = hit?.data.specs || [];
       const sources = [...(hit?.data.sources || [])];
       const perHost = new Map<string, number>();
       let read = 0;
       for (const url of g.urls) {
         const host = hostOf(url);
-        if (read >= 6 || isEnough(g.type, rows)) break;
+        if (read >= 6 || isEnough(g.type, mergeSpecs(rows, facts, false))) break;
         if ((perHost.get(host) || 0) >= 3) continue;
         perHost.set(host, (perHost.get(host) || 0) + 1);
         read++;
@@ -525,7 +533,7 @@ export async function fillStep(offset: number, limit: number, force = false) {
           sources: sources.slice(0, 5), source: sources[0]?.url || '', sourceIsOfficial: Boolean(sources[0]?.official), complete: rows.length >= 4,
         });
       }
-      return { key: g.key, rows: rows.length, enough: isEnough(g.type, rows) };
+      return { key: g.key, rows: rows.length, enough: isEnough(g.type, mergeSpecs(rows, facts, false)) };
     })
   );
   return { total: groups.length, done, hosts };
@@ -542,7 +550,8 @@ export async function fillStatus() {
   const count = { total: groups.length, enough: 0, partial: 0, empty: 0 };
   for (const g of groups) {
     const seed = (SEED[g.key.slice(2)]?.rows || []).map(([label, value]) => ({ label, value }));
-    const rows = mergeSpecs(seed, stored.get(g.key.startsWith('t:') ? g.key.slice(2) : g.key) || [], false);
+    const known = mergeSpecs(seed, stored.get(g.key.startsWith('t:') ? g.key.slice(2) : g.key) || [], false);
+    const rows = mergeSpecs(known, titleExtras(g), false);
     const t = (byType[g.type] ||= { total: 0, enough: 0 });
     t.total++;
     if (isEnough(g.type, rows)) { count.enough++; t.enough++; continue; }
