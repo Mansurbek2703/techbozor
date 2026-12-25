@@ -44,7 +44,6 @@ export function htmlToText(html: string): string {
   return `${ld ? `JSON-LD:\n${ld}\n\n` : ''}${body}`;
 }
 
-/** Sahifa HTML'i; ochilmasa yoki ruxsat etilmagan bo'lsa null */
 /** Ayrim do'konlar (glotr.uz) tavsifdagi kirill harflarini "&#1042;" ko'rinishida yozadi. HTML belgilariga (<, &, ") tegilmaydi */
 export function decodeLetters(html: string): string {
   return html.replace(/&#(?:x([0-9a-f]{2,5})|(\d{3,6}));/gi, (e, hex, dec) => {
@@ -53,12 +52,37 @@ export function decodeLetters(html: string): string {
   });
 }
 
+const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/**
+ * Artel do'koni (shop.artelelectronics.com) sahifani brauzerda chizadi, HTML'da parametr yo'q: sayt o'zi oladigan ochiq
+ * ma'lumotni o'qib, oddiy <dl> ko'rinishiga keltiramiz. Variant havoladagi slug bo'yicha aynan tanlanadi.
+ */
+export function artelShopApi(u: URL): string | null {
+  const m = u.hostname === 'shop.artelelectronics.com' && u.pathname.match(/\/product\/([a-z0-9_-]+)\/?$/i);
+  return m && u.searchParams.get('slug') ? `https://shop-api.artelelectronics.com/api/v1/products/${m[1]}/` : null;
+}
+export function artelShopHtml(data: any, slug: string): string | null {
+  const v = Array.isArray(data?.variants) ? data.variants.find((x: any) => x?.slug === slug) : null;
+  if (!v) return null;
+  const items = (Array.isArray(v.all_characteristics) ? v.all_characteristics : []).flatMap((g: any) => (Array.isArray(g?.all_characteristics_items) ? g.all_characteristics_items : []));
+  const rows = items.filter((i: any) => i?.key && i?.value).map((i: any) => `<dt>${esc(i.key)}</dt><dd>${esc(i.value)}</dd>`).join('');
+  return rows ? `<h1>${esc(v.title || slug)}</h1><dl>${rows}</dl>` : null;
+}
+
+/** Sahifa HTML'i; ochilmasa yoki ruxsat etilmagan bo'lsa null */
 export async function fetchPageHtml(rawUrl: string, timeoutMs = 8000): Promise<{ url: string; html: string } | null> {
   const u = allowedPageUrl(rawUrl);
   if (!u) return null;
   const controller = new AbortController();
   const tid = setTimeout(() => controller.abort(), timeoutMs);
   try {
+    const api = artelShopApi(u);
+    if (api) {
+      const r = await fetch(api, { signal: controller.signal, headers: { Accept: 'application/json', 'Accept-Language': 'ru', 'Content-Language': 'ru' } });
+      const html = r.ok && allowedPageUrl(r.url || api) ? artelShopHtml(await r.json(), u.searchParams.get('slug') || '') : null;
+      return html ? { url: u.toString(), html } : null;
+    }
     const res = await fetch(u.toString(), {
       signal: controller.signal,
       redirect: 'follow',
@@ -116,6 +140,18 @@ function descriptionPairs(body: string): Array<{ label: string; value: string }>
   return out;
 }
 
+/** Ochilish tegiga mos <div> ning to'liq ichi (ichma-ich div'lar bilan) */
+function divBlock(html: string, open: RegExp): string {
+  const start = html.search(open);
+  if (start < 0) return '';
+  let depth = 0;
+  for (const m of Array.from(html.slice(start).matchAll(/<(\/?)div\b[^>]*>/gi))) {
+    depth += m[1] ? -1 : 1;
+    if (depth === 0) return html.slice(start, start + (m.index || 0));
+  }
+  return html.slice(start);
+}
+
 /**
  * Sahifadagi "nomi — qiymati" juftliklari (jadval, dl, ro'yxat, JSON-LD) — AI'siz, aynan sahifada yozilganidek.
  */
@@ -123,7 +159,8 @@ export function extractSpecPairs(html: string): Array<{ label: string; value: st
   const out: Array<{ label: string; value: string }> = [];
   const seen = new Set<string>();
   const add = (l: string, v: string) => {
-    const label = plain(l).replace(/\s*[:：.…]+$/, '');
+    // "Cтрана" — birinchi harfi ba'zan lotincha
+    const label = plain(l).replace(/\s*[:：.…]+$/, '').replace(/^C(?=[а-яё])/, 'С');
     const value = plain(v);
     if (label.length < 2 || label.length > 60 || !value || value.length > 160 || label === value) return;
     if (!/[a-zа-яё]/i.test(label) || NOT_SPEC.test(label)) return;
@@ -150,6 +187,8 @@ export function extractSpecPairs(html: string): Array<{ label: string; value: st
     const cells = Array.from(m[1].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)).map((c) => c[1]);
     if (cells.length === 2) add(cells[0], cells[1]);
   }
+  // <div class="list__item"><div class="list__name"><span>nomi</span></div><div class="list__value">qiymati</div></div> (texnomart.uz)
+  for (const m of Array.from(body.matchAll(/<div[^>]*class="[^"]*list__name[^"]*"[^>]*>((?:(?!<\/?div)[\s\S])*)<\/div>\s*<div[^>]*class="[^"]*list__value[^"]*"[^>]*>((?:(?!<\/?div)[\s\S])*)<\/div>/gi))) add(m[1], m[2]);
   for (const m of Array.from(body.matchAll(/<dt[^>]*>([\s\S]*?)<\/dt>\s*<dd[^>]*>([\s\S]*?)<\/dd>/gi))) add(m[1], m[2]);
   // <li|div class="…spec|char|param|attr|property…"><span>nomi</span><span>qiymati</span></li>
   for (const m of Array.from(body.matchAll(/<(li|div)[^>]*class=["'][^"']*(?:spec|char|param|attr|propert|xususiyat)[^"']*["'][^>]*>\s*<(span|div|p|b|strong)[^>]*>([^<]{2,80})<\/\2>\s*<(span|div|p|b|a)[^>]*>([^<]{1,160})<\/\4>/gi))) add(m[3], m[5]);
@@ -159,6 +198,11 @@ export function extractSpecPairs(html: string): Array<{ label: string; value: st
     if (c) add(c[1], c[2]);
   }
   for (const m of Array.from(body.matchAll(/<li[^>]*>\s*(?:<(?:b|strong|span)[^>]*>)?([^<:]{2,60}):\s*(?:<\/(?:b|strong|span)>)?\s*(?:<span[^>]*>)?([^<]{1,160})/gi))) add(m[1], m[2]);
+  // olcha.uz: parametrlar bloki ichidagi params__row > ikkita params__col. Sahifadagi boshqa params__row'lar mahsulotga tegishli emas
+  for (const m of Array.from(divBlock(body, /<div[^>]*class="[^"]*product-details__params[^"]*"[^>]*>/i).matchAll(/<div[^>]*params__row[^>]*>\s*<div[^>]*params__col[^>]*>((?:(?!<\/?div)[\s\S])*)<\/div>\s*<div[^>]*params__col[^>]*>((?:(?!<\/?div)[\s\S])*)<\/div>/gi))) add(m[1], m[2]);
+  // mediapark.uz: "Характеристики" sarlavhasidan keyingi <li><span>nomi</span><div>…qiymati…</div></li>
+  const head = body.search(/<h2[^>]*>\s*(?:Характеристики|Xususiyatlar)/i);
+  if (head >= 0) for (const m of Array.from(body.slice(head).matchAll(/<li[^>]*>\s*<span[^>]*>([^<]{2,60})<\/span>\s*(<div[^>]*>(?:(?!<\/?li)[\s\S])*)<\/li>/gi))) add(m[1], m[2]);
   for (const p of descriptionPairs(body)) add(p.label, p.value);
   return out.slice(0, 80);
 }

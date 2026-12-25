@@ -3,7 +3,130 @@
  * Nomlar bir xil bo'lgani uchun turli do'kon va modellarni yonma-yon solishtirish mumkin.
  */
 const LABELS: Array<[RegExp, string]> = [
+  // texnomart.uz va boshqa o'zbekcha sahifalar (apostroflar solishtirishdan oldin olib tashlanadi)
+  [/^qadoq ogirligi/, 'Qadoq bilan og‘irligi'],
+  [/^qadoq uzunligi/, 'Qadoq uzunligi'],
+  [/^qadoq kengligi/, 'Qadoq eni'],
+  [/^qadoq balandligi/, 'Qadoq balandligi'],
+  [/^rangi?$/, 'Rangi'],
+  [/^umumiy hajmi?$/, 'Umumiy hajm'],
+  [/^(sovutgich|sovutish) kamerasi hajmi/, 'Sovutish kamerasi hajmi'],
+  [/^muzlatish kamerasi hajmi/, 'Muzlatish kamerasi hajmi'],
+  [/^sovutish kamerasini eritish/, 'Muzdan tushirish tizimi'],
+  [/^muzlatish kamerasini eritish/, 'Muzlatish kamerasini muzdan tushirish'],
+  [/^muz xonasi$/, 'Muzlatish kamerasi joylashuvi'],
+  [/^boshqaruv$/, 'Boshqaruv turi'],
+  [/^invertorli kompressor/, 'Inverter'],
+  [/^(ogirligi|ogirlik|vazni)$/, 'Og‘irligi'],
+  [/^xladagent/, 'Sovutish moddasi'],
+  [/^energetik unumdorlik sinfi/, 'Energiya sinfi'],
+  [/^energiya sarfi( yilda)?$/, 'Energiya sarfi'],
+  [/^ishlab chiqaruvchi (davlat|mamlakat)/, 'Ishlab chiqarilgan mamlakat'],
+  [/^olcham(lari)?$/, 'O‘lchamlari'],
+  [/^(muzlatgichni )?shovqin darajasi/, 'Shovqin darajasi'],
+  [/^smart tv(-ni qabul qilishi)?$/, 'Smart TV'],
+  [/^ekran dioganali|^ekran diagonali/, 'Ekran diagonali'],
+  [/^ekranning yangilanish tezligi/, 'Yangilanish chastotasi'],
+  [/^tokchalarni? materiali/, 'Tokchalar materiali'],
+  [/^qobiq materiali/, 'Korpus materiali'],
+  [/^istemol quvvati/, 'Quvvat'],
+  [/^ovoz balandligi/, 'Ovoz quvvati'],
+  [/^wi-?fini qabul qilish/, 'Wi-Fi'],
+  [/^bluetooth qabul qilish/, 'Bluetooth'],
+  [/^hdr qollab/, 'HDR'],
+  [/^hdr texnolog/, 'HDR formatlari'],
+  [/^vesa|vesa$/, 'VESA o‘lchami'],
+  [/^ekran matritsasi/, 'Ekran turi'],
+  [/^sovutish kamerasi javonlar soni/, 'Tokchalar soni'],
+  [/^muzlatish kamerasi javonlar soni/, 'Muzlatish kamerasi tokchalari soni'],
+  [/^muzlatgich eshigi ogirligi ortishi/, 'Eshikni ikki tomonga o‘rnatish'],
+  [/^telematn/, 'Teletekst'],
+  [/^ichki sigim/, 'Hajmi'],
+  [/^kafolat muddati/, 'Kafolat'],
+  [/^muzlatish kamerasi(ning joylashuvi)?$/, 'Muzlatish kamerasi joylashuvi'],
+  [/^sovutgich kamerasini muzdan tushirish|^sovutish kamerasining muzlatilishi/, 'Muzdan tushirish tizimi'],
+  [/^muzlatish kamerasining muzlatilishi/, 'Muzlatish kamerasini muzdan tushirish'],
+  [/^ornatish usuli/, 'O‘rnatish turi'],
+  [/^sovutgichning foydali hajmi/, 'Foydali hajm'],
+  [/^energiya samaradorligi/, 'Energiya sinfi'],
+  [/^ishlab chiqaruvchi$/, 'Brend'],
   [/^(бренд|торговая марка|марка|производитель)$/, 'Brend'],
+  [/^источник питания/, 'Quvvat manbai'],
+  [/^функции стиральной машины/, 'Qo‘shimcha funksiyalar'],
+  [/^программы и режимы|^программы$/, 'Dasturlar'],
+  [/^технология hdr/, 'HDR'],
+  [/^порты$|^входы$/, 'Ulagichlar'],
+  [/сабвуфер/, 'Ichki sabvufer'],
+  [/^поддержка 3d/, '3D'],
+  [/^беспроводные технологии/, 'Simsiz aloqa'],
+  [/^тип телевизора/, 'Televizor turi'],
+  [/^система умного дома/, 'Aqlli uy tizimi'],
+  [/^(открывание|открытие) двер/, 'Eshik ochilish tomoni'],
+  [/^компрессоров$/, 'Kompressorlar soni'],
+  [/^(тип )?зон[аы] свежести/, 'Yangilik zonasi'],
+  [/^(пылесборник|тип контейнера)$/, 'Chang idishi'],
+  [/^серия$/, 'Seriya'],
+  [/^отделений морозильной камеры/, 'Muzlatish kamerasi bo‘limlari'],
+  [/^отсеки для хранения/, 'Saqlash bo‘limlari'],
+  [/^ледогенератор/, 'Muz generatori'],
+  [/^переключатели/, 'Murvatlar'],
+  [/^способ загрузки/, 'Yuklash turi'],
+  [/^гриль$/, 'Gril'],
+  [/^вид стиральной машины/, 'Mashina turi'],
+  [/^тип варочной панели/, 'Plita turi'],
+  [/^система охлаждения/, 'Sovutish tizimi'],
+  [/^сушка$/, 'Quritish'],
+  [/^обработка паром/, 'Bug‘ bilan ishlov'],
+  [/^привод$/, 'Yuritma turi'],
+  [/^конвекция$/, 'Konveksiya'],
+  [/^быстрая заморозка/, 'Tez muzlatish'],
+  [/^функции$/, 'Qo‘shimcha funksiyalar'],
+  [/^система навигации/, 'Navigatsiya tizimi'],
+  [/^подставка для бутылок/, 'Shisha tokchasi'],
+  [/^конфорки$/, 'Konforkalar soni'],
+  [/^(количество )?ящик\S* в холодильн/, 'Sovutish kamerasi tortmalari'],
+  [/^полки на двер/, 'Eshik tokchalari soni'],
+  [/^тип слива/, 'Suv chiqarish turi'],
+  [/двойной загрузк/, 'Ikki qavatli yuklash'],
+  [/^(количество полок|полки) в холодильн/, 'Tokchalar soni'],
+  [/^поддержка hdr/, 'HDR formatlari'],
+  [/^основные режимы работы|^рабочий режим/, 'Ish rejimlari'],
+  [/^расход воды/, 'Suv sarfi'],
+  [/^стандартные программы/, 'Dasturlar'],
+  [/^вместимость/, 'Sig‘imi'],
+  [/^телетекст/, 'Teletekst'],
+  [/^объемное звучание/, 'Hajmli ovoz'],
+  [/^дверца/, 'Eshik turi'],
+  [/^раз[ъь]ем для наушников/, 'Quloqchin ulagichi'],
+  [/^поддержка wi-?fi/, 'Wi-Fi'],
+  [/^картинка в картинке/, 'Tasvir ichida tasvir'],
+  [/time ?shift/, 'TimeShift'],
+  [/^подставка для яиц/, 'Tuxum tokchasi'],
+  [/^форма для льда/, 'Muz qolipi'],
+  [/^перенавешиваемые двери/, 'Eshikni ikki tomonga o‘rnatish'],
+  [/^материал внешнего покрытия/, 'Korpus materiali'],
+  [/^комплектация/, 'Komplekt'],
+  [/^насадки в комплекте/, 'Komplektdagi nasadkalar'],
+  [/^голосовое управление/, 'Ovozli boshqaruv'],
+  [/^сушка посуды/, 'Idish quritish'],
+  [/^регулятор мощности/, 'Quvvat sozlagichi'],
+  [/^функция выдува/, 'Puflash funksiyasi'],
+  [/^защита от протечек/, 'Suv sizishidan himoya'],
+  [/^дополнительная информация/, 'Qo‘shimcha ma’lumot'],
+  [/^версия (ос|операционн)/, 'Operatsion tizim versiyasi'],
+  [/^тип пылесоса/, 'Changyutgich turi'],
+  [/^установка$/, 'O‘rnatish turi'],
+  [/^тип духов/, 'Duxovka turi'],
+  [/(подсветка|освещение) духов/, 'Duxovka yoritgichi'],
+  [/^угол обзора/, 'Ko‘rish burchagi'],
+  [/^количество динамиков/, 'Dinamiklar soni'],
+  [/^яркость/, 'Yorqinlik'],
+  [/^контраст/, 'Kontrast'],
+  [/^технология звука/, 'Ovoz texnologiyasi'],
+  [/^(вес|масса) упаковк/, 'Qadoq bilan og‘irligi'],
+  [/^длина упаковк/, 'Qadoq uzunligi'],
+  [/^ширина упаковк/, 'Qadoq eni'],
+  [/^высота упаковк/, 'Qadoq balandligi'],
   [/^модель$/, 'Model'],
   [/(страна|место).*(производ|изготов|сборки)|^страна$/, 'Ishlab chiqarilgan mamlakat'],
   [/^гаранти/, 'Kafolat'],
@@ -114,6 +237,12 @@ const LABELS: Array<[RegExp, string]> = [
 ];
 
 const VALUES: Record<string, string> = {
+  'mavjud': 'Bor', 'mavjud emas': 'Yo‘q', 'tomchilab': 'Tomchili', 'qolda boshqariladi': 'Qo‘lda', 'yuqori qismda': 'Yuqorida', 'pastki qismda': 'Pastda', 'tepada': 'Yuqorida', 'капельные': 'Tomchili',
+  'отдельно стоящая': 'Alohida turadigan', 'отдельностоящая': 'Alohida turadigan', 'встраиваемая': 'O‘rnatiladigan', 'электрическая': 'Elektr', 'газовая': 'Gazli',
+  'газовый': 'Gazli', 'электрический': 'Elektr', 'внутри': 'Ichkarida', 'вправо': 'O‘ngga', 'направо': 'O‘ngga', 'влево': 'Chapga', 'налево': 'Chapga', 'прямой': 'To‘g‘ridan-to‘g‘ri', 'ременной': 'Tasmali',
+  'фронтальная загрузка': 'Old tomondan', 'вертикальная загрузка': 'Yuqoridan', 'r600a (изобутан)': 'R600a (izobutan)', 'безопасное стекло': 'Xavfsiz shisha', 'led лампа': 'LED chiroq', 'автоматический': 'Avtomatik', 'влажная уборка': 'Nam tozalash', 'сухая уборка': 'Quruq tozalash', 'а': 'A', 'в': 'B', 'сенсорный': 'Sensorli', 'электромеханический': 'Elektromexanik', 'электронный': 'Elektron',
+  'розовое золото': 'Pushti oltin', 'графит': 'Grafit', 'черный матовый': 'Mat qora', 'слоновая кость': 'Fil suyagi rangi', 'нержавейка': 'Zanglamas po‘lat', 'линейный': 'Chiziqli', 'роторный': 'Rotorli', 'сеть': 'Tarmoq', 'мешок для сбора пыли': 'Chang qopi',
+  'нижнее': 'Pastda', 'верхнее': 'Yuqorida', 'боковое': 'Yonda', 'сенсорная': 'Sensorli', 'газовая плита': 'Gaz plita', 'электрическая плита': 'Elektr plita', 'пылесос': 'Changyutgich', 'горизонтальная': 'Gorizontal', 'без системы': 'Operatsion tizimsiz', 'а+': 'A+', 'а++': 'A++', 'а+++': 'A+++', 'откидная': 'Pastga ochiladi', 'частичная (корпус)': 'Qisman (korpus)', 'конденсационное': 'Kondensatsion', 'телескопическая': 'Teleskopik', 'обычная подсветка': 'Oddiy',
   'да': 'Ha', 'есть': 'Bor', 'нет': 'Yo‘q', 'отсутствует': 'Yo‘q',
   'двухкамерный': 'Ikki kamerali', 'однокамерный': 'Bir kamerali', 'холодильник': 'Muzlatgich', 'электромеханическое': 'Elektromexanik', 'электронная': 'Elektron', 'механическая': 'Mexanik', 'ручное': 'Qo‘lda', 'капельное': 'Tomchili', 'капельная система': 'Tomchili', 'закалённое стекло': 'Toblangan shisha', 'закаленное стекло': 'Toblangan shisha',
   'механическое': 'Mexanik', 'механический': 'Mexanik', 'электронное': 'Elektron', 'сенсорное': 'Sensorli', 'кнопочное': 'Tugmali',
@@ -126,16 +255,21 @@ const VALUES: Record<string, string> = {
   'фронтальная': 'Old tomondan', 'вертикальная': 'Yuqoridan', 'глянцевое (антибликовое)': 'Yaltiroq (aks qaytarmaydigan)', 'глянцевое': 'Yaltiroq', 'матовое': 'Mat', 'жк': 'LCD', 'отдельностоящий': 'Alohida turadigan', 'отдельно стоящий': 'Alohida turadigan', 'встраиваемый': 'O‘rnatiladigan', 'капельная': 'Tomchili', 'ручная': 'Qo‘lda', 'автоматическая': 'Avtomatik',
 };
 const UNITS: Array<[RegExp, string]> = [
+  [/(\d)\s*полк[иа]?(?![а-яё])/gi, '$1 tokcha'], [/(\d)\s*ящик(?:а|ов)?(?![а-яё])/gi, '$1 tortma'],
+  [/(\d)\s*мин(?![а-яё])/gi, '$1 daqiqa'], [/(\d)\s*комплект\S*/gi, '$1 komplekt'], [/(\d)\s*шт\.?(?![а-яё])/gi, '$1 dona'], [/(\d)\s*программ\S*/gi, '$1 dastur'], [/(\d)\s*°\s*с(?![а-яёa-z])/gi, '$1 °C'],
+  [/(\d)\s*kvts?\s*\/\s*(?:yiliga|yil)/gi, '$1 kVt·soat/yil'], [/\/\s*kuniga/gi, '/sutka'], [/(\d)\s*gts(?![a-z])/gi, '$1 Hz'], [/(\d)\s*l(?![a-z])/gi, '$1 litr'],
   [/(\d)\s*(?:квт[·*⋅ ]?ч(?:ас)?)(\/год)?(?![а-яё])/gi, '$1 kVt·soat$2'], [/(\d)\s*квт(?![а-яё])/gi, '$1 kVt'], [/(\d)\s*вт(?![а-яё])/gi, '$1 Vt'],
   [/(\d)\s*(?:литр(?:ов|а)?|л)(?![а-яё])/gi, '$1 litr'], [/(\d)\s*кг(?![а-яё])/gi, '$1 kg'], [/(\d)\s*мм(?![а-яё])/gi, '$1 mm'], [/(\d)\s*см(?![а-яё])/gi, '$1 sm'],
   [/(\d)\s*дб(?![а-яё])/gi, '$1 dB'], [/(\d)\s*гц(?![а-яё])/gi, '$1 Hz'], [/(\d)\s*об(?:\.|оротов)?\s*\/?\s*мин(?![а-яё])/gi, '$1 ayl/daq'], [/(\d)\s*(?:кв\.?\s*м|м²|м2)(?![а-яё])/gi, '$1 m²'],
   [/(\d)\s*(?:часов|часа|час|ч)(?![а-яё])/gi, '$1 soat'], [/(\d)\s*(?:лет|года|год|г)(?![а-яё])/gi, '$1 yil'], [/(\d)\s*(?:месяцев|месяца|мес\.?)(?![а-яё])/gi, '$1 oy'], [/(\d)\s*гб(?![а-яё])/gi, '$1 GB'], [/(\d)\s*м(?![а-яё²2])/gi, '$1 m'],
-  [/\/\s*сут(?:ки)?(?![а-яё])/gi, '/sutka'], [/^до\s+(.*\d.*)$/i, '$1 gacha'], [/\/год/gi, '/yil'], [/(\d)\s*[хx]\s*(?=\d)/gi, '$1 × '],
+  [/\/\s*[сc]ут(?:ки)?(?![а-яё])/gi, '/sutka'], [/^до\s+(.*\d.*)$/i, '$1 gacha'], [/\/год/gi, '/yil'], [/(\d)\s*[хx]\s*(?=\d)/gi, '$1 × '],
 ];
 /** Nomda yozilgan birlik: "Мощность (Вт)", "Уровень шума, дБ" — qiymatga ko'chiriladi */
-const LABEL_UNIT = /[,(]\s*(вт|w|квт·ч|квт|дб|л|кг|мм|см|м²|м2|кв\.?\s*м|гц|об\/мин|м)\.?\s*\)?\s*$/i;
+const LABEL_UNIT = /(?:[,(]|\)\s)\s*(kg|sm|mm|l|vt|вт|w|квт·ч|квт|дб|л|кг|мм|см|м²|м2|кв\.?\s*м|гц|об\/мин|м)\.?\s*\)?\s*$/i;
 
-const lower = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+// "Мavjud" ba'zi sahifalarda kirillcha "М" bilan yozilgan; apostroflar har xil bo'lgani uchun olib tashlanadi
+const lower = (s: string) => s.toLowerCase().replace(/^м(?=avjud)/, 'm').replace(/['’‘`ʻʼ]/g, '').replace(/\s+/g, ' ').trim();
+const COUNTRY = /^(узбекистан|китай|россия|турция|вьетнам|(южная )?корея|польша|германия|казахстан|таиланд|малайзия|индия|италия|беларусь|япония|сша|франция|o[‘’']?zbekiston|xitoy|rossiya|turkiya)$/i;
 
 /** Shu qator parametr nomimi (qiymat emas) */
 export const isKnownSpec = (line: string): boolean => line.length <= 60 && !/\d/.test(line.replace(/3d/i, '')) && LABELS.some(([re]) => re.test(lower(line)));
@@ -143,10 +277,26 @@ export const isKnownSpec = (line: string): boolean => line.length <= 60 && !/\d/
 /** Qator parametr nomi bilan boshlanadi, davomida qiymati ham bo'lishi mumkin ("Вес без упаковки 46 кг") */
 export const startsWithSpecName = (line: string): boolean => LABELS.some(([re]) => re.test(lower(line.replace(/\s*\d.*$/, '')) || '-'));
 
+/** O'lcham tartibi: "ExBxCh", "ШхВхГ" */
+const AXIS: Record<string, string> = { ш: 'eni', в: 'balandligi', г: 'chuqurligi', д: 'uzunligi', e: 'eni', b: 'balandligi', c: 'chuqurligi', с: 'chuqurligi', ch: 'chuqurligi', u: 'uzunligi' };
+const AXES = /\(?\s*(ch|[a-zа-я])\s*[xх×*]\s*(ch|[a-zа-я])\s*[xх×*]\s*(ch|[a-zа-я])(?![a-zа-я])\s*\)?/i;
+function takeAxes(s: string): { rest: string; axes: string } | null {
+  const m = s.match(AXES);
+  const names = m ? m.slice(1, 4).map((x) => AXIS[x.toLowerCase()]) : [];
+  if (!m || names.some((n) => !n) || new Set(names).size !== 3) return null;
+  return { rest: s.replace(AXES, ' ').replace(/\s+/g, ' ').trim(), axes: names.join(' × ') };
+}
+
 export function normalizeSpec(label: string, value: string): { label: string; value: string } {
   const joinUnits = (s: string) => s.replace(/квт\s*[/·*]?\s*ч(?:ас)?(?![а-яё])/gi, 'кВт·ч').replace(/^расположение\s+(?=сверху|снизу|сбоку)/i, '');
   let l = joinUnits(label).replace(/\s*\([^)]*не более[^)]*\)/i, '').trim();
   let v = joinUnits(value).replace(/\s+,/g, ',').trim().replace(/^(\d+)[.,]0+$/, '$1');
+  const inLabel = takeAxes(l);
+  const inValue = inLabel ? null : takeAxes(v);
+  if (inLabel) l = inLabel.rest;
+  if (inValue) v = inValue.rest;
+  const axes = (inLabel || inValue)?.axes;
+  if (inLabel) l = l.replace(/\s+(sm|mm|см|мм)\.?$/i, (_, un) => { if (!/[a-zа-я]/i.test(v.replace(/[xх×]/gi, ''))) v = `${v} ${un}`; return ''; }).trim();
   const unit = l.match(LABEL_UNIT);
   if (unit) {
     l = l.slice(0, unit.index).trim();
@@ -155,10 +305,15 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   const low = lower(l);
   const name = LABELS.find(([re]) => re.test(low))?.[1];
   if (name) l = name;
+  // "Производитель: Узбекистан" — brend emas, mamlakat
+  if (l === 'Brend' && COUNTRY.test(v)) l = 'Ishlab chiqarilgan mamlakat';
   // "Энергопотребление: класс A+" — sarf emas, sinf
   if (name === 'Energiya sarfi') { const c = v.match(/^класс\s*([a-gа]\+*)/i); if (c) { l = 'Energiya sinfi'; v = c[1].toUpperCase().replace('А', 'A'); } }
   v = v.split(/\s*,\s+/).map((part) => VALUES[lower(part)] || part).join(', ');
   for (const [re, to] of UNITS) v = v.replace(re, to);
+  if (l === 'Iqlim sinfi') v = v.replace(/^класс\s+/i, '');
+  if (l === 'Energiya sinfi') v = v.replace(/^(klass|класс)\s+/i, '');
+  if (axes && /\d/.test(v)) v = `${v} (${axes})`;
   // "9" — 9 000 BTU ning do'konlardagi qisqa yozilishi
   if (name === 'Sovutish quvvati (BTU)') { const n = v.match(/^(\d{1,2})$/); if (n) v = `${n[1]} 000`; }
   return { label: l, value: v };

@@ -11,7 +11,7 @@ fs.mkdirSync(out, { recursive: true });
 const tsconfig = path.join(out, 'tsconfig.json');
 fs.writeFileSync(tsconfig, JSON.stringify({
   compilerOptions: { outDir: path.join(out, 'js'), rootDir: path.join(root, 'src'), module: 'commonjs', target: 'es2020', skipLibCheck: true,
-    esModuleInterop: true, jsx: 'react-jsx', baseUrl: root, paths: { '@/*': ['src/*'] }, typeRoots: [path.join(root, 'node_modules', '@types')] },
+    esModuleInterop: true, resolveJsonModule: true, jsx: 'react-jsx', baseUrl: root, paths: { '@/*': ['src/*'] }, typeRoots: [path.join(root, 'node_modules', '@types')] },
   files: ['search-quality', 'llm', 'circuit-breaker', 'appliances', 'smart-filters', 'title-facts', 'product-specs', 'serpapi', 'model-code', 'page-text', 'anthropic'].map((f) => path.join(root, 'src', 'lib', `${f}.ts`)),
 }));
 execFileSync(process.execPath, [path.join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', tsconfig], { stdio: 'inherit' });
@@ -292,6 +292,43 @@ test('parametrlar: glotr tavsifidagi kodlangan matn, "nomi - qiymat" va ketma-ke
   assert.deepStrictEqual(t, { 'Og‘irligi': '46 kg' });
   const c = rows('<p>Общие характеристики</p><p>Общий полезный объем, л - 212</p><p>Уровень шума, дБ - 42</p>');
   assert.deepStrictEqual(c, { 'Umumiy hajm': '212 litr', 'Shovqin darajasi': '42 dB' });
+});
+
+const rowsOf = (html) => Object.fromEntries(lib('product-specs').cleanRows(lib('page-text').extractSpecPairs(html)).map((r) => [r.label, r.value]));
+
+test('parametrlar: Texnomart, Asaxiy, Olcha, MediaPark va Artel do‘koni sahifalari o‘qiladi', () => {
+  const tx = (l, v) => `<div class="list__item"><div class="list__name f-14"><span class="mr-1.5">${l}</span><!----></div><div class="list__value letter-2">${v}</div></div>`;
+  const a = rowsOf(tx('Og&#39;irligi (kg)', '31') + tx('Invertorli kompressor turi', 'Мavjud emas') + tx("O&#39;lchamlari (BxExU) sm", '85x55.4x57') + tx('Muzlatgichi hajmi', '50 l dan kam') + tx('Umumiy hajmi', '105 l') + tx('Energiya sarfi yilda', '215 kVts/yiliga'));
+  assert.deepStrictEqual(a, { 'Og‘irligi': '31 kg', Inverter: 'Yo‘q', 'O‘lchamlari': '85 × 55.4 × 57 sm (balandligi × eni × uzunligi)', 'Umumiy hajm': '105 litr', 'Energiya sarfi': '215 kVt·soat/yil' });
+  const as = (l, v) => `<tr> <td class="text-left" style="x">${l}</td> <td class="text-right"> <a href="/p"> ${v} </a> <br> </td> </tr>`;
+  const b = rowsOf(`<div id="characteristics-content"><table><tbody>${as('Umumiy hajmi, L', '90 L')}${as('Muzlatgich kamerasining hajmi', '8 л')}${as('Muzlatkich kamerasining hajmi', '82 л')}${as('Sovutgichning aniq hajmi', '-')}${as('O‘lcham', 'ШхВхГ 45х82х47 см')}</tbody></table></div>`);
+  assert.deepStrictEqual(b, { 'Umumiy hajm': '90 litr', 'O‘lchamlari': '45 × 82 × 47 sm (eni × balandligi × chuqurligi)' });
+  const ol = (l, v) => `<div class="params__row" data-v-1><div class="params__col" data-v-1><span data-v-1>${l}</span></div><div class="params__col" data-v-1><span data-v-1>${v}</span></div></div>`;
+  const c = rowsOf(`<div class="product-params product-details__params params"><div class="params__content"><!--[--><div class="params__head">Umumiy</div>${ol('Energiya samaradorligi', 'Klass A+')}${ol('Muzlatish kamerasi', 'Tepada')}</div></div>${ol('Boshqa mahsulot', '5')}`);
+  assert.deepStrictEqual(c, { 'Energiya sinfi': 'A+', 'Muzlatish kamerasi joylashuvi': 'Yuqorida' });
+  const mp = (l, v) => `<li class="grid"><span class="g">${l}</span><div class="flex"><div class="flex-1">${v}</div></div></li>`;
+  const d = rowsOf(`<ul>${mp('Katalog', '<a>Telefon</a>')}</ul><h2 class="t">Характеристики</h2><ul>${mp('Cтрана производства', '<span>Узбекистан</span>')}${mp('Объем холодильной камеры(л)', '<span>82</span>')}${mp('Тип компрессора', '<a href="/x">Обычный</a>')}</ul>`);
+  assert.deepStrictEqual(d, { 'Ishlab chiqarilgan mamlakat': 'O‘zbekiston', 'Sovutish kamerasi hajmi': '82 litr', 'Kompressor turi': 'Oddiy' });
+  const pt = lib('page-text');
+  assert.strictEqual(pt.artelShopApi(new URL('https://shop.artelelectronics.com/ru/product/a32?slug=tv-1')), 'https://shop-api.artelelectronics.com/api/v1/products/a32/');
+  const json = { variants: [{ slug: 'boshqa', all_characteristics: [{ all_characteristics_items: [{ key: 'Вес', value: '9 кг' }] }] }, { slug: 'tv-1', title: 'Artel A32', all_characteristics: [{ title: 'x', all_characteristics_items: [{ key: 'Вес', value: '4 кг' }, { key: 'Цвет', value: null }] }] }] };
+  assert.deepStrictEqual(rowsOf(pt.artelShopHtml(json, 'tv-1')), { 'Og‘irligi': '4 kg' });
+  assert.strictEqual(pt.artelShopHtml(json, 'yoq'), null);
+});
+
+test('parametrlar: "Производитель: Узбекистан" brend emas; ikki do‘konning o‘lcham va hajmi aralashtirilmaydi', () => {
+  const { normalizeSpec } = lib('spec-names'); const { mergeSpecs } = lib('product-specs');
+  assert.deepStrictEqual(normalizeSpec('Производитель', 'Узбекистан'), { label: 'Ishlab chiqarilgan mamlakat', value: 'O‘zbekiston' });
+  assert.deepStrictEqual(normalizeSpec('Производитель', 'Artel'), { label: 'Brend', value: 'Artel' });
+  assert.deepStrictEqual(normalizeSpec('Установка', 'отдельно стоящая'), { label: 'O‘rnatish turi', value: 'Alohida turadigan' });
+  const r = (o) => Object.entries(o).map(([label, value]) => ({ label, value }));
+  const base = r({ 'Umumiy hajm': '90 litr', 'O‘lchamlari': '45 × 82 × 47 sm' });
+  const bad = mergeSpecs(base, r({ 'Umumiy hajm': '82 litr', 'Muzlatish kamerasi hajmi': '8 litr', Eni: '60 sm', Rangi: 'Oq' }), false);
+  assert.deepStrictEqual(bad.map((x) => x.label), ['Umumiy hajm', 'O‘lchamlari', 'Rangi']);
+  const good = mergeSpecs(base, r({ 'Umumiy hajm': '90 l', 'Muzlatish kamerasi hajmi': '8 litr' }), false);
+  assert.deepStrictEqual(good.map((x) => x.label), ['Umumiy hajm', 'O‘lchamlari', 'Muzlatish kamerasi hajmi']);
+  const off = mergeSpecs(base, r({ 'Umumiy hajm': '88 litr' }), true);
+  assert.deepStrictEqual(off.map((x) => x.value), ['45 × 82 × 47 sm', '88 litr']);
 });
 
 let ok = 0;

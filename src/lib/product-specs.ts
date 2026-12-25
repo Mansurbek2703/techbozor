@@ -14,7 +14,9 @@ import { extractSpecPairs, fetchPageHtml, specsText } from './page-text';
 import { BRAND_OFFICIAL_DOMAINS } from './uz-market';
 import { latin, tokens } from './text-normalize';
 import { classifyTitle, getAppliance } from './appliances';
+import { getMarketCategory } from './specialties';
 import { attributesOf, facetsFor, type SpecRow } from './smart-filters';
+import seedJson from '../data/model-specs.json';
 import { modelCode } from './model-code';
 import { normalizeSpec } from './spec-names';
 import { factsFromTitle } from './title-facts';
@@ -48,6 +50,7 @@ const RETRY_FAILED_MS = 10 * 60e3;
 const hasDb = () => Boolean((process.env.DATABASE_URL || '').trim());
 
 // ---------------------------------------------------------------- saqlash
+/** Saqlangan qatorlar ham yagona nomlarga keltiriladi: eski yozuvlar yangi tarjimalardan foydalanadi */
 async function load(key: string): Promise<{ at: number; status: Status; data: SpecsResult } | null> {
   const m = MEM.get(key);
   if (m && m.status === 'full' && Date.now() - m.at < ttlOf(m.data)) return m;
@@ -59,7 +62,7 @@ async function load(key: string): Promise<{ at: number; status: Status; data: Sp
     const v = {
       at: new Date(r.updated_at).getTime(),
       status: r.status as Status,
-      data: { brand: r.brand, model: r.model, specs: Array.isArray(r.specs) ? r.specs : [], sources, source: sources[0]?.url || '', sourceIsOfficial: Boolean(sources[0]?.official), complete: r.status === 'full' },
+      data: { brand: r.brand, model: r.model, specs: cleanRows(r.specs), sources, source: sources[0]?.url || '', sourceIsOfficial: Boolean(sources[0]?.official), complete: r.status === 'full' },
     };
     if (v.status !== 'working') remember(key, v);
     return v;
@@ -87,6 +90,29 @@ async function store(key: string, title: string, status: Status, data: SpecsResu
   ).catch((e) => console.warn('[specs] saqlash:', e?.message));
 }
 
+// ---------------------------------------------------------------- model bo'yicha umumiy ma'lumot
+/** Qo'lda tekshirib to'ldirilgan parametrlar (src/data/model-specs.json): har birining manbasi bor */
+const SEED = seedJson as unknown as Record<string, { sources: string[]; rows: Array<[string, string]> }>;
+
+/** Bir model turli do'konlarda turlicha nomlanadi: ma'lumot brend va to'liq model indeksi bo'yicha saqlanadi */
+export function modelStoreKey(title: string): string | null {
+  const m = modelCode(title);
+  const brand = detectBrand(title);
+  return m && brand !== OTHER_BRAND ? `m:${brand.toLowerCase()}|${m.code}` : null;
+}
+async function loadModel(title: string): Promise<{ rows: SpecRow[]; sources: SpecSource[] }> {
+  const key = modelStoreKey(title);
+  if (!key) return { rows: [], sources: [] };
+  const seed = SEED[key.slice(2)];
+  const seeded = {
+    rows: (seed?.rows || []).map(([label, value]) => ({ label, value })),
+    sources: (seed?.sources || []).map((url) => ({ url, official: isOfficialHost(hostOf(url)) })),
+  };
+  const hit = await load(key);
+  if (!hit || hit.status === 'working' || !hit.data.specs.length) return seeded;
+  return { rows: mergeSpecs(seeded.rows, hit.data.specs, false), sources: [...seeded.sources, ...hit.data.sources] };
+}
+
 // ---------------------------------------------------------------- qoidalar
 /** Har tur uchun xaridor albatta ko'rishi kerak bo'lgan parametrlar */
 const CORE: Record<string, Array<[string, RegExp]>> = {
@@ -107,10 +133,15 @@ function missingCore(type: string | null, rows: SpecRow[]): string[] {
   return (CORE[type || ''] || CORE.generic).filter(([, re]) => !labels.some((l) => re.test(l))).map(([n]) => n);
 }
 function isEnough(type: string | null, rows: SpecRow[]): boolean {
-  return rows.length >= MIN_ROWS && missingCore(type, rows).length <= 1;
+  // Qadoq o'lchamlari hisobga kirmaydi: ular xaridorga buyum haqida kam narsa aytadi
+  return rows.filter((r) => !/^qadoq/i.test(r.label)).length >= MIN_ROWS && missingCore(type, rows).length <= 1;
 }
 
 const EMPTY_VALUE = /^(—|-|yo‘q ma'lumot|ma'lumot yo‘q|aniqlanmadi|noma'?lum|n\/a|не указано|неприменимо|не применимо|нет данных|null|undefined)?$/i;
+const HEADER_VALUE = /^(энергоэффективность|энергопотребление|источник питания|дополнительно|значение|габариты|размеры|общие характеристики|прочее)$/i;
+/** Do'kon nomlari chalkash ("Muzlatgich/Muzlatkich kamerasining hajmi") yoki filtr oralig'i: qaysi kamera ekani noaniq */
+const AMBIGUOUS = /^(muzlatgich kamerasining hajmi|muzlatkich kamerasining hajmi|muzlatgichi hajmi|sovutgichi hajmi)$/;
+
 export function cleanRows(list: unknown): SpecRow[] {
   if (!Array.isArray(list)) return [];
   const at = new Map<string, number>();
@@ -123,6 +154,9 @@ export function cleanRows(list: unknown): SpecRow[] {
     );
     // Belgi (emoji) bilan boshlangan qatorlar — reklama matni
     if (!/^[a-zа-яёўқғҳ\d]/i.test(row.label) || EMPTY_VALUE.test(row.value)) continue;
+    // Tavsifdagi bo'lim sarlavhasi qiymat bo'lib qolmasin; sarf har doim son bilan yoziladi
+    if (HEADER_VALUE.test(row.value) || (row.label === 'Energiya sarfi' && !/\d/.test(row.value))) continue;
+    if (AMBIGUOUS.test(latin(row.label)) || /\d.*(dan kam|dan kop)$/.test(latin(row.value))) continue;
     const k = latin(row.label);
     const i = at.get(k);
     if (i === undefined) { at.set(k, out.length); out.push(row); continue; }
@@ -140,10 +174,29 @@ function singleNumber(v: string): number | null {
 }
 
 /** Bo'sh joylarni to'ldiradi; rasmiy manba qiymati do'konnikidan ustun turadi */
+/**
+ * Bir-biriga bog'liq qiymatlar bitta manbadan olinadi: do'konlar o'lcham va hajmni turlicha yozadi, aralashtirilsa
+ * mavjud bo'lmagan buyum chiqadi. Ikkinchi manbaning qiymati faqat birinchisidagi sonlarni tasdiqlasa qo'shiladi.
+ */
+const FAMILIES = [/^(olchamlari|balandligi|eni|chuqurligi)$/, /^(umumiy hajm|foydali hajm|sovutish kamerasi hajmi|muzlatish kamerasi hajmi)$/];
+const familyNumbers = (rows: SpecRow[], re: RegExp): number[] =>
+  rows.filter((r) => re.test(latin(r.label))).flatMap((r) => (r.value.match(/\d+(?:[.,]\d+)?/g) || []).map((n) => Number(n.replace(',', '.')) / (/\d\s*(mm|мм)/i.test(r.value) ? 10 : 1)));
+function conflictingFamilies(base: SpecRow[], extra: SpecRow[]): RegExp[] {
+  return FAMILIES.filter((re) => {
+    const theirs = familyNumbers(extra, re);
+    return familyNumbers(base, re).some((n) => !theirs.some((x) => Math.abs(x - n) <= n * 0.01));
+  });
+}
+
 export function mergeSpecs(base: SpecRow[], extra: SpecRow[], extraIsOfficial: boolean): SpecRow[] {
-  const out = base.map((r) => ({ ...r }));
+  const clash = conflictingFamilies(base, extra);
+  // Rasmiy manba bilan zid bo'lsa — o'sha guruh to'liq rasmiysidan olinadi
+  const fromOfficial = clash.filter((re) => extraIsOfficial && extra.some((r) => re.test(latin(r.label))));
+  const skip = extraIsOfficial ? [] : clash;
+  const out = base.filter((r) => !fromOfficial.some((re) => re.test(latin(r.label)))).map((r) => ({ ...r }));
   const idx = new Map(out.map((r, i) => [latin(r.label), i]));
   for (const r of extra) {
+    if (skip.some((re) => re.test(latin(r.label)))) continue;
     const i = idx.get(latin(r.label));
     if (i === undefined) { idx.set(latin(r.label), out.length); out.push({ ...r }); }
     else if (extraIsOfficial) out[i] = { ...r };
@@ -212,6 +265,18 @@ async function fromWeb(title: string, pageUrl: string, missing: string[], known:
   };
 }
 
+/** Sahifa sarlavhasida aynan shu model yozilganmi: katalog yoki boshqa mahsulot sahifasidan parametr olinmaydi */
+function pageIsAbout(html: string, title: string): boolean {
+  const m = modelCode(title);
+  if (!m) return false;
+  const heads = Array.from(html.matchAll(/<(?:title|h1)[^>]*>([\s\S]*?)<\/(?:title|h1)>/gi)).map((x) => x[1].replace(/<[^>]+>/g, ' ').toLowerCase().replace(/[^a-z0-9]/g, ''));
+  return heads.some((h) => {
+    const i = h.indexOf(m.code);
+    // "hd276fn" sahifasi "hd276fnd" bo'lib chiqmasin
+    return i >= 0 && !/^(nd|d)(?![a-z]*x)/.test(h.slice(i + m.code.length, i + m.code.length + 3));
+  });
+}
+
 /** Aynan shu model boshqa do'konlarda: bozor bazasi va jonli qidiruvdan mahsulot sahifalari (AI'siz) */
 async function sameModelPages(title: string, type: string | null, ownUrl: string): Promise<string[]> {
   const model = modelCode(title);
@@ -276,10 +341,21 @@ async function gather(title: string, url: string, category: string | null, store
     if (page && rows.length) sources.push({ url: page.url, official: isOfficialHost(hostOf(page.url)) });
   }
 
+  // Oldin topilganlari yo'qolmaydi: sahifa bu safar ochilmagan bo'lishi mumkin
+  rows = mergeSpecs(rows, stored?.specs || [], false);
+  for (const s of stored?.sources || []) if (!sources.some((x) => x.url === s.url)) sources.push(s);
+
+  const model0 = await loadModel(title);
+  if (model0.rows.length) {
+    const before = rows.length;
+    rows = mergeSpecs(rows, model0.rows, false);
+    if (rows.length > before) for (const s of model0.sources.slice(0, 3)) if (!sources.some((x) => x.url === s.url)) sources.push(s);
+  }
+
   if (!isEnough(type, rows)) {
     const pages = await Promise.all((await sameModelPages(title, type, url)).map((u) => fetchPageHtml(u, 6000).catch(() => null)));
     for (const page of pages) {
-      if (!page || isEnough(type, rows)) continue;
+      if (!page || isEnough(type, rows) || !pageIsAbout(page.html, title)) continue;
       const extra = cleanRows(extractSpecPairs(page.html));
       if (!extra.length) continue;
       const before = rows.length;
@@ -369,16 +445,109 @@ export async function getKnownSpecs(items: Array<{ title: string; url: string }>
       for (let it = queue.shift(); it; it = queue.shift()) {
         const key = keyOf(it.title);
         const hit = await load(key);
-        if (hit && hit.status !== 'working' && Date.now() - hit.at < ttlOf(hit.data)) { out[it.title] = hit.data.specs; continue; }
+        const model = await loadModel(it.title);
+        if (model.rows.length >= MIN_ROWS) { out[it.title] = mergeSpecs(hit?.data.specs || [], model.rows, false); continue; }
+        if (hit && hit.status !== 'working' && Date.now() - hit.at < ttlOf(hit.data)) { out[it.title] = mergeSpecs(hit.data.specs, model.rows, false); continue; }
         if (hit?.status === 'working') continue;
         const page = await fetchPageHtml(it.url, 6000);
         if (!page) continue;
         const specs = cleanRows(extractSpecPairs(page.html));
-        out[it.title] = specs;
+        out[it.title] = mergeSpecs(specs, model.rows, false);
         const source = { url: page.url, official: isOfficialHost(hostOf(page.url)) };
         await store(key, it.title, 'page', { brand: '', model: '', specs, sources: [source], source: page.url, sourceIsOfficial: source.official, complete: false });
       }
     })
   );
   return out;
+}
+
+// ---------------------------------------------------------------- bozor bazasini API'siz to'ldirish
+interface FillGroup { key: string; title: string; type: string; urls: string[]; offers: number }
+let groupsCache: { at: number; list: FillGroup[] } | null = null;
+
+/** Bozor bazasidagi maishiy texnika: bir model = bitta guruh (do'konlardagi hamma sahifalari bilan) */
+async function fillGroups(): Promise<FillGroup[]> {
+  if (groupsCache && Date.now() - groupsCache.at < 30 * 60e3) return groupsCache.list;
+  const rows = await query("SELECT category_key, title, url, ai_found FROM catalog_offers WHERE url <> '' ORDER BY ai_found, id");
+  const map = new Map<string, FillGroup>();
+  for (const r of rows as any[]) {
+    const cls = classifyTitle(r.title);
+    if (cls.kind === 'accessory') continue;
+    const type = cls.type || classifyTitle(getMarketCategory(r.category_key)?.label || '').type;
+    if (!type?.household) continue;
+    const key = modelStoreKey(r.title) || `t:${keyOf(r.title)}`;
+    const g = map.get(key) || { key, title: r.title, type: type.key, urls: [], offers: 0 };
+    g.offers++;
+    if (!g.urls.includes(r.url)) g.urls.push(r.url);
+    map.set(key, g);
+  }
+  // Ko'p do'konda bor modellar birinchi
+  const list = Array.from(map.values()).sort((a, b) => b.offers - a.offers || a.key.localeCompare(b.key));
+  groupsCache = { at: Date.now(), list };
+  return list;
+}
+
+export async function fillStep(offset: number, limit: number, force = false) {
+  const groups = await fillGroups();
+  const hosts: Record<string, { pages: number; read: number }> = {};
+  const done = await Promise.all(
+    groups.slice(offset, offset + limit).map(async (g) => {
+      const own = g.key.startsWith('t:');
+      const key = own ? g.key.slice(2) : g.key;
+      const hit = await load(key);
+      const before = own ? hit?.data.specs || [] : (await loadModel(g.title)).rows;
+      if (!force && isEnough(g.type, before)) return { key: g.key, rows: before.length, enough: true };
+      let rows = hit?.data.specs || [];
+      const sources = [...(hit?.data.sources || [])];
+      const perHost = new Map<string, number>();
+      let read = 0;
+      for (const url of g.urls) {
+        const host = hostOf(url);
+        if (read >= 6 || isEnough(g.type, rows)) break;
+        if ((perHost.get(host) || 0) >= 3) continue;
+        perHost.set(host, (perHost.get(host) || 0) + 1);
+        read++;
+        const stat = (hosts[host] ||= { pages: 0, read: 0 });
+        stat.pages++;
+        const page = await fetchPageHtml(url, 9000).catch(() => null);
+        if (!page || (!own && !pageIsAbout(page.html, g.title))) continue;
+        const found = cleanRows(extractSpecPairs(page.html));
+        if (found.length < 3) continue;
+        stat.read++;
+        const official = isOfficialHost(host);
+        const n = rows.length;
+        rows = mergeSpecs(rows, found, official);
+        if (rows.length > n && !sources.some((x) => x.url === page.url)) sources.push({ url: page.url, official });
+      }
+      if (rows.length > (hit?.data.specs.length || 0)) {
+        await store(key, g.title, rows.length >= MIN_ROWS ? 'full' : 'page', {
+          brand: detectBrand(g.title) === OTHER_BRAND ? '' : detectBrand(g.title), model: modelCode(g.title)?.text || '', specs: rows,
+          sources: sources.slice(0, 5), source: sources[0]?.url || '', sourceIsOfficial: Boolean(sources[0]?.official), complete: rows.length >= 4,
+        });
+      }
+      return { key: g.key, rows: rows.length, enough: isEnough(g.type, rows) };
+    })
+  );
+  return { total: groups.length, done, hosts };
+}
+
+/** Holat va hali to'lmagan modellar ro'yxati (qo'lda to'ldirish uchun) */
+export async function fillStatus() {
+  const groups = await fillGroups();
+  const stored = new Map<string, SpecRow[]>(
+    (await query("SELECT product_key, specs FROM product_specs WHERE status <> 'working'")).map((r: any) => [r.product_key, cleanRows(r.specs)])
+  );
+  const left: Array<{ key: string; title: string; type: string; offers: number; rows: number; missing: string[]; urls: string[] }> = [];
+  const byType: Record<string, { total: number; enough: number }> = {};
+  const count = { total: groups.length, enough: 0, partial: 0, empty: 0 };
+  for (const g of groups) {
+    const seed = (SEED[g.key.slice(2)]?.rows || []).map(([label, value]) => ({ label, value }));
+    const rows = mergeSpecs(seed, stored.get(g.key.startsWith('t:') ? g.key.slice(2) : g.key) || [], false);
+    const t = (byType[g.type] ||= { total: 0, enough: 0 });
+    t.total++;
+    if (isEnough(g.type, rows)) { count.enough++; t.enough++; continue; }
+    if (rows.length >= 4) count.partial++; else count.empty++;
+    left.push({ key: g.key, title: g.title, type: g.type, offers: g.offers, rows: rows.length, missing: missingCore(g.type, rows), urls: g.urls.slice(0, 4) });
+  }
+  return { count, byType, left };
 }
