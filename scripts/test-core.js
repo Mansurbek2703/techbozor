@@ -15,13 +15,19 @@ const assert = require('assert');
 const root = path.join(__dirname, '..');
 // Loyiha ichida: kompilyatsiya qilingan modullar node_modules dagi paketlarni (masalan @anthropic-ai/sdk) topa olsin
 fs.mkdirSync(path.join(root, '.test-build'), { recursive: true });
-const out = fs.mkdtempSync(path.join(root, '.test-build', 'core-'));
+const build = fs.mkdtempSync(path.join(root, '.test-build', 'core-'));
+const out = path.join(build, 'js', 'lib');
 const tsc = path.join(root, 'node_modules', 'typescript', 'bin', 'tsc');
-execFileSync(process.execPath, [
-  tsc,
-  ...['config', 'circuit-breaker', 'llm', 'admin-auth', 'specialties', 'districts', 'offer-privacy', 'search-quality', 'catalog'].map((f) => path.join(root, 'src', 'lib', `${f}.ts`)),
-  '--outDir', out, '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--esModuleInterop',
-], { stdio: 'inherit' });
+fs.writeFileSync(path.join(build, 'tsconfig.json'), JSON.stringify({
+  compilerOptions: { outDir: path.join(build, 'js'), rootDir: path.join(root, 'src'), module: 'commonjs', target: 'es2020', skipLibCheck: true,
+    esModuleInterop: true, resolveJsonModule: true, jsx: 'react-jsx', baseUrl: root, paths: { '@/*': ['src/*'] }, typeRoots: [path.join(root, 'node_modules', '@types')] },
+  files: ['config', 'circuit-breaker', 'llm', 'admin-auth', 'specialties', 'districts', 'offer-privacy', 'search-quality', 'catalog'].map((f) => path.join(root, 'src', 'lib', `${f}.ts`)),
+}));
+execFileSync(process.execPath, [tsc, '-p', path.join(build, 'tsconfig.json')], { stdio: 'inherit' });
+// Kompilyatsiya qilingan kodda '@/…' yo'llari shu papkaga qaratiladi
+const Module = require('module');
+const resolve = Module._resolveFilename;
+Module._resolveFilename = function (id, ...rest) { return resolve.call(this, id.startsWith('@/') ? path.join(build, 'js', id.slice(2)) : id, ...rest); };
 
 const breaker = require(path.join(out, 'circuit-breaker.js'));
 const llm = require(path.join(out, 'llm.js'));
