@@ -1132,7 +1132,7 @@ export default function ArzonOlingSearchPage() {
             )}
 
             {/* Aniqlashtirish: keng so'rovda brend / o'lcham / byudjet — bosilsa qidiruv shu variant bilan qayta bajariladi */}
-            {clarify && !isLoading && (
+            {clarify && !isLoading && Object.keys(smart.selected).length === 0 && (
               <div className="my-3 rounded-2xl bg-white border border-[#DDE2FB] p-3.5 sm:p-4 space-y-3">
                 <div>
                   <div className="text-base font-extrabold text-[#0F172A]">{clarify.question}</div>
