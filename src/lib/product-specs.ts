@@ -197,7 +197,7 @@ export function cleanRows(list: unknown): SpecRow[] {
     if (!/^[a-zа-яёўқғҳ\d]/i.test(row.label) || EMPTY_VALUE.test(row.value)) continue;
     // Tavsifdagi bo'lim sarlavhasi qiymat bo'lib qolmasin; sarf har doim son bilan yoziladi
     if (HEADER_VALUE.test(row.value) || (row.label === 'Energiya sarfi' && !/\d/.test(row.value))) continue;
-    if (!fits(row) || /технические характеристики/i.test(row.value)) continue;
+    if (!fits(row) || /^0( |$)(kg|litr)?/.test(row.value) || /технические характеристики/i.test(row.value)) continue;
     if (AMBIGUOUS.test(latin(row.label)) || /\d.*(dan kam|dan kop)$/.test(latin(row.value))) continue;
     const k = latin(row.label);
     const i = at.get(k);

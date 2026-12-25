@@ -349,6 +349,16 @@ test('parametrlar: qiymati parametrga mos kelmaydigan (siljigan) qatorlar tashla
     ['Sovutish moddasi=R600a', 'Iqlim sinfi=N, ST', 'So‘rish quvvati=420 Vt', 'Energiya sinfi=A+', 'Sovutish quvvati (BTU)=12 000', 'Energiya sarfi=270 kVt·soat/yil']);
 });
 
+test('parametrlar: Artel Marvarid — quvvat BTU va kVt da alohida, birligi nomda bo‘lsa ham yo‘qolmaydi', () => {
+  const clean = (rows) => lib('product-specs').cleanRows(rows.map(([label, value]) => ({ label, value }))).map((r) => `${r.label}=${r.value}`);
+  const page = (btu, c, h) => [['Холодопроизводительность, BTU', btu], ['Холодопроизводительность, кВт (не менее)', c], ['Теплопроизводительность, BTU', btu], ['Теплопроизводительность, кВт (не менее)', h], ['Потребляемая мощность (охлаждение), Вт', '1200']];
+  assert.deepStrictEqual(clean(page('12000', '3.51', '3.51')), ['Sovutish quvvati (BTU)=12 000', 'Sovutish quvvati=3.51 kVt', 'Isitish quvvati (BTU)=12 000', 'Isitish quvvati=3.51 kVt', 'Elektr sarfi (sovutish)=1200 Vt']);
+  assert.deepStrictEqual(clean(page('2000-12500', '3.5', '3.6')).slice(0, 4), ['Sovutish quvvati (BTU)=2 000-12 500', 'Sovutish quvvati=3.5 kVt', 'Isitish quvvati (BTU)=2 000-12 500', 'Isitish quvvati=3.6 kVt']);
+  assert.deepStrictEqual(clean([['ВTU', '12000'], ['Bluetooth', '5.0'], ['Diagonal', '43"'], ['Диагональ', '43"'], ['Yuklash miqdori (quritish)', '0 kg']]), ['Sovutish quvvati (BTU)=12 000', 'Bluetooth=5.0', 'Ekran diagonali=43"']);
+  const twice = lib('product-specs').cleanRows(lib('product-specs').cleanRows([{ label: 'Холодопроизводительность, BTU', value: '12000' }]));
+  assert.deepStrictEqual(twice, [{ label: 'Sovutish quvvati (BTU)', value: '12 000' }]);
+});
+
 let ok = 0;
 for (const [n, f] of tests) { try { f(); ok++; console.log('  ✓', n); } catch (e) { console.log('  ✗', n, '\n     ', e.message); } }
 console.log(`\n${ok} o'tdi, ${tests.length - ok} yiqildi`);

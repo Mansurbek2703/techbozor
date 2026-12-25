@@ -78,6 +78,11 @@ const LABELS: Array<[RegExp, string]> = [
   [/^invertor motori$/, 'Inverter'],
   [/^chang yig\S* idish\S* hajmi/, 'Chang idishi hajmi'],
   [/^chang sorish quvvati/, 'So‘rish quvvati'],
+  [/^diagonal$/, 'Ekran diagonali'],
+  [/^razreshenie$/, 'Ekran ruxsati'],
+  [/^(akustik tizim|акустическая система)$/, 'Akustik tizim'],
+  [/^(turi|тип) \(tv\)$/, 'Televizor turi'],
+  [/^maksimal (aylanish|burilish) tezligi/, 'Maksimal aylanish tezligi'],
   [/^источник питания/, 'Quvvat manbai'],
   [/^функции стиральной машины/, 'Qo‘shimcha funksiyalar'],
   [/^программы и режимы|^программы$/, 'Dasturlar'],
@@ -319,14 +324,18 @@ function takeAxes(s: string): { rest: string; axes: string } | null {
 
 export function normalizeSpec(label: string, value: string): { label: string; value: string } {
   const joinUnits = (s: string) => s.replace(/квт\s*[/·*]?\s*ч(?:ас)?(?![а-яё])/gi, 'кВт·ч').replace(/^расположение\s+(?=сверху|снизу|сбоку)/i, '');
-  let l = joinUnits(label).replace(/\s*\([^)]*не более[^)]*\)/i, '').trim();
-  let v = joinUnits(value).replace(/\s+,/g, ',').trim().replace(/^(\d+)[.,]0+$/, '$1');
+  let l = joinUnits(label).replace(/\s*\([^)]*не (?:более|менее)[^)]*\)/i, '').replace(/[ВB]\s*[ТT]\s*[UУ](?![a-zа-я])/gi, 'BTU').trim();
+  let v = joinUnits(value).replace(/\s+,/g, ',').trim();
+  // "60.0" → "60", lekin versiya (Bluetooth 5.0) o'zgarmaydi
+  if (!/bluetooth|usb|hdmi|верси|versiya/i.test(l)) v = v.replace(/^(\d+)[.,]0+$/, '$1');
   const inLabel = takeAxes(l);
   const inValue = inLabel ? null : takeAxes(v);
   if (inLabel) l = inLabel.rest;
   if (inValue) v = inValue.rest;
   const axes = (inLabel || inValue)?.axes;
   if (inLabel) l = l.replace(/\s+(sm|mm|см|мм)\.?$/i, (_, un) => { if (!/[a-zа-я]/i.test(v.replace(/[xх×]/gi, ''))) v = `${v} ${un}`; return ''; }).trim();
+  // Bitta sahifada quvvat ham BTU, ham kVt da yoziladi: birligi nomda bo'lsa alohida parametr
+  const btu = /btu|бте/i.test(l);
   const unit = l.match(LABEL_UNIT);
   if (unit) {
     l = l.slice(0, unit.index).trim();
@@ -346,9 +355,11 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   if (l === 'Iqlim sinfi') v = v.replace(/^класс\s+/i, '');
   if (l === 'Energiya sinfi') v = v.replace(/^(klass|класс)\s+/i, '');
   if (axes && /\d/.test(v)) v = `${v} (${axes})`;
+  if (btu && (/^(sovutish|isitish) quvvati$/i.test(l) || /^btu$/i.test(l))) l = `${/^btu$/i.test(l) ? 'Sovutish quvvati' : l} (BTU)`;
+  if (l === 'Havo oqimi' && /^\d+$/.test(v)) v = /м[3³]/i.test(label) ? `${v} m³/soat` : v;
   // "Quvvati: 12 BTU" — konditsionerning sovutish quvvati
   if (/^quvvat(i|)$/i.test(l) && /btu/i.test(v)) { l = 'Sovutish quvvati (BTU)'; const n = v.match(/\d[\d ]*/)?.[0].replace(/ /g, '') || ''; v = n.length <= 2 ? `${n} 000` : n.replace(/(\d)(?=(\d{3})+$)/g, '$1 '); }
   // "9" — 9 000 BTU ning do'konlardagi qisqa yozilishi
-  if (name === 'Sovutish quvvati (BTU)') { const n = v.match(/^(\d{1,2})$/); if (n) v = `${n[1]} 000`; }
+  if (/ \(BTU\)$/.test(l)) { const n = v.match(/^(\d{1,2})$/); if (n) v = `${n[1]} 000`; else v = v.replace(/(^|\D)(\d{1,2})(\d{3})(?!\d)/g, '$1$2 $3'); }
   return { label: l, value: v };
 }
