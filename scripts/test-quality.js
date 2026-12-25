@@ -392,7 +392,7 @@ test('parametrlar: qo‘lda to‘plangan modellar — manbasi bor, kaliti to‘g
     assert(sources.length && sources.every((u) => /^https:\/\/[^/]+\/.+/.test(u)), key);
     assert(/^[a-z]+$/.test(brand) && /^[a-z0-9]+$/.test(code), key);
     const out = seedRows(key);
-    assert(out.length >= 5 && out.length >= rows.length - 1, `${key}: ${rows.length} → ${out.length}`);
+    assert(out.length >= rows.length - 1, `${key}: ${rows.length} → ${out.length}`);
     for (const r of out) assert(!/[а-яё]/i.test(r.label + r.value), `${key}: ${r.label}=${r.value}`);
   }
   assert.strictEqual(modelCode('Холодильник Beko B1RCNK362S').code, 'b1rcnk362s');

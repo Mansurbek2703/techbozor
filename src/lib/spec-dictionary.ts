@@ -3,6 +3,20 @@ const table = (text: string): Record<string, string> =>
   Object.fromEntries(text.trim().split('\n').map((l) => l.split('=').map((x) => x.trim()) as [string, string]));
 
 export const LABEL_WORDS = table(`
+быстрая сушка=Tez quritish
+скорость вращения ножей=Pichoq aylanish tezligi
+импульсный режим=Impuls rejimi
+материал ножа=Pichoq materiali
+материал погружной части=Botiriladigan qism materiali
+тип блендера=Blender turi
+wok-конфорка=WOK konforka
+материал решетки=Panjara materiali
+мощность гриля=Gril quvvati
+диаметр поворотного стола=Aylanuvchi laganda diametri
+покрытие подошвы=Taglik qoplamasi
+покрытие чаши=Idish qoplamasi
+колка льда=Muz maydalash
+фильтр от накипи=Quyqa filtri
 тип охлаждающей системы=Sovutish tizimi
 количество ящиков=Tortmalar soni
 тип аккумулятора=Akkumulyator turi
@@ -281,6 +295,10 @@ led подсветка=LED yoritish
 `);
 
 export const VALUE_WORDS = table(`
+тритан=Tritan
+керамическая эмаль=Keramik emal
+тэн=TEN
+кварцевый=Kvarsli
 без мешка=Qopsiz
 двойной инверторный=Ikki rotorli inverter
 цифровой инверторный=Raqamli inverter
