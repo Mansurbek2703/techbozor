@@ -545,6 +545,31 @@ test('model kaliti: bitta modelning turlicha yozilishi bitta guruh; boshqa seriy
   assert(!pageIsAbout('<h1>Кондиционер Artel Marvarid 12000 BTU Inverter</h1>', 'Konditsioner Artel Marvarid 12000 BTU Standart'));
 });
 
+test('parametrlar: bitta modelning hamma taklifi bir xil qatorlarni ko‘rsatadi, eski kam qatorli yozuv to‘sib qo‘ymaydi', async () => {
+  const { getProductSpecs, getKnownSpecs, modelStoreKey } = lib('product-specs');
+  const titles = ['Кондиционер Hofmann Zenit 3D Inverter 12', 'Hofmann Zenit 3D Inverter 12 konditsioneri', 'Konditsioner Hofmann Zenit 3D Inverter 12, white'];
+  assert.strictEqual(new Set(titles.map(modelStoreKey)).size, 1);
+  const rows = [['Sovutish quvvati (BTU)', '12 000'], ['Xona maydoni', '35 m²'], ['Inverter', 'Bor'], ['Energiya sinfi', 'A++'], ['Shovqin darajasi', '40 dB'], ['Sovutish moddasi', 'R32'], ['Ish rejimlari', 'Sovutish, Isitish'], ['Konditsioner turi', 'Devoriy split-tizim'], ['Quvvat', '1100 Vt'], ['Filtr', 'Bor']].map(([label, value]) => ({ label, value }));
+  const mem = globalThis.__product_specs__;
+  const put = (key, specs) => mem.set(key, { at: Date.now(), status: 'full', data: { brand: 'Hofmann', model: '', specs, sources: [{ url: 'https://olcha.uz/ru/product/view/x-1', official: false }], source: '', sourceIsOfficial: false, complete: true } });
+  put(modelStoreKey(titles[0]), rows);
+  // Birinchi e'lonning eski yozuvi: 8 qator, konditsioner turi xato
+  put('kondisioner hofmann zenit 3d inverter 12', [...rows.slice(0, 6), { label: 'Konditsioner turi', value: 'Kanalli' }, { label: 'Kafolat', value: '3 yil' }]);
+  const seen = [];
+  for (const t of titles) { const r = await getProductSpecs(t, '', 'ac', false); assert(!r.pending && r.data.complete); seen.push(r.data.specs.map((x) => `${x.label}=${x.value}`)); }
+  for (const s of seen) for (const r of rows) assert(s.includes(`${r.label}=${r.value}`), `${r.label} yo‘q`);
+  assert(!seen.flat().includes('Konditsioner turi=Kanalli') && seen[0].includes('Kafolat=3 yil'));
+  const known = await getKnownSpecs(titles.map((title) => ({ title, url: '' })));
+  for (const t of titles) for (const r of rows) assert(known[t].some((x) => x.label === r.label && x.value === r.value));
+  mem.clear();
+});
+
+test('parametrlar: mahsulot nomi yozilgan e’lon matni parametr emas', () => {
+  const clean = (rows) => lib('product-specs').cleanRows(rows.map(([label, value]) => ({ label, value }))).map((r) => `${r.label}=${r.value}`);
+  assert.deepStrictEqual(clean([['Кондиционер Hofmann Compact 3D Inverter 12', 'Technohouse'], ['Kondisioner Hofmann 12 invertor', 'Technohouse'], ['Кондиционер Хофман', '12 инвертор в Ташкенте']]), []);
+  assert.strictEqual(clean([['Konditsioner turi', 'Devoriy split-tizim'], ['Brend', 'Hofmann'], ['Kompressor brendi', 'GMCC']]).length, 3);
+});
+
 test('parametrlar: oddiy va maksimal quvvat ikki qator; kompressor brendi va nomdagi kafolat saqlanadi', () => {
   const clean = (rows) => lib('product-specs').cleanRows(rows.map(([label, value]) => ({ label, value }))).map((r) => `${r.label}=${r.value}`);
   const two = ['Quvvat=1200 Vt', 'Maksimal quvvat=2000 Vt'];

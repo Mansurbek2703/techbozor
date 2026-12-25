@@ -75,7 +75,7 @@ async function main() {
   const N = loadTree('new', root);
   const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1, options: '-c default_transaction_read_only=on' });
   const offers = (await pool.query("SELECT category_key, title, url, ai_found FROM catalog_offers WHERE url <> '' ORDER BY ai_found, id")).rows;
-  const stored = new Map((await pool.query("SELECT product_key, title, specs, sources FROM product_specs WHERE status <> 'working'")).rows.map((r) => [r.product_key, r]));
+  const stored = new Map((await pool.query("SELECT product_key, title, specs, sources, status FROM product_specs WHERE status <> 'working'")).rows.map((r) => [r.product_key, r]));
   await pool.end();
 
   const open = offers.filter((o) => !/^https?:\/\/([^/]+\.)?zoodmall\./i.test(o.url));
@@ -179,6 +179,34 @@ async function main() {
   const joined = gNew.filter((g) => g.also.length);
   console.log(`   Birlashgan yozilishlar: ${joined.length}`);
   for (const g of joined) console.log(`     ${g.type} ${g.key} <= ${g.also.join(' ; ')}`);
+
+  // ------------------------------------------------------------ bitta modelning takliflari bir xil parametr ko'rsatadimi
+  const seedsOf = (g) => [g.key, ...g.also].reduce((all, k) => N.mergeSpecs(all, N.seedRows(k.slice(2)), false), []);
+  /** Kartochkadagi qatorlar. Oldingi qoida: e'lonning o'z to'liq yozuvi bo'lsa, umumiy yozuv qo'shilmaydi */
+  const shown = (L, g, t) => {
+    const own = N.agreesWithTitle(t, g.type, readNew(N.keyOf(t)));
+    const key = N.modelStoreKey(t);
+    const model = key ? N.mergeSpecs(L.offerRows ? seedsOf(g) : N.seedRows(key.slice(2)), N.agreesWithTitle(t, g.type, N.withoutColour(readNew(key))), false) : [];
+    if (L.offerRows) return L.offerRows(model, own);
+    return (stored.get(N.keyOf(t)) || {}).status === 'full' && own.length ? own : N.mergeSpecs(own, model, false);
+  };
+  const titlesOf = new Map();
+  for (const o of offers) { const g = newOf.get(o.title); if (g && g.key.startsWith('m:')) titlesOf.set(g, (titlesOf.get(g) || new Set()).add(o.title)); }
+  const many = [...titlesOf.entries()].filter(([, s]) => s.size > 1);
+  const labels = (rows) => N.withoutColour(rows).map((r) => `${lt(r.label)}=${lt(r.value)}`).filter((x) => !/^(mahsulot turi|brend|model)=/.test(x)).sort().join('|');
+  console.log(`\n   Bir necha nomda sotiladigan modellar: ${many.length}`);
+  for (const [name, L] of [['ishlab turgan qoida', O], ['yangi qoida', N]]) {
+    let differ = 0; let poor = 0; const ex = [];
+    for (const [g, s] of many) {
+      const views = [...s].map((t) => ({ t, rows: N.withoutColour(shown(L, g, t)) }));
+      if (new Set(views.map((v) => labels(v.rows))).size < 2) continue;
+      differ++;
+      const n = views.map((v) => v.rows.length).sort((a, b) => a - b);
+      if (n[n.length - 1] - n[0] >= 3) { poor++; if (ex.length < 6) ex.push(`${g.key}: ${n.join(', ')} qator`); }
+    }
+    console.log(`     ${name}: takliflari har xil parametr ko‘rsatadi ${differ}, farqi 3 qator va undan ko‘p ${poor}`);
+    for (const e of ex) console.log(`       ${e}`);
+  }
 
   // ------------------------------------------------------------ turlar bo'yicha, eski mezon
   const types = new Map();

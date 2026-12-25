@@ -137,16 +137,36 @@ function storeKeyOf(title: string): string | null {
 /** Rang aynan shu e'longa tegishli: bir modelning boshqa rangdagi e'lonidan olinmaydi va model bo'yicha saqlanmaydi */
 const withoutColour = (rows: SpecRow[]) => rows.filter((r) => !/^rangi?$/.test(latin(r.label)));
 
+/**
+ * Xaridorga chiqadigan qatorlar (kartochka, filtr) — hamma joyda shu bitta qoida: avval model bo'yicha umumiy yozuv, keyin
+ * shu e'lonning o'zidan topilgani. Bitta modelning hamma do'kondagi taklifi bir xil parametr ko'rsatadi: e'lonning eski,
+ * kam qatorli yozuvi to'liqroq umumiy yozuvni to'sib qo'ymaydi.
+ */
+export const offerRows = (model: SpecRow[], own: SpecRow[]): SpecRow[] => mergeSpecs(model, own, false);
+
+/** Bir modelning boshqa yozilishidan chiqqan kalitlari (FillGroup.also). Guruhlar hali hisoblanmagan bo'lsa, kutilmaydi */
+let twins: { of: FillGroup[]; keys: Map<string, string[]> } | null = null;
+function sameKeys(key: string): string[] {
+  if (!hasDb()) return [];
+  void fillGroups(true).then((groups) => {
+    if (twins?.of === groups) return;
+    const keys = new Map<string, string[]>();
+    for (const x of groups) if (x.also.length) { const all = [x.key, ...x.also]; for (const k of all) keys.set(k, all.filter((o) => o !== k)); }
+    twins = { of: groups, keys };
+  }).catch((e: any) => console.warn('[specs] guruhlar:', e?.message));
+  return twins?.keys.get(key) || [];
+}
+
 async function loadModel(title: string): Promise<{ rows: SpecRow[]; sources: SpecSource[] }> {
   const key = modelStoreKey(title);
   // Brendi ro'yxatda yo'q buyum: qo'lda to'ldirilgani to'liq nomi bo'yicha
   const seedKey = key ? key.slice(2) : keyOf(title);
-  const seed = SEED[seedKey];
-  if (!key && !seed) return { rows: [], sources: [] };
+  const seeds = [seedKey, ...(key ? sameKeys(key).map((k) => k.slice(2)) : [])].filter((k) => SEED[k]);
+  if (!key && !seeds.length) return { rows: [], sources: [] };
   const type = classifyTitle(title).type?.key || null;
   const seeded = {
-    rows: seedRows(seedKey),
-    sources: (seed?.sources || []).map((url) => ({ url, official: isOfficialHost(hostOf(url)) })),
+    rows: seeds.reduce<SpecRow[]>((all, k) => mergeSpecs(all, seedRows(k), false), []),
+    sources: seeds.flatMap((k) => SEED[k].sources).map((url) => ({ url, official: isOfficialHost(hostOf(url)) })),
   };
   const hit = key ? await load(key) : null;
   if (!hit || hit.status === 'working' || !hit.data.specs.length) return seeded;
@@ -278,6 +298,8 @@ export function cleanRows(list: unknown, title = '', type: string | null = null)
     if (/\d\s*(?:сум|cум|so.m|sum|у\.е)/i.test(row.value)) continue;
     // Yetkazib berish va narx matni: "Toshkent shahri: 72 soat ichida", "Tovar nomi: Narxi"
     if (NOT_PRODUCT.test(latin(row.label)) || DELIVERY_VALUE.test(latin(row.value)) || /^(narxi?|sena)$/.test(latin(row.value))) continue;
+    // E'lon matni: "Кондиционер Hofmann Compact 12 = Technohouse", "Кондиционер Хофман = 12 инвертор в Ташкенте"
+    if (/(^| )(v tashkente|toshkentda)( |$)/.test(latin(row.value)) || (detectBrand(row.label) !== OTHER_BRAND && classifyTitle(row.label).type)) continue;
     if (!fits(row) || /^0( |$)(kg|litr)?/.test(row.value) || /технические характеристики/i.test(row.value)) continue;
     if (AMBIGUOUS.test(latin(row.label)) || /\d.*(dan kam|dan kop)$/.test(latin(row.value))) continue;
     const k = latin(row.label);
@@ -498,7 +520,7 @@ async function gather(title: string, url: string, category: string | null, store
   const model0 = await loadModel(title);
   if (model0.rows.length) {
     const before = rows.length;
-    rows = mergeSpecs(rows, model0.rows, false);
+    rows = offerRows(model0.rows, rows);
     if (rows.length > before) for (const s of model0.sources.slice(0, 3)) if (!sources.some((x) => x.url === s.url)) sources.push(s);
   }
 
@@ -526,6 +548,7 @@ async function gather(title: string, url: string, category: string | null, store
   }
 
   const settled = rows.length >= 4;
+  if (settled) await shareWithModel(title, type, rows, sources);
   const facts = factsFromTitle(title, category);
   // Turi, brendi va modeli har doim ko'rinadi; qolgan sarlavha ma'lumotlari faqat sahifalardan kam topilganda qo'shiladi
   const head = facts.filter((f) => ['Mahsulot turi', 'Brend', 'Model'].includes(f.label));
@@ -541,6 +564,21 @@ async function gather(title: string, url: string, category: string | null, store
   };
 }
 
+/** Bitta e'londan topilgani shu modelning boshqa e'lonlariga ham ko'rinadi: umumiy yozuvga qo'shib qo'yiladi */
+async function shareWithModel(title: string, type: string | null, found: SpecRow[], sources: SpecSource[]): Promise<void> {
+  const key = modelStoreKey(title);
+  const rows = withoutColour(found);
+  if (!key || foreignInverter(key, type, rows)) return;
+  const old = await load(key);
+  const all = offerRows(withoutColour(old?.data.specs || []), rows);
+  if (all.length <= (old?.data.specs.length || 0)) return;
+  const from = [...(old?.data.sources || []), ...sources.filter((s) => !old?.data.sources.some((x) => x.url === s.url))].slice(0, 5);
+  await store(key, title, all.length >= MIN_ROWS ? 'full' : 'page', {
+    brand: detectBrand(title), model: modelCode(title)?.text || '', specs: all, sources: from,
+    source: from[0]?.url || '', sourceIsOfficial: Boolean(from[0]?.official), complete: all.length >= 4,
+  });
+}
+
 /** Butun sarlavha kalit bo'ladi: qisqartirilsa turli modellar bitta kalitga tushib qolishi mumkin */
 const keyOf = (title: string) => tokens(title).filter((w) => w !== '|').join(' ').slice(0, 300);
 
@@ -549,15 +587,24 @@ const keyOf = (title: string) => tokens(title).filter((w) => w !== '|').join(' '
  */
 export async function getProductSpecs(title: string, url: string, category: string | null, mayStart = true, waitMs = 40_000): Promise<{ data: SpecsResult; pending: boolean }> {
   const key = keyOf(title);
-  const saved = await load(key);
-  const hit = saved && { ...saved, data: { ...saved.data, specs: agreesWithTitle(title, classifyTitle(title).type?.key || getAppliance(category)?.key || null, saved.data.specs) } };
+  const type = classifyTitle(title).type?.key || getAppliance(category)?.key || null;
+  const [hit, model] = await Promise.all([load(key), loadModel(title)]);
+  const rows = offerRows(model.rows, agreesWithTitle(title, type, hit?.data.specs || []));
+  const sources = [...model.sources, ...(hit?.data.sources || []).filter((s) => !model.sources.some((x) => x.url === s.url))].slice(0, 6);
   const facts = factsFromTitle(title, category);
+  const known = (specs: SpecRow[], complete: boolean): SpecsResult => ({
+    brand: hit?.data.brand || '', model: hit?.data.model || '', specs,
+    sources, source: sources[0]?.url || '', sourceIsOfficial: Boolean(sources[0]?.official), complete,
+  });
   // Turi va brendi har doim ko'rinadi (eski yozuvda brend o'rnida mamlakat turgan bo'lishi mumkin)
-  if (hit?.status === 'full' && Date.now() - hit.at < ttlOf(hit.data)) return { data: { ...hit.data, complete: isEnough(classifyTitle(title).type?.key || getAppliance(category)?.key || null, hit.data.specs), specs: mergeSpecs(facts.filter((f) => ['Mahsulot turi', 'Brend', 'Model'].includes(f.label)), hit.data.specs, true) }, pending: false };
-  const partial: SpecsResult = {
-    brand: hit?.data.brand || '', model: hit?.data.model || '', specs: mergeSpecs(hit?.data.specs || [], facts, false),
-    sources: hit?.data.sources || [], source: hit?.data.source || '', sourceIsOfficial: Boolean(hit?.data.sourceIsOfficial), complete: false,
-  };
+  const isHead = (f: SpecRow) => ['Mahsulot turi', 'Brend', 'Model'].includes(f.label);
+  // Nomda yozilgan hajm yoki diagonal faqat sahifalardan topilgani yetmaganda qo'shiladi
+  const full = isEnough(type, rows) ? rows : mergeSpecs(rows, facts.filter((f) => !isHead(f)), false);
+  const complete = isEnough(type, full);
+  const headed = mergeSpecs(facts.filter(isHead), complete ? full : rows, true);
+  // Umumiy yozuv to'liq bo'lsa, shu e'lon uchun qayta qidirilmaydi
+  if (complete || (hit?.status === 'full' && Date.now() - hit.at < ttlOf(hit.data))) return { data: known(headed, complete), pending: false };
+  const partial = known(mergeSpecs(rows, facts, false), false);
   const failed = FAILED.get(key);
   if (failed && Date.now() - failed.at < RETRY_FAILED_MS) return { data: failed.data, pending: false };
   let job = JOBS.get(key);
@@ -579,7 +626,7 @@ export async function getProductSpecs(title: string, url: string, category: stri
         }
         return data;
       } catch (e) {
-        await store(key, title, 'page', { ...partial, specs: hit?.data.specs || [] });
+        await store(key, title, 'page', { ...partial, specs: hit?.data.specs || [], sources: hit?.data.sources || [] });
         throw e;
       }
     })().finally(() => JOBS.delete(key));
@@ -598,11 +645,9 @@ export async function getKnownSpecs(items: Array<{ title: string; url: string }>
       for (let it = queue.shift(); it; it = queue.shift()) {
         const key = keyOf(it.title);
         const type = classifyTitle(it.title).type?.key || null;
-        const saved = await load(key);
-        const hit = saved && { ...saved, data: { ...saved.data, specs: agreesWithTitle(it.title, type, saved.data.specs) } };
-        const model = await loadModel(it.title);
-        if (model.rows.length >= MIN_ROWS) { out[it.title] = mergeSpecs(hit?.data.specs || [], model.rows, false); continue; }
-        if (hit && hit.status !== 'working' && Date.now() - hit.at < ttlOf(hit.data)) { out[it.title] = mergeSpecs(hit.data.specs, model.rows, false); continue; }
+        const [hit, model] = await Promise.all([load(key), loadModel(it.title)]);
+        const rows = offerRows(model.rows, agreesWithTitle(it.title, type, hit?.data.specs || []));
+        if (model.rows.length >= MIN_ROWS || (hit && hit.status !== 'working' && Date.now() - hit.at < ttlOf(hit.data))) { out[it.title] = rows; continue; }
         if (hit?.status === 'working') continue;
         const page = isListingUrl(it.url) ? null : await fetchPageHtml(it.url, 6000);
         if (!page || !pageIsAbout(page.html, it.title)) {
@@ -612,7 +657,7 @@ export async function getKnownSpecs(items: Array<{ title: string; url: string }>
           continue;
         }
         const specs = agreesWithTitle(it.title, type, cleanRows(extractSpecPairs(page.html), it.title, type));
-        out[it.title] = mergeSpecs(specs, model.rows, false);
+        out[it.title] = offerRows(model.rows, specs);
         const source = { url: page.url, official: isOfficialHost(hostOf(page.url)) };
         await store(key, it.title, 'page', { brand: '', model: '', specs, sources: [source], source: page.url, sourceIsOfficial: source.official, complete: false });
       }
@@ -635,7 +680,7 @@ const groupsOf: { get(stale?: boolean): Promise<FillGroup[]> } = (g.__spec_group
   const rows = await query("SELECT category_key, title, url, ai_found FROM catalog_offers WHERE url <> '' AND url !~* '^https?://([^/]+\\.)?zoodmall\\.' ORDER BY ai_found, id");
   return groupModelsInTurns(rows as OfferRow[]);
 }, 30 * 60e3));
-const fillGroups = (): Promise<FillGroup[]> => groupsOf.get();
+const fillGroups = (stale = false): Promise<FillGroup[]> => groupsOf.get(stale);
 
 type OfferRow = { category_key: string | null; title: string; url: string; ai_found?: boolean };
 export const groupModels = (rows: OfferRow[]): FillGroup[] => runNow(groupSteps(rows));
