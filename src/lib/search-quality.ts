@@ -204,6 +204,9 @@ export async function analyzeIntent(original: string): Promise<SearchIntent> {
   const wantsAccessory = Boolean(d.wants_accessory) || fallback.wantsAccessory;
   // So'rovdagi so'zdan aniqlangan tur AI taxminidan ustun; AI faqat tur so'zi yo'q bo'lsa yordam beradi ("rb37a5200")
   const applianceKey = wantsAccessory ? null : fallback.applianceKey || getAppliance(d.appliance_key)?.key || null;
+  // AI boshqa texnikani tushungan bo'lsa ("suv isitgich 80 litr" → "muzlatgich"), uning so'z va shartlari ham noto'g'ri: hech biri olinmaydi
+  const guessed = classifyTitle(String(d.product || '')).type;
+  if (fallback.applianceKey && guessed && guessed.key !== fallback.applianceKey && !typeAccepts(fallback.applianceKey, guessed.key) && !typeAccepts(guessed.key, fallback.applianceKey)) return fallback;
   const llmQueries = strArr(d.queries, 3);
   const v: SearchIntent = {
     product: String(d.product || fallback.product).slice(0, 80),
@@ -395,7 +398,12 @@ export function assessResults(items: SerpProductItem[], intent: SearchIntent, ra
   const brandTerms = brandGroup(intent); // foydalanuvchi brend aytgan bo'lsa — qat'iy, yengillashtirilmaydi
   const wanted = intent.wantsAccessory ? null : getAppliance(intent.applianceKey);
   // Tur so'zlari (muzlatgich/холодильник) guruhini turning o'zi almashtiradi: sarlavha tahlili aniqroq
-  const typeGroup = (g: string[]) => Boolean(wanted) && g.some((t) => { const c = classifyTitle(t); return Boolean(c.type) && typeAccepts(wanted!.key, c.type!.key); });
+  // AI tur nomini bo'laklab bersa ham ([["suv"], ["isitgich"]]) shunday: aks holda ruscha "Водонагреватель …" sarlavhalari tushib qoladi
+  const typeWords = new Set(wanted?.household ? normText(`${wanted.uz} ${wanted.ru}`).split(' ') : []);
+  const typeGroup = (g: string[]) => Boolean(wanted) && g.some((t) => {
+    const c = classifyTitle(t);
+    return (Boolean(c.type) && typeAccepts(wanted!.key, c.type!.key)) || (typeWords.size > 0 && normText(t).split(' ').every((w) => typeWords.has(w)));
+  });
   const floor = wanted?.household ? wanted.minPrice : 0;
   const accTerms = accessoryGroup(rawQuery || intent.queries[0] || '', intent); // aksessuar so'ralsa — qat'iy
 
@@ -435,7 +443,7 @@ export function assessResults(items: SerpProductItem[], intent: SearchIntent, ra
     if (brandTerms && !brandTerms.some((term) => termMatches(tN, tC, term)) && (askedBrand === OTHER_BRAND || filterBrand(item.title) !== askedBrand)) { drop('brend_mos_emas'); continue; }
     if (accTerms && !accTerms.some((term) => termMatches(tN, tC, term))) { drop('aksessuar_turi_mos_emas'); continue; }
     // O'lcham ("300 litr", "7 kg") alohida, A2 bosqichida tekshiriladi: AI uni majburiy so'z qilib yuborsa, sarlavhada aynan shu yozuv bo'lmaydi
-    const groups = intent.requiredTerms.filter((g) => !typeGroup(g) && !(wanted?.household && g.every((t) => SIZE_TERM.test(normText(t)))));
+    const groups = intent.requiredTerms.filter((g) => !typeGroup(g) && !(wanted?.household && g.some((t) => SIZE_TERM.test(normText(t)))));
     const matched = groups.filter((g) => g.some((term) => termMatches(tN, tC, term))).length;
     const rel = groups.length ? matched / groups.length : 1;
     // Sarlavhada tur so'zi yo'q ("LG GC-B257SSUV"): faqat so'ralgan model aynan mos kelsa ishonchli

@@ -60,6 +60,17 @@ test('brendlar: boshqacha yozilgan va yangi brendlar taniladi, katalogda har bir
   assert.deepStrictEqual(r.items.map((x) => x.title), ['Швейная машина Чайка 134']);
 });
 
+test('tur nomi bo‘laklab majburiy qilinsa ham ruscha sarlavhali takliflar tushib qolmaydi', () => {
+  const intent = { ...q.ruleIntent('suv isitgich 80 litr'), requiredTerms: [['suv'], ['isitgich'], ['80 litr', '80 l', 'sakson litr']], source: 'llm' };
+  const r = q.assessResults([it('Водонагреватель Royal R WH 2.0 80L, белый', 1900000, 'Alif Shop', 'https://alifshop.uz/moderated-offer/royal-80'), it('Suv isitgich ECOPOWER 80 litr', 1700000, 'Olcha', 'https://olcha.uz/oz/product/view/ecopower-80'),
+    it('Водонагреватель Royal R WH 1.5 50L, белый', 1500000, 'Alif Shop', 'https://alifshop.uz/moderated-offer/royal-50')], intent, 'suv isitgich 80 litr');
+  assert.deepStrictEqual(r.items.map((x) => x.priceNumber).sort(), [1700000, 1900000]);
+  // Xaridor so'ragan xususiyat (simsiz) majburiy bo'lib qoladi
+  const s = q.assessResults([it('Пылесос Bosch BGL35, 2200 Вт', 1900000, 'Olcha', 'https://olcha.uz/ru/product/view/bosch-bgl35'), it('Simsiz changyutgich Dyson V8', 5900000, 'Olcha', 'https://olcha.uz/ru/product/view/dyson-v8')],
+    { ...q.ruleIntent('simsiz changyutgich'), requiredTerms: [['simsiz', 'беспроводной']], source: 'llm' }, 'simsiz changyutgich');
+  assert.strictEqual(s.items[0].priceNumber, 5900000);
+});
+
 test('do‘kon toifa sahifalari: Texnomart va Idea kartochkalaridan nomi, narxi va manzili o‘qiladi', () => {
   const { readTexnomart, readIdea, storePagesOf } = lib('store-pages');
   const item = (n, name, price, stock) => `{"@type":"ListItem","position":${n},"item":{"@type":"Product","name":"${name}","category":"Духовки","sku":${n},"url":"https://texnomart.uz/ru/product/detail/${n}","offers":{"@type":"Offer","availability":"https://schema.org/${stock}","priceCurrency":"UZS","price":${price}},"image":"https://mini-io-api.texnomart.uz/${n}.webp"}}`;
