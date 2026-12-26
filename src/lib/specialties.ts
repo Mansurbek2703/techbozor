@@ -40,7 +40,7 @@ const CATS: CatDef[] = [
   { key: 'hood', label: 'Oshxona so‘rg‘ichlari (vytyajka)', keywords: ['vytyajka', 'вытяжк', 'so‘rg‘ich', "so'rg'ich", 'hood'] },
   { key: 'water_heater', label: 'Suv isitgichlar (kolonka, boyler)', keywords: ['suv isitgich', 'boyler', 'kolonka', 'водонагреват', 'бойлер', 'колонк', 'water heater'] },
   { key: 'heater', label: 'Isitgichlar va pechkalar', keywords: ['isitgich', 'obogrevatel', 'обогреват', 'radiator', 'радиатор', 'pechka', 'heater', 'konvektor'] },
-  { key: 'boiler', label: 'Isitish qozonlari (kotyol)', keywords: ['kotyol', 'котел', 'котёл', 'qozon isitish', 'boiler'] },
+  { key: 'boiler', label: 'Isitish qozonlari (kotyol)', keywords: ['kotyol', 'katyol', 'kotel', 'котел', 'котёл', 'qozon isitish', 'isitish qozon', 'suv isitish qozon', 'gaz qozon', 'boiler'] },
   { key: 'fan', label: 'Ventilyatorlar', keywords: ['ventilyator', 'вентилятор', 'fan'] },
   { key: 'air_purifier', label: 'Havo tozalagich va namlagichlar', keywords: ['havo tozalagich', 'namlagich', 'очиститель воздуха', 'увлажнит', 'purifier', 'humidifier'] },
   { key: 'kettle', label: 'Elektr choynaklar', keywords: ['choynak', 'чайник', 'kettle'] },
@@ -335,6 +335,48 @@ const EXTRA_BRANDS: Record<string, string[]> = {
   camera: ['Canon', 'Sony', 'GoPro'],
 };
 
+/**
+ * Maishiy texnika: har toifada O‘zbekiston do‘konlarida haqiqatan sotilayotgan brendlar, ko‘p uchraydigani oldinda.
+ * Manba: bazamizdagi takliflar hamda Idea va Texnomart toifa sahifalari (2026-yil dekabr).
+ */
+const CATALOG_BRANDS: Record<string, string[]> = {
+  fridge: ['Artel', 'Samsung', 'LG', 'Shivaki', 'Premier', 'Avalon', 'Haier', 'Ferre', 'Hofmann', 'Kleo', 'Beko', 'Konnen', 'Loretto', 'Hisense', 'Hansa', 'Bosch', 'Goodwell', 'Candy', 'Indesit', 'Gorenje'],
+  freezer: ['Shivaki', 'Beko', 'Artel', 'Hofmann', 'Avalon', 'Premier', 'Hisense', 'LG', 'Kleo', 'Huamei'],
+  washing: ['LG', 'Artel', 'Samsung', 'Bosch', 'Hisense', 'Shivaki', 'Beko', 'Hofmann', 'Haier', 'Loretto', 'Premier', 'Goodwell', 'Indesit', 'Midea', 'Toshiba', 'Vesta', 'Candy'],
+  dryer: ['Bosch', 'Haier', 'LG', 'Midea', 'Hisense', 'Samsung'],
+  dishwasher: ['Bosch', 'Midea', '7Tech', 'Ziffler', 'Goodwell', 'Loretto', 'Hansa', 'Samsung', 'Avalon', 'Artel'],
+  tv: ['Artel', 'LG', 'Hisense', 'Shivaki', 'Samsung', 'TCL', 'Toshiba', 'Premier', 'Immer', 'Moonx', 'Avalon', 'Haier', 'Sony', 'Xiaomi', 'Hofmann', 'Ssmart', 'Konnen', 'Sonor'],
+  ac: ['LG', 'Artel', 'Gree', 'Shivaki', 'Midea', 'Hisense', 'Premier', 'Avalon', 'Hofmann', 'Samsung', 'AUX', 'Haier', 'Beko', 'Bosch', 'Panasonic', 'Sitronic', 'Arctic', 'Loretto'],
+  heater: ['Electrolux', 'Artel', 'Premier', 'Shivaki', 'Ferre', 'Ardesto', 'Sirius', 'Rulls', 'Avalon', 'Resanta'],
+  water_heater: ['Royal', 'Haier', 'EPA', 'Shivaki', 'Sonor', 'Ecopower', 'Ariston', 'Zermo', 'Arizton', 'Ferre', 'Electrolux', 'Thermex'],
+  boiler: ['Navien', 'Warmhaus', 'Casela', 'Welkin', 'Ariston'],
+  fan: ['Shivaki', 'Artel', 'Ardesto', 'Emerald', 'Alonsa', 'Avalon', 'Premier', '2E', 'Xiaomi', 'Polaris'],
+  air_purifier: ['Xiaomi', 'Philips', 'Artel', 'Polaris', 'Tefal', 'Shivaki', 'Levoit', 'Karcher', 'Premier', 'Avalon', 'Panasonic', 'LG', 'Lamo', 'Vitek', 'Dyson'],
+  gas_stove: ['Gefest', 'Shivaki', 'Artel', 'Ferre', 'Vesta', 'Premier', 'Beko', 'Bosch', 'Hofmann', 'Goodwell', 'Hansa', 'Kleo', 'Roffer'],
+  electric_stove: ['Premier', 'Artel', 'Hansa', 'Goodwell', 'Haier', 'Ferre', 'Beko', 'Bosch', 'Shivaki', 'Vitech', 'BQ'],
+  oven: ['Artel', 'Goodwell', 'Haier', 'Avalon', '7Tech', 'Hansa', 'Ferre', 'Loretto', 'Bosch', 'Immer', 'Gefest', 'Beko', 'Shivaki', 'Itimat', 'Wincler'],
+  microwave: ['Artel', 'Samsung', 'LG', 'Premier', 'Shivaki', 'Bosch', 'Goodwell', 'Panasonic', 'Loretto', 'Avalon', 'Konnen', 'Midea', 'Hansa'],
+  hood: ['Artel', 'Ferre', 'Vitech', 'Goodwell', 'Hansa', 'Haier', 'Gefest', 'Premier', 'Bosch'],
+  kettle: ['Philips', 'Tefal', 'Braun', 'Artel', 'Polaris', 'Bosch', 'Shivaki', 'Kenwood', 'Gorenje', 'DeLonghi', 'Ardesto', 'Avalon', 'BQ', 'Moulinex', 'Goodwell', 'Russell Hobbs', 'Blackton'],
+  multicooker: ['Polaris', 'Tefal', 'Moulinex', 'Shivaki', 'Philips', 'Artel', 'Redmond', 'Vitek', 'Xiaomi'],
+  blender: ['Braun', 'Bosch', 'Artel', 'Philips', 'Shivaki', 'Moulinex', 'Polaris', 'Nutribullet', 'Avalon', 'Kenwood', 'Xiaomi', 'Tefal', 'Panasonic', 'Gorenje', 'Ardesto', 'Goodwell', 'Vitek', 'Blackton'],
+  meat_grinder: ['Bosch', 'Kenwood', 'Shivaki', 'Moulinex', 'Polaris', 'Panasonic', 'Artel', 'BQ', 'Aksion', 'Gorenje', 'Ardesto', 'Goodwell', 'Braun'],
+  coffee: ['DeLonghi', 'Bosch', 'Philips', 'Krups', 'Polaris', 'Ardesto', 'Shivaki', 'Avalon', 'Moulinex', 'Braun', 'BQ'],
+  air_fryer: ['Xiaomi', 'Tefal', 'Philips', 'Braun', 'Dreame', 'Nutribullet', 'BQ', 'Bosch', 'Sonifer', 'Panasonic', 'Artel', 'Polaris'],
+  toaster: ['Bosch', 'Braun', 'Tefal', 'DeLonghi', 'Philips', 'BQ', 'Moulinex', 'Vitek', 'Xiaomi', 'Russell Hobbs', 'Artel', 'Shivaki'],
+  water_dispenser: ['Lamo', 'Artel', 'Hofmann', 'Shivaki', 'Goodwell', 'Avalon', 'Loretto', 'Ziffler'],
+  vacuum: ['LG', 'Xiaomi', 'Samsung', 'Artel', 'Dreame', 'Philips', 'Tefal', 'Karcher', 'Bosch', 'Polaris', 'Premier', 'Kleo', 'Midea', 'Ferre', 'Ardesto', 'Loretto', 'Avalon'],
+  robot_vacuum: ['Xiaomi', 'Dreame', 'Tefal', 'Samsung', 'Karcher', 'LG', 'Trouver', 'Polaris', 'Ardesto', 'Welkin', 'Roborock'],
+  iron: ['Tefal', 'Philips', 'Braun', 'Artel', 'Shivaki', 'Panasonic', 'Polaris', 'Blackton', 'BQ', 'Ufesa', 'Loretto', 'Avalon', 'Russell Hobbs'],
+  hair: ['Panasonic', 'Philips', 'Dyson', 'Dreame', 'Remington', 'Rowenta', 'Artel', 'Babyliss', 'Polaris', 'Xiaomi', 'Shivaki', 'Tefal'],
+  sewing: ['Janome', 'Chayka', 'Veritas', 'Necchi', 'Bernina', 'Jack', 'Bernette'],
+};
+
+/** Toifaning brendlari: maishiy texnikada bozor ro‘yxati, elektronikada tayyor juftliklar */
+function brandsOf(key: string): string[] {
+  return CATALOG_BRANDS[key] || COMBOS.filter(([, ck]) => ck === key).map(([bk]) => BRANDS.find((b) => b.key === bk)!.label);
+}
+
 /** Yo‘nalishlar ro‘yxati (CATS/BRANDS/COMBOS) asosida tuzilgan tartibli katalog. */
 export const CATALOG_TREE: CatalogGroup[] = GROUP_DEFS.map((g) => ({
   id: g.id,
@@ -343,7 +385,7 @@ export const CATALOG_TREE: CatalogGroup[] = GROUP_DEFS.map((g) => ({
   items: g.keys.map((k) => {
     const c = CATS.find((x) => x.key === k)!;
     const brands = [
-      ...COMBOS.filter(([, ck]) => ck === k).map(([bk]) => BRAND_LABEL_OVERRIDE[k]?.[bk] || BRANDS.find((b) => b.key === bk)!.label),
+      ...(CATALOG_BRANDS[k] || COMBOS.filter(([, ck]) => ck === k).map(([bk]) => BRAND_LABEL_OVERRIDE[k]?.[bk] || BRANDS.find((b) => b.key === bk)!.label)),
       ...(EXTRA_BRANDS[k] || []),
     ];
     return { key: k, label: c.label, icon: CAT_META[k]?.icon || '📦', query: CAT_META[k]?.query || c.label, brands };
@@ -369,7 +411,7 @@ export const MARKET_CATEGORIES: MarketCategory[] = CATS.map((c) => ({
   label: c.label,
   query: CAT_META[c.key]?.query || c.label,
   keywords: c.keywords,
-  brands: COMBOS.filter(([, ck]) => ck === c.key).map(([bk]) => BRANDS.find((b) => b.key === bk)!.label),
+  brands: brandsOf(c.key),
 }));
 
 export function getMarketCategory(key: string): MarketCategory | undefined {

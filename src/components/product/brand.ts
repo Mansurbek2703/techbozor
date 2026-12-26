@@ -64,12 +64,34 @@ export function detectBrand(title: string): string {
   return OTHER_BRAND;
 }
 
-/** Faqat filtr uchun: saqlash kalitlari (detectBrand) o'zgarmasin deb alohida turadi */
-const MORE_BRANDS: Array<[string, RegExp]> = 'Karcher Dreame Moulinex Panasonic Thermex Gorenje Kenwood Siemens Janome Bernina Bernette Necchi Veritas Chayka Jack Gefest Hansa Sonifer Hyundai Candy Whirlpool Ariston Navien Welkin Vitek Redmond Rowenta Remington Babyliss DeLonghi Krups Nutribullet Ardesto Deerma Roborock Ecovacs Baseus Vaillant Baxi Toshiba Sharp Skyworth Loretto 7Tech Ecopower Minix Rulls Volto Aiwa Mitsubishi Daikin AUX EPA BQ Delfa Liberty Saturn Scarlett Zanussi AEG Miele Teka Franke Cata Elica Simfer Volna Elite Sirius Rapan Tuya Hoover Arnica Bissell Tineco Viomi Smartmi Levoit Boneco Dauken Casarte Kentatsu Lessar Ballu Timberk Nikura Warmhaus Casela Immergas Ferroli Beretta Bona'.split(' ').map((n) => [n, new RegExp(`(^|[^a-z0-9])${n.toLowerCase()}($|[^a-z0-9])`)]);
-const CYRILLIC: Array<[string, RegExp]> = [['Karcher', /k[aä]rcher|керхер/], ['DeLonghi', /de.?longhi/], ['Gefest', /гефест/], ['Chayka', /чайка|shayka/], ['Jack', /(^|\s)jk-/]];
+/**
+ * Ko'rsatish va filtr uchun qo'shimcha brendlar (O'zbekiston do'konlaridagi ro'yxatlardan).
+ * detectBrand ro'yxatiga qo'shilmaydi: u saqlangan parametrlar kalitini hosil qiladi, o'zgarsa yozuvlar topilmay qoladi.
+ * Tartib muhim: rang yoki oddiy so'z bo'lishi mumkin bo'lgan nomlar (Emerald, Aurora, Leader) oxirida.
+ */
+const MORE_BRANDS: Array<[string, RegExp]> = [
+  'Karcher Dreame Trouver Moulinex Panasonic Thermex Gorenje Kenwood Siemens Janome Bernina Bernette Necchi Veritas Chayka Jack Gefest Hansa Sonifer Hyundai Candy Whirlpool Ariston Navien Welkin Vitek Redmond Rowenta Remington Babyliss DeLonghi Krups Nutribullet Ardesto Deerma Roborock Ecovacs Baseus Vaillant Baxi Toshiba Sharp Skyworth Loretto 7Tech Ecopower Minix Rulls Volto Aiwa Mitsubishi Daikin AUX EPA BQ Delfa Liberty Saturn Scarlett Zanussi AEG Miele Teka Franke Cata Elica Simfer Volna Sirius Rapan Tuya Hoover Arnica Bissell Tineco Viomi Smartmi Levoit Boneco Dauken Casarte Kentatsu Lessar Ballu Timberk Nikura Warmhaus Casela Immergas Ferroli Beretta Bona',
+  'Sonor Zermo Arizton Haizer Pollwon Kettler Solardevice WBT Daesung Beston Protherm Fitzman Buderus Viessmann',
+  'Sitronic Arctic Aufit ARG AeroCool AVA Alonsa Lamo Resanta Hoco Proda Remax Yesido 2E Joybox Arshia EKF Potop',
+  'Vitech Kleo Konnen Huamei Itimat Wincler Roffer Krona Vicalina Vestel Vestfrost Smeg Winia Atlant Rosso Becker Beltop Neoflam Snowcap',
+  'Ufesa Lavazza Saeco Sokany Raf Aksion Blackton Vidarte Uakeen Geepas Fakang Laifen Oloey Ssmart Gazer',
+  'Elite Accent Magna Emerald Aurora Leader Tobi',
+].join(' ').split(' ').map((n) => [n, new RegExp(`(^|[^a-z0-9])${n.toLowerCase()}($|[^a-z0-9])`)]);
+/** Boshqacha yoziladigan nomlar: kirillcha, ikki so'zli va faqat model kodining boshidan bilinadiganlar */
+const SPELLED: Array<[string, RegExp]> = [
+  ['Karcher', /k[aä]rcher|керхер/], ['DeLonghi', /de.?longhi/], ['Gefest', /гефест/], ['Chayka', /чайка|shayka|chajka/], ['Jack', /(^|\s)jk-/],
+  ['Russell Hobbs', /russell?\s?hobbs/], ['Number One', /number\s?one/], ['Green Lion', /green\s?lion/],
+  ['Aksion', /аксион/], ['Konnen', /können/], ['Premier', /(^|\s)prm[a-z]*-?\d/], ['Resanta', /ресанта/], ['Atlant', /атлант/],
+  ['Artel', /(^|\s)art[ -](vcc|md|mg|bl|si)[ -]/], ['Avalon', /(^|\s)avl-/], ['Shivaki', /(^|\s)shiv-/],
+];
+/** Lotin brendning bir-ikki harfi kirillcha terilgan e'lonlar: "Мidea", "Веkо", "Нofmann" */
+const LOOKALIKE: Record<string, string> = { а: 'a', в: 'b', е: 'e', к: 'k', м: 'm', н: 'h', о: 'o', р: 'p', с: 'c', т: 't', х: 'x', у: 'y' };
+const unmixed = (t: string) => t.replace(/[a-zа-яё]+/g, (w) => (/[a-z]/.test(w) && /[а-яё]/.test(w) ? w.replace(/[а-яё]/g, (c) => LOOKALIKE[c] || c) : w));
+
+/** Xaridorga ko'rinadigan brend: kartochka, filtr va bozor xulosasida shu ishlatiladi */
 export function filterBrand(title: string): string {
-  const known = detectBrand(title);
+  const t = unmixed(String(title || '').toLowerCase());
+  const known = detectBrand(t);
   if (known !== OTHER_BRAND) return known;
-  const t = String(title || '').toLowerCase();
-  return [...CYRILLIC, ...MORE_BRANDS].find(([, re]) => re.test(t))?.[0] || OTHER_BRAND;
+  return [...SPELLED, ...MORE_BRANDS].find(([, re]) => re.test(t))?.[0] || OTHER_BRAND;
 }

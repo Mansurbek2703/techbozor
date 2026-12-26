@@ -40,7 +40,7 @@ import { getStoreBrandConfig } from '@/lib/store-logos';
 import CatalogTree from '@/components/catalog/CatalogTree';
 import ProductImage from '@/components/product/ProductImage';
 import MarketSummary from '@/components/product/MarketSummary';
-import { detectBrand } from '@/components/product/brand';
+import { filterBrand } from '@/components/product/brand';
 import { SpecsModal, CompareModal, SameModelModal, CheaperRequestModal, StoreLink } from '@/components/product/ProductModals';
 import SmartFilters from '@/components/product/SmartFilters';
 import { useSmartFilters } from '@/components/product/useSmartFilters';
@@ -505,7 +505,7 @@ export default function ArzonOlingSearchPage() {
     } else if (sortBy === 'disc') {
       list.sort((a, b) => (b.discount || 0) - (a.discount || 0));
     } else if (sortBy === 'brand') {
-      list.sort((a, b) => detectBrand(a.title).localeCompare(detectBrand(b.title)) || (a.priceNumber || 0) - (b.priceNumber || 0));
+      list.sort((a, b) => filterBrand(a.title).localeCompare(filterBrand(b.title)) || (a.priceNumber || 0) - (b.priceNumber || 0));
     } else if (sortBy === 'store') {
       list.sort((a, b) => a.source.localeCompare(b.source) || (a.priceNumber || 0) - (b.priceNumber || 0));
     }

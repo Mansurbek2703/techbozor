@@ -1,7 +1,7 @@
 import { latin } from './text-normalize';
 import { classifyTitle, getAppliance } from './appliances';
 import { attributesOf, facetsFor, type SpecRow } from './smart-filters';
-import { detectBrand, OTHER_BRAND } from '@/components/product/brand';
+import { filterBrand, OTHER_BRAND } from '@/components/product/brand';
 
 /**
  * Nomdagi ekran diagonali. Faqat ekranli buyumlarda: konditsioner yoki dazmol nomidagi 'BBVCM 096"' — yopuvchi qo'shtirnoq, dyuym emas.
@@ -22,20 +22,22 @@ export function factsFromTitle(title: string, category?: string | null): SpecRow
   const type = classifyTitle(title).type || getAppliance(category);
   const rows: SpecRow[] = [];
   if (type) rows.push({ label: 'Mahsulot turi', value: type.label });
-  const brand = detectBrand(title);
+  const brand = filterBrand(title);
   if (brand !== OTHER_BRAND) rows.push({ label: 'Brend', value: brand });
   const model = title.match(/\b(?=[A-Z0-9/-]*\d)(?=[A-Z0-9/-]*[A-Z])[A-Z0-9][A-Z0-9/-]{4,}\b/)?.[0];
   if (model && !/^\d+(GB|BTU|HZ|KG|VT|W|L)$/i.test(model)) rows.push({ label: 'Model', value: model });
   const facets = facetsFor(type?.key).filter((f) => !f.filterOnly);
   const attrs = attributesOf({ title, source: '' }, facets);
   const exact: Array<[RegExp, string, (m: RegExpMatchArray) => string]> = [
-    [/(?:^|[^\d.])(\d{1,4}(?:\.\d+)?)\s?(?:l|litr\w*)\b/, 'Hajmi', (m) => `${m[1]} litr`],
+    [/(?:^|[^\d.])(\d{1,4}(?:\.\d+)?)\s?(?:l|lite?r\w*)\b/, 'Hajmi', (m) => `${m[1]} litr`],
     [/(?:^|[^\d.])(\d{1,2}(?:\.\d+)?)\s?kg\b(?!\s?\/?\s?(?:min|daq|soat|ch))/, 'Sig‘imi', (m) => `${m[1]} kg`],
     [/(?:^|[^\d.])(\d{1,2}(?:[.,]\d+)?)\s?kg\s?\/?\s?(?:min|daq)/, 'Unumdorligi', (m) => `${m[1].replace(',', '.')} kg/daq`],
     [/(\d{1,2}[ .]?\d{3})\s?btu/, 'Sovutish quvvati (BTU)', (m) => m[1].replace(/[ .]/g, ' ')],
     [/(?:^|[^\da-z.,])([1-9]\d{2,3})\s?(?:vt|w)\b/, 'Quvvat', (m) => `${m[1]} Vt`],
   ];
   const lt = latin(title);
+  // Isitish texnikasida quvvat nomda kilovattda yoziladi: "двухконтурный котёл 24kw"
+  if (['boiler', 'water_heater', 'heater'].includes(type?.key || '')) exact.push([/(?:^|[^\d.])(\d{1,2}(?:[.,]\d{1,2})?)\s?(?:kvt|kwt?)\b/, 'Quvvat', (m) => `${m[1].replace(',', '.')} kVt`]);
   for (const [re, label, fmt] of exact) { const m = lt.match(re); if (m) rows.push({ label, value: fmt(m) }); }
   const inch = titleInch(title, type?.key || null);
   if (inch) rows.push({ label: 'Ekran diagonali', value: `${inch} dyuym` });

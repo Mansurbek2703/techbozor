@@ -6,6 +6,7 @@
  *   4) writeAnalysis   — faqat berilgan haqiqiy ma'lumotlardan qisqa xulosa (o'ylab topmaydi)
  */
 import type { SerpProductItem } from './serpapi';
+import { filterBrand, OTHER_BRAND } from '@/components/product/brand';
 import { classifyTitle, correctQuery, getAppliance, isCarVersion, parseQueryType, typeAccepts, APPLIANCES } from './appliances';
 import { llmComplete, llmCompleteJson } from './llm';
 import { badOfferLink, isListingLink } from './offer-link';
@@ -123,7 +124,8 @@ export function ruleIntent(original: string): SearchIntent {
   const parsed = parseQueryType(raw);
   const n = normText(raw);
   const words = n.split(' ').filter((w) => w.length >= 2 && !STOP.has(w));
-  const brand = (n.match(BRANDS) || [])[1] || null;
+  const shown = filterBrand(raw);
+  const brand = (n.match(BRANDS) || [])[1] || (shown !== OTHER_BRAND ? shown.toLowerCase() : null);
   const wantsAccessory = parsed.accessory || ACCESSORY_RE.test(n) || /\b(laminat|plenka|chexol|g'ilof|qopqoq)\b/.test(n);
   return {
     product: words.join(' ') || n,
@@ -389,6 +391,7 @@ export function assessResults(items: SerpProductItem[], intent: SearchIntent, ra
   const dropped: Record<string, number> = {};
   const drop = (why: string) => { dropped[why] = (dropped[why] || 0) + 1; };
   const exclude = intent.excludeTerms.map(normText).filter(Boolean);
+  const askedBrand = filterBrand(intent.brand || '');
   const brandTerms = brandGroup(intent); // foydalanuvchi brend aytgan bo'lsa — qat'iy, yengillashtirilmaydi
   const wanted = intent.wantsAccessory ? null : getAppliance(intent.applianceKey);
   // Tur so'zlari (muzlatgich/холодильник) guruhini turning o'zi almashtiradi: sarlavha tahlili aniqroq
@@ -420,7 +423,7 @@ export function assessResults(items: SerpProductItem[], intent: SearchIntent, ra
     if (!intent.wantsAccessory && cls.kind === 'accessory') { drop('aksessuar'); continue; }
     if (wanted && cls.type && !typeAccepts(wanted.key, cls.type.key)) { drop('boshqa_tur'); continue; }
     // "Кондиционеры нового поколения" — brendsiz, modelsiz umumiy e'lon: narxi aniq mahsulotniki emas
-    if (wanted?.household && !/\d/.test(tN) && !BRANDS.test(tN) && GENERIC_PLURAL.test(item.title)) { drop('umumiy_elon'); continue; }
+    if (wanted?.household && !/\d/.test(tN) && !BRANDS.test(tN) && filterBrand(item.title) === OTHER_BRAND && GENERIC_PLURAL.test(item.title)) { drop('umumiy_elon'); continue; }
     if (wanted?.household && isCarVersion(item.title) && !isCarVersion(rawQuery || '')) { drop('avtomobil_uchun'); continue; }
     if (floor && price < floor) { drop('narx_bu_tur_uchun_past'); continue; }
     const typed = Boolean(wanted && cls.type);
@@ -428,7 +431,8 @@ export function assessResults(items: SerpProductItem[], intent: SearchIntent, ra
     if (!intent.wantsAccessory && !typed && (ACCESSORY_RE.test(tN) || exclude.some((e) => e.length >= 3 && tN.includes(e)))) {
       drop('aksessuar'); continue;
     }
-    if (brandTerms && !brandTerms.some((term) => termMatches(tN, tC, term))) { drop('brend_mos_emas'); continue; }
+    // Brend boshqacha yozilgan bo'lishi mumkin: "Чайка" — Chayka, "Kärcher" — Karcher
+    if (brandTerms && !brandTerms.some((term) => termMatches(tN, tC, term)) && (askedBrand === OTHER_BRAND || filterBrand(item.title) !== askedBrand)) { drop('brend_mos_emas'); continue; }
     if (accTerms && !accTerms.some((term) => termMatches(tN, tC, term))) { drop('aksessuar_turi_mos_emas'); continue; }
     // O'lcham ("300 litr", "7 kg") alohida, A2 bosqichida tekshiriladi: AI uni majburiy so'z qilib yuborsa, sarlavhada aynan shu yozuv bo'lmaydi
     const groups = intent.requiredTerms.filter((g) => !typeGroup(g) && !(wanted?.household && g.every((t) => SIZE_TERM.test(normText(t)))));
@@ -438,7 +442,7 @@ export function assessResults(items: SerpProductItem[], intent: SearchIntent, ra
     const untyped = Boolean(wanted) && !cls.type;
     const modelC = compact(normText(intent.model || ''));
     if (untyped && !(modelC.length >= 4 && tC.includes(modelC))) {
-      if (!wanted!.household || !/[a-z]+\s?-?\d{2,}/.test(tN) || !BRANDS.test(tN)) { drop('turi_aniqlanmadi'); continue; }
+      if (!wanted!.household || !/[a-z]+\s?-?\d{2,}/.test(tN) || (!BRANDS.test(tN) && filterBrand(item.title) === OTHER_BRAND)) { drop('turi_aniqlanmadi'); continue; }
       stage1.push({ item, rel: Math.min(rel, 0.5), untyped: true });
       continue;
     }
