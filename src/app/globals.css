@@ -470,10 +470,11 @@ body::before {
   flex: none;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: stretch;
   gap: 8px;
 }
 .best-right .p {
+  text-align: right;
   font-size: 24px;
   font-weight: 800;
   letter-spacing: -0.02em;
@@ -954,6 +955,10 @@ body::before {
     padding-bottom: 4px;
     -webkit-overflow-scrolling: touch;
   }
+}
+
+/* Planshet va telefon: narx va tugmalar nom ostiga tushadi, aks holda nom siqilib o'qilmaydi */
+@media (max-width: 960px) {
   .rrow {
     flex-wrap: wrap;
     gap: 10px;
@@ -994,7 +999,7 @@ body::before {
   }
   .best-banner {
     flex-wrap: wrap;
-    padding: 14px;
+    padding: 12px;
     gap: 12px;
   }
   .best-right {
@@ -1002,6 +1007,9 @@ body::before {
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
+  }
+  .best-right .p {
+    text-align: left;
   }
 }
 

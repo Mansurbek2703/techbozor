@@ -693,9 +693,104 @@ export default function ArzonOlingSearchPage() {
     [smart.filtered]
   );
 
+  // Eng arzon taklif yuqorida alohida turadi: ro'yxatda ikkinchi marta chiqmaydi
+  const otherProducts = useMemo(() => {
+    if (!cheapest) return displayedProducts;
+    const same = (p: SerpProductItem) => p.id === cheapest.id || (p.source === cheapest.source && p.title === cheapest.title && p.priceNumber === cheapest.priceNumber);
+    return displayedProducts.filter((p) => !same(p));
+  }, [displayedProducts, cheapest]);
+
   // Subscribe to Telegram alert
   // Bir xil model turli do'konlarda bo'lsa — yonma-yon ko'rish uchun guruhlar
   const sameModelGroups = useMemo(() => groupSameModel(products), [products]);
+
+  const sameModelButton = (prod: SerpProductItem) => {
+    const k = modelKey(prod.title);
+    const same = k ? sameModelGroups.get(k) : undefined;
+    if (!same) return null;
+    const stores = new Set(same.map((x) => x.source)).size;
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setSameModelItems(same);
+        }}
+        className="px-2 py-0.5 rounded-full bg-indigo-50 text-[#4338CA] border border-indigo-200 text-xs font-extrabold"
+        title="Shu modelni turli do‘konlarda yonma-yon ko‘rish"
+      >
+        🏪 {stores} ta do‘konda — solishtirish
+      </button>
+    );
+  };
+
+  /** Taklif tugmalari: eng arzon taklifda ham, ro'yxatda ham bir xil */
+  const offerActions = (prod: SerpProductItem) => {
+    const fav = !!favorites[prod.id];
+    const compared = compareItems.some((c) => c.id === prod.id);
+    return (
+      <>
+        <div className="flex items-center gap-1 sm:gap-1.5">
+          {/* Solishtirish toggle */}
+          <button
+            type="button"
+            onClick={(e) => toggleCompare(prod, e)}
+            className={`flex-1 sm:flex-none min-w-0 justify-center min-h-[40px] px-1 sm:px-2.5 rounded-xl border text-xs font-bold transition flex items-center gap-1 cursor-pointer ${
+              compared 
+                ? 'bg-amber-500 text-white border-amber-600 shadow-sm' 
+                : 'bg-white border-[#E7E9F2] text-[#64748B] hover:text-[#0F172A] hover:bg-[#F1F3FB]'
+            }`}
+            title={compared ? "Solishtirishdan olib tashlash" : "Modellarni solishtirishga qo‘shish"}
+          >
+            <Scale className="hidden sm:block w-3.5 h-3.5" />
+            <span>{compared ? 'Tanlandi' : 'Solishtirish'}</span>
+          </button>
+          {/* Alternativlari */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setAlternativesProduct(prod);
+              setIsAlternativesModalOpen(true);
+            }}
+            className="flex-1 sm:flex-none min-w-0 justify-center min-h-[40px] px-1 sm:px-2.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-[#4338CA] text-xs font-bold flex items-center gap-1 transition cursor-pointer"
+            title="Ushbu modelning arzonroq yoki sifatli muqobillari"
+          >
+            <RefreshCw className="hidden sm:block w-3.5 h-3.5 text-[#6366F1]" />
+            <span>Muqobillar</span>
+          </button>
+          {/* Texnik tasnifi */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setSpecsProduct(prod);
+              setIsSpecsModalOpen(true);
+            }}
+            className="flex-1 sm:flex-none min-w-0 justify-center min-h-[40px] px-1 sm:px-2.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-[#475569] text-xs font-bold flex items-center gap-1 transition cursor-pointer"
+            title="Mahsulotning texnik parametrlari"
+          >
+            <SlidersHorizontal className="hidden sm:block w-3.5 h-3.5 text-stone-500" />
+            <span>Parametrlar</span>
+          </button>
+          {/* Sevimlilar */}
+          <button
+            type="button"
+            onClick={(e) => toggleFavorite(prod, e)}
+            className={`btn-fav ${fav ? 'on' : ''}`}
+            title={fav ? "Sevimlilardan o'chirish" : "Sevimlilarga qo'shish"}
+          >
+            <Heart className={`w-4 h-4 ${fav ? 'text-[#F43F5E] fill-[#F43F5E]' : 'text-[#94A3B8]'}`} />
+          </button>
+        </div>
+        {/* Maishiy texnikada — arzonroq taklif so'rash; boshqa tovarda faqat do'konga havola */}
+        <CheaperButton item={prod} onClick={setCheaperModalProduct} className="px-4 min-h-[44px] text-sm" />
+        {!canAskCheaper(prod) && (
+          <StoreLink item={prod} className="justify-center px-4 min-h-[44px] rounded-xl border border-[#DDE2FB] text-[#4338CA] text-sm font-bold">Do‘konda ko‘rish</StoreLink>
+        )}
+      </>
+    );
+  };
 
   const pickSingle = (id: 'brand' | 'store', value: string) =>
     smart.setSelected((cur) => {
@@ -1121,7 +1216,7 @@ export default function ArzonOlingSearchPage() {
                 A. BEST BANNER (Eng arzon narx toj bilan)
                 ================================================================= */}
             {cheapest && !isLoading && (
-              <div className="best-banner">
+              <div className="best-banner cursor-pointer" onClick={() => setSelectedProduct(cheapest)}>
                 <div className="best-media">
                   <ProductImage className="best-img" src={cheapest.thumbnail} alts={cheapest.images} alt={cheapest.title} />
                   <span className="best-crown" title="Eng arzon taklif">👑</span>
@@ -1135,12 +1230,18 @@ export default function ArzonOlingSearchPage() {
                     </span>
                     <StoreLink item={cheapest} />
                   </div>
-                </div>
-                <div className="best-right">
-                  <div className="p">{cheapest.price}</div>
-                  <div className="flex flex-wrap items-center gap-2 justify-end">
-                    <CheaperButton item={cheapest} onClick={setCheaperModalProduct} className="px-4 py-2.5 text-xs" />
+                  <div className="flex flex-wrap items-center gap-2 mt-2 empty:hidden">
+                    {sameModelButton(cheapest)}
+                    {cheapest.storeBadge && <span className="text-xs text-[#64748B] font-semibold">{cheapest.storeBadge}</span>}
+                    {cheapest.installment && <span className="nas-chip">{cheapest.installment}</span>}
                   </div>
+                </div>
+                <div className="best-right" onClick={(e) => e.stopPropagation()}>
+                  <div className="p">
+                    {cheapest.price}
+                    {cheapest.oldPrice && <span className="ml-2 text-sm font-semibold text-[#64748B] line-through">{cheapest.oldPrice}</span>}
+                  </div>
+                  {offerActions(cheapest)}
                 </div>
               </div>
             )}
@@ -1228,6 +1329,11 @@ export default function ArzonOlingSearchPage() {
             {/* =================================================================
                 D. PRODUCT ROWS LIST (1:1 with rlist & rrow on MaxProfit)
                 ================================================================= */}
+            {cheapest && !isLoading && (
+              <p className="my-3 text-sm font-semibold text-[#475569]">
+                {otherProducts.length > 0 ? `Eng arzonidan tashqari yana ${otherProducts.length} ta taklif` : 'Hozircha boshqa taklif yo‘q: topilgani yuqorida turibdi'}
+              </p>
+            )}
             <div className="rlist" id="rlist">
               {displayedProducts.length === 0 && !isLoading ? (
                 <div className="p-12 text-center bg-white rounded-2xl border border-[#E7E9F2]">
@@ -1254,17 +1360,14 @@ export default function ArzonOlingSearchPage() {
                   </button>
                 </div>
               ) : (
-                displayedProducts.slice(0, rowLimit).map((prod, index) => {
+                otherProducts.slice(0, rowLimit).map((prod, index) => {
                   const brand = getStoreBrandConfig(prod.source);
-                  const isFav = !!favorites[prod.id];
-                  const isCompared = compareItems.some(c => c.id === prod.id);
-                  const rankClass = index === 0 ? 'rank-1' : index === 1 ? 'rank-2' : index === 2 ? 'rank-3' : '';
 
                   return (
                     <article 
                       key={prod.id || index}
                       onClick={() => setSelectedProduct(prod)}
-                      className={`rrow ${rankClass} cursor-pointer group`}
+                      className="rrow cursor-pointer group"
                     >
                       {/* 1. Image */}
                       <div className="rimg">
@@ -1280,30 +1383,7 @@ export default function ArzonOlingSearchPage() {
                             </span>
                             <span>{prod.source}</span>
                           </StoreLink>
-                          {(() => {
-                            const k = modelKey(prod.title);
-                            const same = k ? sameModelGroups.get(k) : undefined;
-                            if (!same) return null;
-                            const stores = new Set(same.map((x) => x.source)).size;
-                            return (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setSameModelItems(same);
-                                }}
-                                className="px-2 py-0.5 rounded-full bg-indigo-50 text-[#4338CA] border border-indigo-200 text-xs font-extrabold"
-                                title="Shu modelni turli do‘konlarda yonma-yon ko‘rish"
-                              >
-                                🏪 {stores} ta do‘konda — solishtirish
-                              </button>
-                            );
-                          })()}
-                          {cheapest?.id === prod.id && (
-                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-xs font-extrabold flex items-center gap-1">
-                              👑 Eng past narx
-                            </span>
-                          )}
+                          {sameModelButton(prod)}
                           {prod.storeBadge && (
                             <span className="text-xs text-[#64748B] font-semibold">
                               {prod.storeBadge}
@@ -1346,77 +1426,16 @@ export default function ArzonOlingSearchPage() {
 
                       {/* 4. Action (Yanada arzonroq olish, Alternativlari, Texnik tasnifi, Solishtirish) */}
                       <div className="ract flex-col !items-stretch" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center gap-1.5">
-                          {/* Solishtirish toggle */}
-                          <button
-                            type="button"
-                            onClick={(e) => toggleCompare(prod, e)}
-                            className={`flex-1 sm:flex-none justify-center min-h-[40px] px-1.5 sm:px-2.5 rounded-xl border text-xs font-bold transition flex items-center gap-1 cursor-pointer ${
-                              isCompared 
-                                ? 'bg-amber-500 text-white border-amber-600 shadow-sm' 
-                                : 'bg-white border-[#E7E9F2] text-[#64748B] hover:text-[#0F172A] hover:bg-[#F1F3FB]'
-                            }`}
-                            title={isCompared ? "Solishtirishdan olib tashlash" : "Modellarni solishtirishga qo‘shish"}
-                          >
-                            <Scale className="hidden sm:block w-3.5 h-3.5" />
-                            <span>{isCompared ? 'Tanlandi' : 'Solishtirish'}</span>
-                          </button>
-
-                          {/* Alternativlari */}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setAlternativesProduct(prod);
-                              setIsAlternativesModalOpen(true);
-                            }}
-                            className="flex-1 sm:flex-none justify-center min-h-[40px] px-1.5 sm:px-2.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-[#4338CA] text-xs font-bold flex items-center gap-1 transition cursor-pointer"
-                            title="Ushbu modelning arzonroq yoki sifatli muqobillari"
-                          >
-                            <RefreshCw className="hidden sm:block w-3.5 h-3.5 text-[#6366F1]" />
-                            <span>Muqobillar</span>
-                          </button>
-
-                          {/* Texnik tasnifi */}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSpecsProduct(prod);
-                              setIsSpecsModalOpen(true);
-                            }}
-                            className="flex-1 sm:flex-none justify-center min-h-[40px] px-1.5 sm:px-2.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-[#475569] text-xs font-bold flex items-center gap-1 transition cursor-pointer"
-                            title="Mahsulotning texnik parametrlari"
-                          >
-                            <SlidersHorizontal className="hidden sm:block w-3.5 h-3.5 text-stone-500" />
-                            <span>Parametrlar</span>
-                          </button>
-
-                          {/* Sevimlilar */}
-                          <button
-                            type="button"
-                            onClick={(e) => toggleFavorite(prod, e)}
-                            className={`btn-fav ${isFav ? 'on' : ''}`}
-                            title={isFav ? "Sevimlilardan o'chirish" : "Sevimlilarga qo'shish"}
-                          >
-                            <Heart className={`w-4 h-4 ${isFav ? 'text-[#F43F5E] fill-[#F43F5E]' : 'text-[#94A3B8]'}`} />
-                          </button>
-                        </div>
-
-                        {/* Maishiy texnikada — arzonroq taklif so'rash; boshqa tovarda faqat do'konga havola */}
-                        <CheaperButton item={prod} onClick={setCheaperModalProduct} className="px-4 min-h-[44px] text-sm" />
-                        {!canAskCheaper(prod) && (
-                          <StoreLink item={prod} className="justify-center px-4 min-h-[44px] rounded-xl border border-[#DDE2FB] text-[#4338CA] text-sm font-bold">Do‘konda ko‘rish</StoreLink>
-                        )}
+                        {offerActions(prod)}
                       </div>
                     </article>
                   );
                 })
               )}
             </div>
-            {displayedProducts.length > rowLimit && !isLoading && (
+            {otherProducts.length > rowLimit && !isLoading && (
               <button type="button" onClick={() => setRowLimit((n) => n + ROWS_STEP)} className="w-full min-h-[48px] mt-3 rounded-xl bg-white border border-[#DDE2FB] hover:border-[#6366F1] text-sm font-bold text-[#4338CA] cursor-pointer">
-                Yana {Math.min(ROWS_STEP, displayedProducts.length - rowLimit)} ta ko‘rsatish ({displayedProducts.length - rowLimit} ta qoldi)
+                Yana {Math.min(ROWS_STEP, otherProducts.length - rowLimit)} ta ko‘rsatish ({otherProducts.length - rowLimit} ta qoldi)
               </button>
             )}
           </div>
@@ -1805,23 +1824,25 @@ export default function ArzonOlingSearchPage() {
           MODELLARNI SOLISHTIRISH (FLOATING COMPARISON DOCK)
           ========================================================================= */}
       {compareItems.length > 0 && (
-        <div className="fixed bottom-[calc(var(--tg-bottom)+1.5rem)] left-1/2 -translate-x-1/2 z-40 bg-[#0F172A] text-white px-5 py-3 rounded-2xl shadow-2xl flex items-center gap-3 animate-fade-in border border-slate-700">
+        <div className="fixed bottom-[calc(var(--tg-bottom)+1.5rem)] inset-x-3 mx-auto w-fit z-40 bg-[#0F172A] text-white px-3 sm:px-5 py-2.5 rounded-2xl shadow-2xl flex items-center gap-2 sm:gap-3 whitespace-nowrap border border-slate-700">
           <div className="flex items-center gap-2">
             <Scale className="w-4 h-4 text-amber-400" />
-            <span className="text-xs font-black">{compareItems.length} ta model tanlandi</span>
+            <span className="text-xs font-black">{compareItems.length} ta <span className="hidden sm:inline">model </span>tanlandi</span>
           </div>
           <button
             type="button"
             onClick={() => setIsCompareModalOpen(true)}
-            className="px-3.5 py-1.5 bg-[#6366F1] hover:bg-[#4F46E5] rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+            className="px-3.5 min-h-[40px] bg-[#6366F1] hover:bg-[#4F46E5] rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1.5 active:scale-95"
           >
-            <span>Yonma-yon solishtirish ⚖️</span>
+            <span className="sm:hidden">Solishtirish</span>
+            <span className="hidden sm:inline">Yonma-yon solishtirish</span>
           </button>
           <button
             type="button"
             onClick={() => setCompareItems([])}
-            className="text-slate-400 hover:text-white text-xs font-bold transition cursor-pointer p-1"
+            className="text-slate-400 hover:text-white w-10 h-10 flex items-center justify-center transition cursor-pointer"
             title="Tozalash"
+            aria-label="Tozalash"
           >
             <X className="w-4 h-4" />
           </button>
