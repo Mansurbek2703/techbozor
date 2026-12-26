@@ -8,7 +8,6 @@ import {
   Camera, 
   BookOpen, 
   Layers, 
-  ExternalLink, 
   Heart, 
   Bell, 
   Check, 
@@ -17,13 +16,9 @@ import {
   X, 
   TrendingUp, 
   TrendingDown, 
-  Zap, 
   ShieldCheck, 
   Truck, 
   ShoppingBag, 
-  Bot, 
-  Sparkles, 
-  Send, 
   Filter, 
   ArrowUpDown, 
   Info,
@@ -38,7 +33,6 @@ import {
 } from 'lucide-react';
 import { 
   SerpProductItem, 
-  PriceInsightData, 
   isDishwareQuery,
   detectCategoryKey
 } from '@/lib/serpapi';
@@ -53,6 +47,9 @@ import { useSmartFilters } from '@/components/product/useSmartFilters';
 import CheaperButton from '@/components/product/CheaperButton';
 import { factsFromTitle } from '@/lib/title-facts';
 import Overlay from '@/components/Overlay';
+import Adviser, { type SearchEntry } from '@/components/Adviser';
+import AdviserButton from '@/components/AdviserButton';
+import { byPrice } from '@/components/product/cheapest';
 import { canAskCheaper } from '@/lib/appliances';
 import { groupSameModel, modelKey } from '@/components/product/model-key';
 import { getTelegramInitData, telegramHeaders } from '@/lib/seller-client';
@@ -60,13 +57,6 @@ import { pushStep, useBackClose, useStepChange } from '@/lib/back-stack';
 import { useGoBack } from '@/components/BackNavigation';
 import RegionModal from '@/components/RegionModal';
 import { isValidDistrict } from '@/lib/districts';
-
-interface ChatMessage {
-  id: string;
-  role: 'user' | 'model';
-  content: string;
-  timestamp: string;
-}
 
 // =========================================================================
 // 1:1 MAXPROFIT AUTHENTIC KATALOG KATEGORIYALARI (15 TA ASOSIY GURUHLAR)
@@ -78,6 +68,7 @@ interface ChatMessage {
 const searchCache: Record<string, any> = {};
 
 const ROWS_STEP = 40;
+const NO_PRODUCTS: SerpProductItem[] = [];
 
 export default function ArzonOlingSearchPage() {
   // 1. Search Query State (Boshlang'ich holatda televizor qidirmaydi, foydalanuvchi yozganini qidiradi)
@@ -87,7 +78,6 @@ export default function ArzonOlingSearchPage() {
 
   // 2. Results Data
   const [products, setProducts] = useState<SerpProductItem[]>([]);
-  const [priceInsight, setPriceInsight] = useState<PriceInsightData | null>(null);
   const [aiAdvice, setAiAdvice] = useState<string>('');
   const [dynamicChips, setDynamicChips] = useState<string[]>([]);
   // Keng so'rov uchun aniqlashtirish variantlari (brend / o'lcham / byudjet) va so'rovdagi byudjet
@@ -151,18 +141,6 @@ export default function ArzonOlingSearchPage() {
   const [telegramContact, setTelegramContact] = useState('');
   const [alertSuccessToast, setAlertSuccessToast] = useState(false);
 
-  // 10. AI Chat inside Drawer
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([
-    {
-      id: 'welcome_arzon_oling',
-      role: 'model',
-      content: 'Assalomu alaykum! Men "Arzon oling" aqlli xarid maslahatchisiman (Claude AI). Sizga har qanday mahsulot narxlari, texnik taqqoslovlar, yetkazib berish yoki erkin savollaringiz bo‘yicha yordam berishga tayyorman. Qanday savolingiz bor?',
-      timestamp: 'Hozir'
-    }
-  ]);
-  const [chatInput, setChatInput] = useState('');
-  const [isChatThinking, setIsChatThinking] = useState(false);
-  const chatScrollRef = useRef<HTMLDivElement>(null);
   const clientCache = useRef<Record<string, any>>(searchCache);
 
   // Solishtirishga qo'shish / olib tashlash
@@ -288,6 +266,33 @@ export default function ArzonOlingSearchPage() {
     }
   };
 
+  /** Bitta qidiruv dvigateli: yuqoridagi qidiruv ham, maslahatchi ham shu orqali topadi. Uzilishda null */
+  const runSearch = async (q: string): Promise<SearchEntry | null> => {
+    const cacheKey = `${q.toLowerCase()}__${regionRef.current || ''}`;
+    if (clientCache.current[cacheKey]) return clientCache.current[cacheKey];
+    try {
+      const res = await fetch('/api/ai/agent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: q, turn_count: 2, region: regionRef.current || undefined, defer_analysis: true })
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return (clientCache.current[cacheKey] = {
+        products: data.products || data.data?.products || [],
+        ai_advice: data.ai_reply || data.message || '',
+        dynamic_chips: Array.isArray(data.dynamic_chips) ? data.dynamic_chips : [],
+        corrected_query: data.corrected_query || null,
+        appliance_key: data.appliance_key || null,
+        clarify: data.clarify && Array.isArray(data.clarify.groups) && data.clarify.groups.length > 0 ? data.clarify : null,
+        budget_note: data.budget_max ? { max: Number(data.budget_max), over: data.over_budget === true } : null,
+      });
+    } catch (err) {
+      console.error('Search error:', err);
+      return null;
+    }
+  };
+
   const executeSearch = async (queryToSearch: string, opts: { fromHistory?: boolean } = {}) => {
     const q = queryToSearch.trim();
     if (!q) return;
@@ -303,141 +308,31 @@ export default function ArzonOlingSearchPage() {
     smart.reset();
     setMinPrice('');
     setMaxPrice('');
-    setProducts([]);
-    setAiAdvice('');
-    setPriceInsight(null);
-    setDynamicChips([]);
-    setCorrectedQuery(null);
     setSearchFailed(false);
-
-    // Ultra-fast client-side cache hit (0ms instant response)
-    const cacheKey = `${q.toLowerCase()}__${regionRef.current || ''}`;
-    latestQueryRef.current = cacheKey;
     setExtraStatus('idle');
     setExtraFound(0);
-    if (clientCache.current[cacheKey]) {
-      const cached = clientCache.current[cacheKey];
-      setProducts(cached.products);
-      if (cached.price_insight) setPriceInsight(cached.price_insight);
-      setAiAdvice(cached.ai_advice);
-      if (cached.dynamic_chips) setDynamicChips(cached.dynamic_chips);
-      setCorrectedQuery(cached.corrected_query || null);
-      setClarify(cached.clarify || null);
-      setBudgetNote(cached.budget_note || null);
-      setIsLoading(false);
-      void loadExtraStores(cached.corrected_query || q, cacheKey, cached.appliance_key);
-      return;
+
+    const cacheKey = `${q.toLowerCase()}__${regionRef.current || ''}`;
+    latestQueryRef.current = cacheKey;
+    const show = (entry: SearchEntry | null) => {
+      setProducts(entry?.products || []);
+      setAiAdvice(entry?.ai_advice || '');
+      setDynamicChips(entry?.dynamic_chips || []);
+      setCorrectedQuery(entry?.corrected_query || null);
+      setClarify(entry?.clarify || null);
+      setBudgetNote(entry?.budget_note || null);
+    };
+    let entry: SearchEntry | null = clientCache.current[cacheKey] || null;
+    show(entry);
+    if (!entry) {
+      setIsLoading(true);
+      entry = await runSearch(q);
+      // Shu orada boshqa narsa qidirilgan bo'lsa, kechikkan javob ekranga chiqmaydi
+      if (latestQueryRef.current !== cacheKey) return;
+      if (entry) show(entry); else setSearchFailed(true);
     }
-
-    setIsLoading(true);
-    setClarify(null);
-    setBudgetNote(null);
-
-    try {
-      const res = await fetch('/api/ai/agent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: q, turn_count: 2, region: regionRef.current || undefined, defer_analysis: true })
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        // Shu orada boshqa narsa qidirilgan bo'lsa, kechikkan javob ekranga chiqmaydi
-        if (latestQueryRef.current !== cacheKey) return;
-        setCorrectedQuery(data.corrected_query || null);
-        const prods: SerpProductItem[] = data.products || data.data?.products || [];
-        setProducts(prods);
-
-        // Price Insight
-        let computedPi = data.price_insight || data.data?.price_insight;
-        if (!computedPi && prods.length > 0) {
-          const priced = prods.map(p => p.priceNumber || 0).filter(n => n > 0);
-          if (priced.length > 0) {
-            const minP = Math.min(...priced);
-            const maxP = Math.max(...priced);
-            const storeCount = new Set(prods.map(p => p.source)).size;
-            computedPi = {
-              level: '📈 Narxlar solishtirildi',
-              sub: '· bugungi takliflar',
-              chart_points: [],
-              facts: [
-                { label: 'Bugungi eng arzon narx', value: `${minP.toLocaleString('uz-UZ')} so'm` },
-                { label: 'Narx oralig‘i', value: `${(minP / 1e6).toFixed(1)} mln – ${(maxP / 1e6).toFixed(1)} mln` },
-                { label: 'Takliflar', value: `${prods.length} ta (${storeCount} ta do‘kon)` }
-              ],
-              note: 'Narxlar do‘konlar saytlaridan olindi. Kafolat va yetkazib berish shartlarini do‘kondan aniqlang.'
-            };
-          }
-        }
-        if (computedPi) setPriceInsight(computedPi);
-
-        // AI Advice
-        const advice = data.ai_reply || data.message || '';
-        setAiAdvice(advice);
-        const chips = Array.isArray(data.dynamic_chips) ? data.dynamic_chips : [];
-        setDynamicChips(chips);
-        const clarifyData = data.clarify && Array.isArray(data.clarify.groups) && data.clarify.groups.length > 0 ? data.clarify : null;
-        setClarify(clarifyData);
-        const budgetInfo = data.budget_max ? { max: Number(data.budget_max), over: data.over_budget === true } : null;
-        setBudgetNote(budgetInfo);
-
-        // Save in client cache for sub-millisecond reuse
-        clientCache.current[cacheKey] = {
-          products: prods,
-          price_insight: computedPi,
-          ai_advice: advice,
-          dynamic_chips: chips,
-          corrected_query: data.corrected_query || null,
-          appliance_key: data.appliance_key || null,
-          clarify: clarifyData,
-          budget_note: budgetInfo
-        };
-        void loadExtraStores(data.corrected_query || q, cacheKey, data.appliance_key);
-
-        // AI xulosasi alohida so'raladi: takliflar darhol ko'rinadi, xulosa 1-3 soniyadan keyin yangilanadi
-        if (data.analysis_pending && prods.length > 0) {
-          void (async () => {
-            try {
-              const sres = await fetch('/api/ai/summary', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  query: data.corrected_query || q,
-                  understood: data.understood || null,
-                  alternatives: data.alternatives === true,
-                  products: prods.slice(0, 30).map(p => ({ title: p.title, source: p.source, priceNumber: p.priceNumber, warranty: p.warranty })),
-                }),
-              });
-              if (!sres.ok) return;
-              const sdata = await sres.json();
-              const text = typeof sdata?.text === 'string' ? sdata.text.trim() : '';
-              if (!text) return;
-              if (clientCache.current[cacheKey]) clientCache.current[cacheKey].ai_advice = text;
-              if (latestQueryRef.current !== cacheKey) return;
-              setAiAdvice(text);
-              setChatMessages(prev => prev.map(m => (m.id === 'init_advisor' ? { ...m, content: text } : m)));
-            } catch {
-              /* xulosa kelmasa, faktik qisqa xulosa ko'rinib turaveradi */
-            }
-          })();
-        }
-
-        // Initialize Chat Message
-        setChatMessages([
-          {
-            id: 'init_advisor',
-            role: 'model',
-            content: advice || `"${q}" bo‘yicha O‘zbekiston rasmiy do‘konlaridan narxlar taqqoslandi. Eng arzon variant va muddatli to‘lov shartlari ko‘rsatilgan. Sizga tanlashda yana nima bo‘yicha yordam beray?`,
-            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-          }
-        ]);
-      } else if (latestQueryRef.current === cacheKey) setSearchFailed(true);
-    } catch (err) {
-      console.error('Search error:', err);
-      if (latestQueryRef.current === cacheKey) setSearchFailed(true);
-    } finally {
-      if (latestQueryRef.current === cacheKey) setIsLoading(false);
-    }
+    setIsLoading(false);
+    if (entry) void loadExtraStores(entry.corrected_query || q, cacheKey, entry.appliance_key);
   };
 
   /** Tanlangan filtrlarni joriy so'rovga QO'SHIB do'konlardan yana qidiradi; topilganlar shu ro'yxatga qo'shiladi */
@@ -506,6 +401,11 @@ export default function ArzonOlingSearchPage() {
 
   // Boshlang'ich yuklash: manzildagi qidiruv, saqlangan hudud, Telegram profili
   useEffect(() => {
+    // Boshqa sahifadagi robot tugmasi shu manzil bilan ochadi
+    if (new URLSearchParams(window.location.search).has('maslahat')) {
+      window.history.replaceState(window.history.state, '', '/');
+      setIsAiDrawerOpen(true);
+    }
     try { regionRef.current = localStorage.getItem('iqtisodchi_user_region') || regionRef.current; } catch {}
     const urlQ = (new URLSearchParams(window.location.search).get('q') || '').trim();
     if (urlQ) {
@@ -593,72 +493,6 @@ export default function ArzonOlingSearchPage() {
     }
   };
 
-  // Chat message send inside AI drawer (Erkin kuchli GPT-4o-mini Maslahatchi)
-  const handleSendChatMessage = async (presetText?: string | React.MouseEvent) => {
-    const textToSend = (typeof presetText === 'string' ? presetText : chatInput).trim();
-    if (!textToSend || isChatThinking) return;
-
-    if (typeof presetText !== 'string') setChatInput('');
-    const newMsg: ChatMessage = {
-      id: 'user_' + Date.now(),
-      role: 'user',
-      content: textToSend,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    };
-
-    setChatMessages(prev => [...prev, newMsg]);
-    setIsChatThinking(true);
-
-    try {
-      const res = await fetch('/api/ai/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: textToSend,
-          history: chatMessages,
-          region: selectedRegion,
-          activeQuery: activeQuery,
-          // Ekrandagi takliflar: maslahatchi aynan foydalanuvchi ko'rib turgan narxlar bilan ishlaydi
-          found: displayedProducts.slice(0, 20).map((p) => ({ title: p.title, price: p.priceNumber, store: p.source, url: p.directUrl || p.link }))
-        })
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        const reply = data.reply || data.ai_reply || data.message || 'Sizga eng mos do‘kon narxlarini tanlashda yordam berishdan mamnunman!';
-        setChatMessages(prev => [
-          ...prev,
-          {
-            id: 'bot_' + Date.now(),
-            role: 'model',
-            content: reply,
-            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-          }
-        ]);
-      } else {
-        throw new Error('Chat API returned error');
-      }
-    } catch {
-      setChatMessages(prev => [
-        ...prev,
-        {
-          id: 'bot_err_' + Date.now(),
-          role: 'model',
-          content: 'Kechirasiz, javob olishda vaqtinchalik uzilish yuz berdi. Iltimos yana bir bor yozib ko‘ring.',
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        }
-      ]);
-    } finally {
-      setIsChatThinking(false);
-    }
-  };
-
-  useEffect(() => {
-    if (chatScrollRef.current) {
-      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
-    }
-  }, [chatMessages, isChatThinking]);
-
   // Filtered & Sorted Products
   const displayedProducts = useMemo(() => {
     const list = [...smart.filtered];
@@ -685,11 +519,7 @@ export default function ArzonOlingSearchPage() {
 
   // Eng arzon taklif joriy filtrlar ichidan olinadi
   const cheapest = useMemo(
-    () => {
-      const min = (list: SerpProductItem[]) => list.reduce<SerpProductItem | null>((best, p) => (p.priceNumber && (!best || p.priceNumber < (best.priceNumber || Infinity)) ? p : best), null);
-      // Texnikada nomida model ko'rsatilmagan e'lon «eng arzon» deb e'lon qilinmaydi: aynan nima sotilayotgani noma'lum
-      return min(smart.filtered.filter((p) => !canAskCheaper(p) || /\d/.test(p.title))) || min(smart.filtered);
-    },
+    () => byPrice(smart.filtered)[0] || null,
     [smart.filtered]
   );
 
@@ -909,17 +739,6 @@ export default function ArzonOlingSearchPage() {
                 )}
               </button>
 
-              <button
-                type="button"
-                onClick={() => setIsAiDrawerOpen(true)}
-                title="AI Maslahatchi"
-                aria-label="AI Maslahatchi"
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-[#6366F1] to-[#8B5CF6] text-white text-xs font-bold shadow-md shadow-indigo-500/25 hover:shadow-indigo-500/40 transition active:scale-95 cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5 animate-pulse" />
-                <span className="hidden xl:inline">AI<span className="hidden 2xl:inline"> Maslahatchi</span></span>
-              </button>
-
               <Link
                 href="/my-requests"
                 aria-label="So‘rovlarim"
@@ -959,15 +778,6 @@ export default function ArzonOlingSearchPage() {
 
               {/* Mobile Actions: Katalog, Hudud, AI, Sevimlilar */}
               <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setIsAiDrawerOpen(true)}
-                  className="w-10 h-10 shrink-0 flex items-center justify-center rounded-xl bg-gradient-to-r from-[#6366F1] to-[#8B5CF6] text-white shadow-xs"
-                  title="AI Maslahatchi"
-                >
-                  <Sparkles className="w-5 h-5" />
-                </button>
-
                 <Link
                   href="/my-requests"
                   className="w-10 h-10 shrink-0 flex items-center justify-center text-[#475569] rounded-xl bg-white border border-[#E7E9F2]"
@@ -1232,7 +1042,7 @@ export default function ArzonOlingSearchPage() {
                   </div>
                   <div className="flex flex-wrap items-center gap-2 mt-2 empty:hidden">
                     {sameModelButton(cheapest)}
-                    {cheapest.storeBadge && <span className="text-xs text-[#64748B] font-semibold">{cheapest.storeBadge}</span>}
+                    {cheapest.storeBadge && cheapest.storeBadge !== cheapest.source && <span className="text-xs text-[#64748B] font-semibold">{cheapest.storeBadge}</span>}
                     {cheapest.installment && <span className="nas-chip">{cheapest.installment}</span>}
                   </div>
                 </div>
@@ -1384,7 +1194,7 @@ export default function ArzonOlingSearchPage() {
                             <span>{prod.source}</span>
                           </StoreLink>
                           {sameModelButton(prod)}
-                          {prod.storeBadge && (
+                          {prod.storeBadge && prod.storeBadge !== prod.source && (
                             <span className="text-xs text-[#64748B] font-semibold">
                               {prod.storeBadge}
                             </span>
@@ -1443,138 +1253,26 @@ export default function ArzonOlingSearchPage() {
       </main>
 
       {/* =========================================================================
-          4. AI COGNITIVE DRAWER ("ONGLI TIZIM" & BOSH MASLAHATCHI)
+          4. MASLAHATCHI: doim ko'rinadigan robot tugmasi va oynasi
           ========================================================================= */}
-      {isAiDrawerOpen && (
-        <Overlay side onClose={() => setIsAiDrawerOpen(false)}>
-          <div className="w-full max-w-md bg-white h-full shadow-2xl flex flex-col justify-between">
-            {/* Drawer Header */}
-            <div className="p-4 border-b border-[#E7E9F2] flex items-center justify-between bg-[#F7F8FC]">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-[#6366F1] to-[#8B5CF6] text-white flex items-center justify-center shadow-md">
-                  <Bot className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-extrabold text-sm text-[#0F172A] flex items-center gap-1.5">
-                    <span>AI Maslahatchi</span>
-                  </h3>
-                  <p className="text-xs text-[#64748B]">
-                    Iqtisodiy tahlil va xarid yordamchisi
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsAiDrawerOpen(false)}
-                className="w-11 h-11 shrink-0 rounded-xl cursor-pointer flex items-center justify-center text-[#475569] hover:bg-[#EEF0FF] hover:text-[#0F172A] transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Lead Economist Analysis Box */}
-            <div className="p-3 bg-gradient-to-r from-[#EEF0FF] to-[#F3EEFF] border-b border-[#DDE2FB] text-xs space-y-2">
-              <div className="font-black text-[#4338CA] flex items-center gap-1.5 text-xs">
-                <Zap className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
-                <span>Arzon oling ekspertizasi (450 so‘m/kVt bazaviy tarif):</span>
-              </div>
-              <p className="text-[#334155] leading-relaxed font-medium">
-                {aiAdvice || (activeQuery ? `${activeQuery} uchun rasmiy do‘konlar (Texnomart, Olcha, Idea, BeeMarket) narxlari solishtirildi.` : `Assalomu alaykum! Men sizning intellektual xarid maslahatchisingizman. Narxlar tahlili, rasmiy do‘konlar yoki texnik parametrlar bo‘yicha savollaringizga erkin javob berishga tayyorman.`)}
-              </p>
-            </div>
-
-            {/* Chat Messages */}
-            <div ref={chatScrollRef} className="flex-1 p-4 overflow-y-auto space-y-3">
-              {chatMessages.map(msg => (
-                <div
-                  key={msg.id}
-                  className={`flex gap-2 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                >
-                  {msg.role === 'model' && (
-                    <div className="w-7 h-7 rounded-lg bg-[#EEF0FF] text-[#6366F1] flex items-center justify-center shrink-0 mt-0.5">
-                      <Bot className="w-3.5 h-3.5" />
-                    </div>
-                  )}
-                  <div
-                    className={`max-w-[85%] rounded-2xl p-3 text-xs leading-relaxed font-medium whitespace-pre-line ${
-                      msg.role === 'user'
-                        ? 'bg-[#6366F1] text-white rounded-tr-none'
-                        : 'bg-[#F1F3FB] text-[#0F172A] rounded-tl-none'
-                    }`}
-                  >
-                    {msg.content.split(/(\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*]+\*\*)/g).map((part, i) => {
-                      const linkMatch = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
-                      if (linkMatch) {
-                        return (
-                          <a
-                            key={i}
-                            href={linkMatch[2]}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className={`inline-flex items-center gap-1 font-bold underline ${
-                              msg.role === 'user' ? 'text-white' : 'text-[#4F46E5] hover:text-[#3730A3]'
-                            }`}
-                          >
-                            <span>{linkMatch[1]}</span>
-                            <ExternalLink className="w-3 h-3 inline" />
-                          </a>
-                        );
-                      }
-                      const boldMatch = part.match(/^\*\*([^*]+)\*\*$/);
-                      if (boldMatch) {
-                        return <strong key={i} className="font-extrabold">{boldMatch[1]}</strong>;
-                      }
-                      return <React.Fragment key={i}>{part}</React.Fragment>;
-                    })}
-                  </div>
-                </div>
-              ))}
-
-              {isChatThinking && (
-                <div className="flex gap-2 items-center text-xs text-[#64748B] font-semibold">
-                  <div className="w-4 h-4 border-2 border-[#6366F1] border-t-transparent rounded-full animate-spin"></div>
-                  <span>AI o‘ylamoqda...</span>
-                </div>
-              )}
-            </div>
-
-            {/* Quick Clarification Chips */}
-            <div className="p-2 border-t border-[#EEF0FF] flex flex-wrap gap-1.5 bg-[#FAFBFD]">
-              {['Kafolati qanday?', 'Muddatli to‘lov qancha?', 'Yetkazib berish muddati?', 'Eng arzoni qaysi?'].map((q, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => {
-                    handleSendChatMessage(q);
-                  }}
-                  className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-white border border-[#E7E9F2] text-[#475569] hover:border-[#6366F1] hover:text-[#6366F1] transition cursor-pointer active:scale-95"
-                >
-                  {q}
-                </button>
-              ))}
-            </div>
-
-            {/* Input Bar */}
-            <div className="p-3 border-t border-[#E7E9F2] bg-white flex items-center gap-2">
-              <input
-                type="text"
-                value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleSendChatMessage()}
-                placeholder="Savolingizni yozing..."
-                className="flex-1 bg-[#F1F3FB] border border-[#E7E9F2] rounded-xl px-3.5 py-2 text-xs font-medium outline-none focus:border-[#6366F1]"
-              />
-              <button
-                type="button"
-                onClick={() => handleSendChatMessage()}
-                className="w-9 h-9 rounded-xl bg-[#6366F1] text-white flex items-center justify-center hover:bg-[#5457E5] transition cursor-pointer"
-              >
-                <Send className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        </Overlay>
-      )}
+      <AdviserButton onClick={() => setIsAiDrawerOpen(true)} />
+      <Adviser
+        open={isAiDrawerOpen}
+        onClose={() => setIsAiDrawerOpen(false)}
+        query={activeQuery ? correctedQuery || activeQuery : ''}
+        type={activeQuery ? smart.type : null}
+        shown={activeQuery ? smart.filtered : NO_PRODUCTS}
+        region={selectedRegion}
+        search={runSearch}
+        onOpen={setSelectedProduct}
+        onShowAll={(q, facets) => {
+          setIsAiDrawerOpen(false);
+          setSearchQuery(q);
+          void executeSearch(q);
+          // executeSearch eski filtrlarni tozalaydi, maslahatchi tanlagan o'lcham keyin qo'yiladi
+          if (facets) smart.setSelected(facets);
+        }}
+      />
 
       {/* =========================================================================
           5. TELEGRAM PRICE ALERT MODAL
@@ -1824,7 +1522,7 @@ export default function ArzonOlingSearchPage() {
           MODELLARNI SOLISHTIRISH (FLOATING COMPARISON DOCK)
           ========================================================================= */}
       {compareItems.length > 0 && (
-        <div className="fixed bottom-[calc(var(--tg-bottom)+1.5rem)] inset-x-3 mx-auto w-fit z-40 bg-[#0F172A] text-white px-3 sm:px-5 py-2.5 rounded-2xl shadow-2xl flex items-center gap-2 sm:gap-3 whitespace-nowrap border border-slate-700">
+        <div className="fixed bottom-[calc(var(--tg-bottom)+16px)] left-3 right-20 sm:right-3 mx-auto w-fit z-40 bg-[#0F172A] text-white px-3 sm:px-5 py-2.5 rounded-2xl shadow-2xl flex items-center gap-2 sm:gap-3 whitespace-nowrap border border-slate-700">
           <div className="flex items-center gap-2">
             <Scale className="w-4 h-4 text-amber-400" />
             <span className="text-xs font-black">{compareItems.length} ta <span className="hidden sm:inline">model </span>tanlandi</span>
@@ -1991,20 +1689,13 @@ export default function ArzonOlingSearchPage() {
       {/* =========================================================================
           9. FOOTER
           ========================================================================= */}
-      <footer className="border-t border-[#E7E9F2] bg-white py-6 mt-auto">
+      <footer className="border-t border-[#E7E9F2] bg-white pt-6 mt-auto adviser-space">
         <div className="max-w-[1320px] mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#64748B]">
           <div className="flex items-center gap-2">
             <span className="font-extrabold text-[#0F172A]">Arzon oling</span>
             <span>— O‘zbekiston onlayn do‘konlaridagi narxlar taqqoslagichi va intellektual xarid dasturi</span>
           </div>
           <div className="flex items-center gap-4">
-            <button 
-              type="button" 
-              onClick={() => setIsAiDrawerOpen(true)}
-              className="hover:text-[#6366F1] font-semibold transition cursor-pointer"
-            >
-              AI Maslahatchi
-            </button>
             <Link href="/seller/dashboard" className="hover:text-[#6366F1] font-semibold transition">
               Sotuvchilar
             </Link>

@@ -12,7 +12,7 @@ const tsconfig = path.join(out, 'tsconfig.json');
 fs.writeFileSync(tsconfig, JSON.stringify({
   compilerOptions: { outDir: path.join(out, 'js'), rootDir: path.join(root, 'src'), module: 'commonjs', target: 'es2020', skipLibCheck: true,
     esModuleInterop: true, resolveJsonModule: true, jsx: 'react-jsx', baseUrl: root, paths: { '@/*': ['src/*'] }, typeRoots: [path.join(root, 'node_modules', '@types')] },
-  files: ['search-quality', 'llm', 'circuit-breaker', 'appliances', 'smart-filters', 'title-facts', 'specialties', 'product-specs', 'serpapi', 'model-code', 'offer-link', 'page-text', 'anthropic'].map((f) => path.join(root, 'src', 'lib', `${f}.ts`)),
+  files: ['search-quality', 'llm', 'circuit-breaker', 'appliances', 'smart-filters', 'title-facts', 'specialties', 'product-specs', 'serpapi', 'model-code', 'offer-link', 'page-text', 'anthropic', 'adviser'].map((f) => path.join(root, 'src', 'lib', `${f}.ts`)),
 }));
 execFileSync(process.execPath, [path.join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', tsconfig], { stdio: 'inherit' });
 // Kompilyatsiya qilingan kodda '@/…' yo'llari shu papkaga qaratiladi
@@ -980,6 +980,27 @@ test('dazmol turi: taxta va soch to‘g‘rilagich "Oddiy dazmol" emas; taxminiy
   assert.deepStrictEqual(['Dazmol taxtasi Millenium MM 450', 'Philips BHH880/00 soch uchun dazmol', 'Утюг Philips DST5020/26', 'Отпариватель Philips STE3180'].map(kind), [[], [], ['Oddiy dazmol'], ['Bug‘lagich']]);
   const { factsFromTitle } = lib('title-facts');
   for (const t of ['Dazmol taxtasi Millenium MM 450', 'Утюг Philips DST5020/26', 'Конвектор Ballu 1500 Вт', 'Погружной блендер Braun 600 Вт']) assert.ok(!factsFromTitle(t).some((r) => r.label === 'Turi'), t);
+});
+
+test('maslahatchi: suhbat so‘zlari qidiruvga bormaydi, maydon va oila soni o‘lcham filtriga aylanadi, davomli savol oldingi qidiruvga qo‘shiladi', () => {
+  const { planReply, sizeAdvice } = lib('adviser');
+  const f = lib('smart-filters');
+  const none = { query: '', type: null, hasItems: false };
+  const tv = { query: 'Samsung televizor', type: 'tv', hasItems: true };
+  const q = (t, c = none) => planReply(t, c).query;
+  assert.deepStrictEqual(['qaysi televizor yaxshi?', 'Samsung UE43T5300AU', 'iphone 15', 'Artel muzlatgich 5,5 mln gacha', 'muddatli to‘lovga muzlatgich'].map((t) => q(t)),
+    ['televizor', 'Samsung UE43T5300AU', 'iphone 15', 'Artel muzlatgich 5,5 mln gacha', 'muzlatgich']);
+  assert.deepStrictEqual(['LG si bormi?', '5 mln gacha', '4K kerak', 'iphone 15'].map((t) => q(t, tv)), ['televizor LG', 'Samsung televizor 5 mln gacha', 'Samsung televizor 4K', 'iphone 15']);
+  const ac = planReply('20 kv xonaga Artel konditsioner 5 mln gacha', none);
+  assert.deepStrictEqual([ac.query, ac.facets], ['Artel konditsioner 5 mln gacha', { btu: ['7–9 (25 m² gacha)'] }]);
+  const sized = { query: 'konditsioner', type: 'ac', hasItems: true, facets: ac.facets };
+  assert.deepStrictEqual([planReply('Artelniki bormi?', sized), planReply('12000 btu', sized).facets], [{ kind: 'search', query: 'konditsioner Artel', facets: ac.facets }, undefined]);
+  assert.deepStrictEqual(['salom', 'Kafolati qanday?', 'bugun ob-havo qanday?', 'Eng arzoni qaysi?'].map((t) => { const p = planReply(t, tv); return p.topic || p.kind; }), ['hello', 'warranty', 'other', 'cheapest']);
+  // Filtr qiymatlari smart-filters dagi nomlar bilan aynan bir xil bo'lishi shart
+  for (const [type, unit] of [['ac', 'kv'], ['washing', 'kishi'], ['fridge', 'kishi'], ['water_heater', 'kishi']]) for (let n = 1; n <= 90; n++) {
+    const a = sizeAdvice(type, `${n} ${unit}`);
+    for (const [id, vals] of Object.entries(a?.facets || {})) for (const v of vals) assert.ok(f.facetsFor(type).find((x) => x.id === id).order.includes(v), `${type} ${v}`);
+  }
 });
 
 (async () => {

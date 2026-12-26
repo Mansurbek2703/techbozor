@@ -1,5 +1,6 @@
 'use client';
 
+import AdviserButton from '@/components/AdviserButton';
 import React, { useState, useEffect } from 'react';
 import { PhoneCall, MapPin, AlertCircle, Share2, XCircle, RefreshCw, BadgeCheck, Star, KeyRound, CheckCircle2 } from 'lucide-react';
 import { BackButton } from '@/components/BackNavigation';
@@ -215,7 +216,8 @@ export default function RequestDetailPage({ params }: { params: { id: string } }
               : { text: 'Vaqti tugagan', cls: 'bg-red-50 text-red-800' };
 
   return (
-    <div className="w-full max-w-3xl mx-auto px-4 py-5 space-y-5">
+    <div className="w-full max-w-3xl mx-auto px-4 py-5 space-y-5 adviser-space">
+      <AdviserButton />
       <div className="flex items-center justify-between gap-3">
         <BackButton />
         <button

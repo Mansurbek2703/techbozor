@@ -5,6 +5,8 @@ const table = (text: string): Record<string, string> =>
 export const LABEL_WORDS = table(`
 количество контуров=Konturlar soni
 количество теплообменников=Issiqlik almashtirgichlar soni
+назначение котла=Vazifasi
+назначение=Vazifasi
 тип камеры сгорания=Yonish kamerasi turi
 камера сгорания=Yonish kamerasi turi
 производительность горячей воды (δt 25°c)=Issiq suv unumdorligi (Δt 25 °C)

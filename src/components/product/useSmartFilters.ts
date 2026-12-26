@@ -24,7 +24,7 @@ function searchTerms(selected: Selected): string {
 
 /** Bir turning bazadagi takliflari sahifa davomida bir marta yuklanadi */
 const typeOffers = new Map<string, Promise<TypeOffer[]>>();
-function loadType(key: string): Promise<TypeOffer[]> {
+export function loadType(key: string): Promise<TypeOffer[]> {
   let job = typeOffers.get(key);
   if (!job) {
     job = fetch(`/api/catalog/type?key=${encodeURIComponent(key)}`)
@@ -37,7 +37,7 @@ function loadType(key: string): Promise<TypeOffer[]> {
 }
 
 /** So'rovning o'zida yozilgan shartlar ("Samsung televizor 43") bazadan qo'shiladigan takliflarga ham qo'llanadi */
-function askedIn(query: string, facets: ReturnType<typeof facetsFor>): Selected {
+export function askedIn(query: string, facets: ReturnType<typeof facetsFor>): Selected {
   const out: Selected = {};
   for (const [id, v] of Object.entries(attributesOf({ title: query, source: '' }, facets))) if (v.length) out[id] = v;
   const brand = filterBrand(query);
