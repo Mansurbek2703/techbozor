@@ -976,6 +976,12 @@ test('maslahatchi: suhbat so‘zlari qidiruvga bormaydi, maydon va oila soni o�
   }
 });
 
+test('kir yuvish mashinasi: nomida yozilgan kg saqlangan parametrdan ustun', () => {
+  const f = lib('smart-filters');
+  const load = (title, value) => f.attributesOf({ title, source: '', specs: [{ label: 'Yuklash hajmi', value }] }, f.facetsFor('washing')).load;
+  assert.deepStrictEqual([load('Yarim avtomatik kir yuvish mashinasi Artel-TG70P 7kg Nature01', '8 kg'), load('Стиральная машина LG F2Y1HS6W', '7 kg')], [['7 kg'], ['7 kg']]);
+});
+
 (async () => {
 let ok = 0;
 for (const [n, f] of tests) { try { await f(); ok++; console.log('  ✓', n); } catch (e) { console.log('  ✗', n, '\n     ', e.message); } }

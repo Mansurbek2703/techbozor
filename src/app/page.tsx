@@ -1262,7 +1262,6 @@ export default function ArzonOlingSearchPage() {
         query={activeQuery ? correctedQuery || activeQuery : ''}
         type={activeQuery ? smart.type : null}
         shown={activeQuery ? smart.filtered : NO_PRODUCTS}
-        region={selectedRegion}
         search={runSearch}
         onOpen={setSelectedProduct}
         onShowAll={(q, facets) => {

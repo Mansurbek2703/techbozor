@@ -5,12 +5,12 @@ import { Bot, ChevronRight, ExternalLink, Send, X } from 'lucide-react';
 import type { SerpProductItem } from '@/lib/serpapi';
 import { planReply, type AdviserPlan } from '@/lib/adviser';
 import { getAppliance } from '@/lib/appliances';
-import { attributesOf, facetsFor, matches, type Selected } from '@/lib/smart-filters';
+import { facetsFor, matches, type Selected } from '@/lib/smart-filters';
 import Overlay from '@/components/Overlay';
 import ProductImage from '@/components/product/ProductImage';
 import { byPrice } from '@/components/product/cheapest';
 import { modelKey } from '@/components/product/model-key';
-import { askedIn, loadType } from '@/components/product/useSmartFilters';
+import { askedIn, attrsOfAll, loadKnown, loadType, restOfType } from '@/components/product/useSmartFilters';
 
 /** Yuqoridagi qidiruv qaytaradigan natija: maslahatchi ham aynan shundan foydalanadi */
 export interface SearchEntry {
@@ -95,14 +95,13 @@ function Rich({ text }: { text: string }) {
 }
 
 /** Maslahatchi oynasi. Suhbat yopib-ochilganda saqlanadi, shuning uchun komponent doim turadi, oyna esa `open` bilan */
-export default function Adviser({ open, onClose, query, type, shown, region, search, onOpen, onShowAll }: {
+export default function Adviser({ open, onClose, query, type, shown, search, onOpen, onShowAll }: {
   open: boolean;
   onClose: () => void;
   /** Ekrandagi qidiruv, uning turi va takliflari */
   query: string;
   type: string | null;
   shown: SerpProductItem[];
-  region: string;
   search: (q: string) => Promise<SearchEntry | null>;
   onOpen: (p: SerpProductItem) => void;
   onShowAll: (q: string, facets?: Selected) => void;
@@ -135,14 +134,17 @@ export default function Adviser({ open, onClose, query, type, shown, region, sea
     let facets = plan.facets;
     let text = plan.note ? `${plan.note}\n\n` : '';
     if (facets && key && getAppliance(key)?.household) {
-      // Yuqoridagi filtrlar bilan bir xil: qidiruv natijasi va bazadagi shu turdagi hamma taklif
+      // Yuqoridagi filtrlarning o'zi: qidiruv natijasi va bazadagi shu turdagi hamma taklif, saqlangan parametrlari bilan
       const defs = facetsFor(key);
+      const offers = await loadType(key).catch(() => []);
+      const known = await loadKnown(items, key, offers);
+      const attrs = attrsOfAll(items, defs, known, offers);
       const want = { ...askedIn(asked, defs), ...facets };
-      const top = found.budget_note?.max || Infinity;
-      const pool = (await loadType(key).catch(() => [])).filter((o) => (o.priceNumber || 0) <= top && matches(o.attrs, want) === 'yes');
-      const own = items.filter((p) => matches(attributesOf(p, defs), facets as Selected) === 'yes');
-      const seen = new Set(own.map((p) => p.link));
-      const fit = [...own, ...(pool.filter((o) => !seen.has(o.link)) as unknown as SerpProductItem[])];
+      const budget = found.budget_note && !found.budget_note.over ? found.budget_note.max : 0;
+      const fit = [
+        ...items.filter((p) => matches(attrs.get(p.id)!, facets as Selected) === 'yes'),
+        ...(restOfType(items, offers, 0, budget).filter((o) => matches(o.attrs, want) === 'yes') as unknown as SerpProductItem[]),
+      ];
       if (fit.length) items = fit;
       else { facets = undefined; if (items.length) text += 'Aynan shu o‘lchamdagi taklif topilmadi, boshqa o‘lchamdagilarini ko‘rsataman. '; }
     }
@@ -165,6 +167,8 @@ export default function Adviser({ open, onClose, query, type, shown, region, sea
     const reply = (m: Omit<Message, 'id'>) => setMessages((all) => [...all, { id: nextId.current++, ...m }]);
     const plan = planReply(text, { query: now.query, type: now.type, hasItems: now.items.length > 0, facets: now.facets });
     if (plan.kind === 'answer') { reply(answer(plan.topic, now.items)); return; }
+    // Mahsulotga oid bo'lmagan savolga pullik AI chaqirilmaydi: nimada yordam bera olishi aytiladi
+    if (plan.kind === 'other') { reply(answer('help', now.items)); return; }
     if (plan.kind === 'cheapest') {
       const [best] = picks(now.items, 1);
       reply(best ? { text: `«${now.query}» bo‘yicha eng arzoni ${best.source} do‘konida: ${som(best.priceNumber)}.`, items: [best] } : answer('help', []));
@@ -172,18 +176,7 @@ export default function Adviser({ open, onClose, query, type, shown, region, sea
     }
     setBusy(true);
     try {
-      if (plan.kind === 'search') { reply(await find(plan)); return; }
-      // Mahsulotga oid bo'lmagan savol: AI ulangan bo'lsa u javob beradi, aks holda nimada yordam bera olishimiz aytiladi
-      const res = await fetch('/api/ai/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: text, region, activeQuery: now.query,
-          history: messages.slice(-8).map((m) => ({ role: m.mine ? 'user' : 'model', content: m.text })),
-          found: now.items.slice(0, 20).map((p) => ({ title: p.title, price: p.priceNumber, store: p.source, url: p.directUrl || p.link })),
-        }),
-      }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-      reply(res?.reply && !res.degraded ? { text: res.reply } : answer('help', []));
+      reply(await find(plan));
     } catch {
       reply({ text: 'Javob olishda uzilish bo‘ldi. Birozdan keyin qayta yozib ko‘ring.' });
     } finally {

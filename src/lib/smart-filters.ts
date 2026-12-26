@@ -153,7 +153,11 @@ const FACETS: Record<string, FacetDef[]> = {
   ],
   washing: [
     { id: 'load', label: 'O‘lcham (sig‘imi)', order: ['5 kg gacha', '6 kg', '7 kg', '8 kg', '9 kg', '10 kg va katta'],
-      get: (c) => { const n = num(c, /(yuklash|zagruzk|sigim|vmestim)/, /(?:^|[^\d.])(\d{1,2}(?:\.\d)?)(?:\/\d+(?:\.\d)?)?\s?kg\b/, 2, 25, /(quritish|sushk)/); return n === null ? [] : [n < 6 ? '5 kg gacha' : n >= 10 ? '10 kg va katta' : `${Math.floor(n)} kg`]; } },
+      get: (c) => {
+        // Nomida yozilgan kg birinchi: saqlangan parametr qo'shni modeldan (TG80 → TG70P 7kg) kelib qolishi mumkin
+        const kg = /(?:^|[^\d.])(\d{1,2}(?:\.\d)?)(?:\/\d+(?:\.\d)?)?\s?kg\b/;
+        const n = num({ ...c, specs: [] }, /$^/, kg, 2, 25) ?? num(c, /(yuklash|zagruzk|sigim|vmestim)/, kg, 2, 25, /(quritish|sushk)/);
+        return n === null ? [] : [n < 6 ? '5 kg gacha' : n >= 10 ? '10 kg va katta' : `${Math.floor(n)} kg`]; } },
     inverter,
     { id: 'kind', label: 'Turi', get: (c) => {
       const out: string[] = [];
