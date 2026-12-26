@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { BarChart3, ChevronDown } from 'lucide-react';
 import type { SerpProductItem } from '@/lib/serpapi';
-import { detectBrand } from './brand';
+import { filterBrand } from './brand';
 
 type Mode = 'brand' | 'store';
 interface Row { name: string; count: number; min: number; avg: number; max: number; cheapestStore: string; models: number }
@@ -14,7 +14,7 @@ function summarize(products: SerpProductItem[], mode: Mode): Row[] {
   const groups = new Map<string, SerpProductItem[]>();
   for (const p of products) {
     if (!p.priceNumber || p.priceNumber <= 0) continue;
-    const k = mode === 'brand' ? detectBrand(p.title) : p.source;
+    const k = mode === 'brand' ? filterBrand(p.title) : p.source;
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k)!.push(p);
   }
@@ -29,7 +29,7 @@ function summarize(products: SerpProductItem[], mode: Mode): Row[] {
         min,
         max: Math.max(...prices),
         avg: prices.reduce((a, b) => a + b, 0) / prices.length,
-        cheapestStore: mode === 'brand' ? cheapest.source : detectBrand(cheapest.title),
+        cheapestStore: mode === 'brand' ? cheapest.source : filterBrand(cheapest.title),
         models: new Set(list.map((p) => p.title.toLowerCase())).size,
       };
     })
@@ -56,7 +56,7 @@ export default function MarketSummary({
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<Mode>('brand');
   const rows = useMemo(() => summarize(products, mode), [products, mode]);
-  const brandCount = useMemo(() => new Set(products.map((p) => detectBrand(p.title))).size, [products]);
+  const brandCount = useMemo(() => new Set(products.map((p) => filterBrand(p.title))).size, [products]);
   const storeCount = useMemo(() => new Set(products.map((p) => p.source)).size, [products]);
   if (products.length < 2) return null;
   const overallMin = rows.length ? rows[0].min : 0;

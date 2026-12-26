@@ -6,6 +6,7 @@
  *   sweep  — do'kon parserlari: toifa (yoki brend + toifa) bo'yicha umumiy takliflar
  * Xarajat har AI chaqiruvidan keyin seansga yoziladi; byudjet yoki muddat tugasa AI vazifalari to'xtaydi.
  */
+import { filterBrand, OTHER_BRAND } from '@/components/product/brand';
 import Anthropic from '@anthropic-ai/sdk';
 import {
   claimTask, finishTask, enqueueTasks, upsertModel, upsertOffers, refreshModelStats, addRunUsage, getRun, normKey,
@@ -230,7 +231,8 @@ async function saveStoreItems(items: SerpProductItem[], cat: MarketCategory, opt
   const brandOf = (title: string) => {
     if (opts.brand) return opts.brand;
     const t = ` ${normText(title)} `;
-    return ALL_BRANDS.find((b) => t.includes(` ${normText(b)} `)) || '';
+    const known = ALL_BRANDS.find((b) => t.includes(` ${normText(b)} `)) || filterBrand(title);
+    return known === OTHER_BRAND ? '' : known;
   };
   return upsertOffers(
     kept.map((i) => ({

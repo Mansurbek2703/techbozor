@@ -3,6 +3,16 @@ const table = (text: string): Record<string, string> =>
   Object.fromEntries(text.trim().split('\n').map((l) => l.split('=').map((x) => x.trim()) as [string, string]));
 
 export const LABEL_WORDS = table(`
+количество контуров=Konturlar soni
+количество теплообменников=Issiqlik almashtirgichlar soni
+тип камеры сгорания=Yonish kamerasi turi
+камера сгорания=Yonish kamerasi turi
+производительность горячей воды (δt 25°c)=Issiq suv unumdorligi (Δt 25 °C)
+расход газа=Gaz sarfi
+объем расширительного бака=Kengayish baki hajmi
+температура отопления=Isitish harorati
+температура горячей воды=Issiq suv harorati
+материал дымохода=Mo‘ri materiali
 быстрая сушка=Tez quritish
 скорость вращения ножей=Pichoq aylanish tezligi
 импульсный режим=Impuls rejimi
@@ -383,6 +393,10 @@ led подсветка=LED yoritish
 `);
 
 export const VALUE_WORDS = table(`
+закрытая=Yopiq
+открытая=Ochiq
+отопление и горячая вода=Isitish va issiq suv
+отопление и гвс=Isitish va issiq suv
 тритан=Tritan
 керамическая эмаль=Keramik emal
 тэн=TEN

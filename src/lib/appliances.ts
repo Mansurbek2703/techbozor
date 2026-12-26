@@ -47,7 +47,9 @@ export const APPLIANCES: ApplianceType[] = [
   T('water_heater', 'Suv isitgich', 'suv isitgich', 'водонагреватель', 200_000,
     ['suv isitgich', 'suv isitish', 'vodonagrevatel', 'boyler', 'gaz kolonka', 'gazovaya kolonka', 'gazovie kolonki', 'kolonka gazov', 'water heater']),
   T('boiler', 'Isitish qozoni', 'isitish qozoni', 'котел отопления', 1_000_000,
-    ['kotyol', 'kotel', 'isitish qozon', 'gaz qozon', 'gazoviy kotel']),
+    // "suv isitish qozoni" — kotyol; undan qisqa "suv isitish" suv isitgichga tegishli, shuning uchun uzun yozilishlari shu yerda
+    ['kotyol', 'kotel', 'katyol', 'katel', 'isitish qozon', 'isitish qazon', 'suv isitish qozon', 'suv isitish qazon', 'suv isitish kot', 'suv isitish kat', 'suv qozon', 'suv isitadigan qozon',
+      'isitadigan qozon', 'isitgich qozon', 'suv isitgich qozon', 'gaz qozon', 'gazli qozon', 'gazoviy kotel']),
   T('fan', 'Ventilyator', 'ventilyator', 'вентилятор', 40_000, ['ventilyator', 'ventilator', 'fan$'], /\b(pro(ts|s)essor|korpus|cpu|avto|rgb)/),
   T('air_purifier', 'Havo tozalagich va namlagich', 'havo tozalagich', 'очиститель воздуха', 80_000,
     ['havo tozalagich', 'havo namlagich', 'namlagich', 'ochistitel vozdux', 'vozduxoochistitel', 'uvlajnitel', 'osushitel vozdux', 'moyka vozdux', 'air purifier', 'humidifier']),
@@ -153,7 +155,7 @@ const isPart = (w: string) => PART_STEMS.some((s) => w.startsWith(s)) && !/(li|l
 /** O'zbekcha izofa: "muzlatgich polkasi", "changyutgich filtri" */
 const isOwnedPart = (w: string) => isPart(w) && /(i|si|lari)$/.test(w);
 /** Qisqa so'zlarda eng ko'p uchraydigan xatolar (umumiy qoida 5 harfdan boshlab ishlaydi) */
-const SHORT_FIX: Record<string, string> = { plta: 'plita', artl: 'artel', atrel: 'artel', arte: 'artel', samsng: 'samsung', tilvizor: 'televizor' };
+const SHORT_FIX: Record<string, string> = { istish: 'isitish', isitsh: 'isitish', isitsih: 'isitish', plta: 'plita', artl: 'artel', atrel: 'artel', arte: 'artel', samsng: 'samsung', tilvizor: 'televizor' };
 const FOR_BEFORE = new Set(['dlya', 'na', 'nad', 'k', 'ot', 'pod', 'iz', 'for']);
 
 export interface TitleClass {
@@ -163,8 +165,10 @@ export interface TitleClass {
 }
 
 export const classifyTitle = memoText(classify);
+/** "котëл": ba'zi e'lonlarda kirillcha ё o'rnida lotincha ë terilgan */
+const withYo = (s: string) => s.replace(/ë/g, 'ё').replace(/Ë/g, 'Ё');
 function classify(title: string): TitleClass {
-  const tk = tokens(title);
+  const tk = tokens(withYo(title));
   const flat = tk.join(' ');
   const hits = findHits(tk);
   if (!hits.length) return { kind: 'unknown', type: null };
@@ -202,7 +206,7 @@ function classify(title: string): TitleClass {
 // ---------------------------------------------------------------- so'rov
 /** So'rovdagi texnika turi va qolgan so'zlar (brend, model, o'lcham) */
 export function parseQueryType(query: string): { type: ApplianceType | null; accessory: boolean; rest: string[] } {
-  const tk = tokens(query).filter((w) => w !== '|');
+  const tk = tokens(withYo(query)).filter((w) => w !== '|');
   const c = classifyTitle(query);
   const hits = findHits(tk);
   const used = new Set<number>();

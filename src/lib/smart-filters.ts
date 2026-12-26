@@ -261,7 +261,14 @@ FACETS.iron = [
   kinds('Turi', [['Bug‘ generatorli', /parogenerator|bug.? generator/], ['Bug‘lagich', /(otparivatel|buglagich|bug.?lagich)/], ['Simsiz', /(simsiz|besprovod)/], ['Oddiy dazmol', /^(?!.*\b(?:taxta|doska|soch|volos)).*(dazmol|utyug)/]]),
   watts('Quvvati', [[1800, '1800 Vt gacha'], [2400, '1800–2399 Vt'], [2800, '2400–2799 Vt']], '2800 Vt va kuchli'), color,
 ];
-FACETS.boiler = [watts('Quvvati', [[18001, '18 kVt gacha'], [25000, '18–24 kVt'], [32000, '25–31 kVt']], '32 kVt va kuchli'), color];
+FACETS.boiler = [
+  { id: 'circuits', label: 'Vazifasi', filterOnly: true, order: ['Isitish va issiq suv (2 konturli)', 'Faqat isitish (1 konturli)'],
+    get: (c) => {
+      const n = num(c, /^konturlar soni/, /(?:^|\D)([12])\s?-?\s?(?:h\s?)?-?kontur/, 1, 2) ?? (/(dvuxkontur|ikki kontur)/.test(c.title) ? 2 : /(odnokontur|bir kontur)/.test(c.title) ? 1 : null);
+      return n === null ? [] : [n === 2 ? 'Isitish va issiq suv (2 konturli)' : 'Faqat isitish (1 konturli)'];
+    } },
+  watts('Quvvati', [[18001, '18 kVt gacha'], [25000, '18–24 kVt'], [32000, '25–31 kVt']], '32 kVt va kuchli'), color,
+];
 FACETS.sewing = [
   { id: 'ops', label: 'Tikuv turlari soni', filterOnly: true, order: ['15 tagacha', '15–29 ta', '30–99 ta', '100 ta va ko‘p'],
     get: (c) => buckets(num(c, /(operats|operasiya|chok turlari|strochk)/, /(\d{1,4})\s?(?:operats|operasiya|strochek|ta chok)/, 1, 3000), [[15, '15 tagacha'], [30, '15–29 ta'], [100, '30–99 ta']], '100 ta va ko‘p') },

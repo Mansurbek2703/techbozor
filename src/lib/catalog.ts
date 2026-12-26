@@ -7,7 +7,9 @@ import { query, tx } from './db';
 import { normText } from './search-quality';
 import { getMarketCategory, detectMarketCategory, MARKET_CATEGORIES, type MarketCategory } from './specialties';
 import type { SerpProductItem } from './serpapi';
+import { parseQueryType } from './appliances';
 import { badOfferLink } from './offer-link';
+import { filterBrand, OTHER_BRAND } from '@/components/product/brand';
 import { runInTurns, sharedResult } from './chunked';
 
 /** Bazadagi narx shu muddatdan eski bo'lsa qidiruvda ko'rsatilmaydi */
@@ -182,6 +184,9 @@ export function rowToItem(r: any, region?: string): SerpProductItem {
   } as SerpProductItem;
 }
 
+/** Tur nomi bazadagi toifadan farq qiladiganlar */
+const CATEGORIES_OF: Record<string, string[]> = { hob: ['electric_stove', 'gas_stove'], stove: ['gas_stove', 'electric_stove'], vacuum: ['vacuum', 'robot_vacuum'] };
+
 /**
  * So'rov bo'yicha bazadagi yangi takliflar. Barcha so'zlar taklif matnida (sarlavha + brend + toifa kalitlari) bo'lishi shart.
  * Faqat manzili bor takliflar qaytadi (xaridor do'kon sahifasiga o'ta olishi kerak).
@@ -190,21 +195,24 @@ export async function searchCatalogOffers(raw: string, opts: { limit?: number; r
   const tokens = catalogTokens(raw);
   if (tokens.length === 0) return [];
   const limit = Math.min(600, opts.limit ?? 80);
+  // Texnika turi aniq bo'lsa toifasi bo'yicha ham topiladi: "suv isitish qozoni" deb so'ralganda sarlavhada bu so'zlar bo'lmasligi mumkin
+  const asked = parseQueryType(raw);
+  const cats = asked.type?.household && !asked.accessory ? CATEGORIES_OF[asked.type.key] || [asked.type.key] : [];
   const rows = await query(
     `SELECT id,title,store,price,url,image,brand,ai_found,last_seen
        FROM catalog_offers
-      WHERE search_text LIKE ALL($1::text[])
+      WHERE (search_text LIKE ALL($1::text[]) OR (category_key = ANY($4::text[]) AND search_text LIKE ALL($5::text[])))
         AND url <> '' AND url !~* '^https?://([^/]+\\.)?zoodmall\\.'
         AND last_seen > now() - make_interval(days => $2::int)
       ORDER BY ai_found, price
       LIMIT $3`,
-    [tokens.map(like), CATALOG_FRESH_DAYS, limit * 2]
+    [tokens.map(like), CATALOG_FRESH_DAYS, limit * 2, cats, catalogTokens(asked.rest.join(' ')).map(like)]
   );
   return rows.filter((r: any) => !badOfferLink({ url: r.url, title: r.title, aiFound: r.ai_found })).slice(0, limit).map((r: any) => rowToItem(r, opts.region));
 }
 
 export interface ClarifyGroup {
-  id: 'brand' | 'size' | 'budget' | 'type';
+  id: 'brand' | 'size' | 'budget' | 'type' | 'kind';
   label: string;
   options: Array<{ label: string; query: string }>;
 }
@@ -253,6 +261,7 @@ export async function buildClarification(raw: string, known: { brand?: string | 
   const base = raw.replace(/\s+/g, ' ').trim();
   let stats: any = null;
   let brandRows: any[] = [];
+  let brandNames: string[] = [];
   try {
     const bad = await badOfferIds();
     [stats] = await query(
@@ -263,18 +272,29 @@ export async function buildClarification(raw: string, known: { brand?: string | 
       [cat.key, CATALOG_FRESH_DAYS, bad]
     );
     brandRows = await query(
-      `SELECT max(brand) AS brand, count(*)::int AS n FROM catalog_offers
-        WHERE category_key=$1 AND brand <> '' AND last_seen > now() - make_interval(days => $2::int) AND id <> ALL($3::bigint[])
-        GROUP BY lower(brand) ORDER BY n DESC LIMIT 10`,
+      `SELECT brand, title FROM catalog_offers
+        WHERE category_key=$1 AND last_seen > now() - make_interval(days => $2::int) AND id <> ALL($3::bigint[]) LIMIT 3000`,
       [cat.key, CATALOG_FRESH_DAYS, bad]
     );
+    // Bazada brend ustuni bo'sh qolgan takliflar ham hisobga olinadi: brend nomidan aniqlanadi
+    const count = new Map<string, number>();
+    for (const r of brandRows) {
+      const seen = filterBrand(r.title);
+      const name = seen !== OTHER_BRAND ? seen : String(r.brand || '').trim();
+      if (name) count.set(name, (count.get(name) || 0) + 1);
+    }
+    brandNames = Array.from(count.entries()).sort((a, b) => b[1] - a[1]).map(([name]) => name);
   } catch {
     /* baza hali to'ldirilmagan yoki jadval yo'q — ma'lum brendlar bilan davom etamiz */
   }
   const groups: ClarifyGroup[] = [];
+  // "Suv isitish qozoni" deganda kimdir uyni isitadigan kotyolni, kimdir oddiy suv isitgichni nazarda tutadi
+  if (cat.key === 'boiler' && /\bsuv\b/.test(normText(raw))) {
+    groups.push({ id: 'kind', label: 'Qaysi biri', options: [{ label: 'Isitish qozoni (kotyol)', query: 'isitish qozoni' }, { label: 'Suv isitgich (boyler)', query: 'suv isitgich' }] });
+  }
   if (!known.brand) {
-    const brands = brandRows.length >= 3 ? brandRows.map((r) => String(r.brand)) : cat.brands;
-    if (brands.length) groups.push({ id: 'brand', label: 'Brend', options: brands.slice(0, 10).map((b) => ({ label: b, query: `${b} ${base}` })) });
+    const brands = brandNames.length >= 3 ? brandNames : cat.brands;
+    if (brands.length) groups.push({ id: 'brand', label: 'Brend', options: brands.slice(0, 12).map((b) => ({ label: b, query: `${b} ${base}` })) });
   }
   const size = SIZE_OPTIONS[cat.key];
   if (size && !known.hasSize) groups.push({ id: cat.key === 'tv' || cat.key === 'monitor' ? 'size' : 'type', label: size.label, options: size.options.map(([label, add]) => ({ label, query: `${base} ${add}` })) });
@@ -286,7 +306,7 @@ export async function buildClarification(raw: string, known: { brand?: string | 
   if (groups.length === 0) return null;
   return {
     question: `Qanday ${cat.label.toLowerCase().replace(/lar(i)?$/, '')} kerak? Aniqlashtirsangiz, mosroq takliflar chiqadi.`,
-    market: n >= 12 ? `Bazada ${n} ta taklif · ${stats.brands} brend · ${stats.stores} do‘kon · ${mln(Number(stats.lo))}–${mln(Number(stats.hi))} mln so‘m` : null,
+    market: n >= 12 ? `Bazada ${n} ta taklif · ${brandNames.length || stats.brands} brend · ${stats.stores} do‘kon · ${mln(Number(stats.lo))}–${mln(Number(stats.hi))} mln so‘m` : null,
     groups,
   };
 }
@@ -420,7 +440,11 @@ export async function seedTasks(): Promise<number> {
     tasks.push({ kind: 'brands', categoryKey: c.key, priority: 10 + ci });
     tasks.push({ kind: 'sweep', categoryKey: c.key, query: c.query, priority: 10 + ci });
     // Avval barcha toifalarning 1-brendi, keyin 2-brendi ... — byudjet erta tugasa ham baza keng qamrovli bo'ladi
-    c.brands.forEach((b, bi) => tasks.push({ kind: 'models', categoryKey: c.key, brand: b, priority: 100 + bi * 100 + ci }));
+    c.brands.forEach((b, bi) => {
+      tasks.push({ kind: 'models', categoryKey: c.key, brand: b, priority: 100 + bi * 100 + ci });
+      // Do'konlarning o'z qidiruvi: AI sarflamaydi, shuning uchun har brend + toifa alohida so'raladi
+      tasks.push({ kind: 'sweep', categoryKey: c.key, brand: b, query: `${b} ${c.query}`, priority: 40 + bi });
+    });
   });
   return enqueueTasks(tasks);
 }

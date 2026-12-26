@@ -1,4 +1,5 @@
 import { classifyTitle, parseQueryType, typeAccepts } from './appliances';
+import { filterBrand, OTHER_BRAND } from '@/components/product/brand';
 import { latin } from './text-normalize';
 import { withBreaker } from './circuit-breaker';
 export interface PriceInsightData {
@@ -1431,8 +1432,9 @@ function isRelevantDirectMatch(title: string, query: string, catKey: string): bo
         const next = wanted.rest[i + 1] || '';
         const isSize = /^\d+(\.\d+)?$/.test(w) && /^(kg|l|litr|dyuym|duym|gb|sm|vt|kvt|btu|m2|kv)/.test(next);
         const isCode = /\d/.test(w) && !isSize && !/^\d+(kg|l|litr|gb|sm|vt|btu)$/.test(w);
-        const isBrand = QUERY_BRANDS.test(w);
-        return (!isCode && !isBrand) || flat.includes(w.replace(/[^a-z0-9]/g, ''));
+        const brand = filterBrand(w);
+        const isBrand = QUERY_BRANDS.test(w) || brand !== OTHER_BRAND;
+        return (!isCode && !isBrand) || flat.includes(w.replace(/[^a-z0-9]/g, '')) || (brand !== OTHER_BRAND && filterBrand(title) === brand);
       });
     }
   }

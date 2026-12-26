@@ -12,7 +12,7 @@ const tsconfig = path.join(out, 'tsconfig.json');
 fs.writeFileSync(tsconfig, JSON.stringify({
   compilerOptions: { outDir: path.join(out, 'js'), rootDir: path.join(root, 'src'), module: 'commonjs', target: 'es2020', skipLibCheck: true,
     esModuleInterop: true, resolveJsonModule: true, jsx: 'react-jsx', baseUrl: root, paths: { '@/*': ['src/*'] }, typeRoots: [path.join(root, 'node_modules', '@types')] },
-  files: ['search-quality', 'llm', 'circuit-breaker', 'appliances', 'smart-filters', 'title-facts', 'product-specs', 'serpapi', 'model-code', 'offer-link', 'page-text', 'anthropic'].map((f) => path.join(root, 'src', 'lib', `${f}.ts`)),
+  files: ['search-quality', 'llm', 'circuit-breaker', 'appliances', 'smart-filters', 'title-facts', 'specialties', 'product-specs', 'serpapi', 'model-code', 'offer-link', 'page-text', 'anthropic'].map((f) => path.join(root, 'src', 'lib', `${f}.ts`)),
 }));
 execFileSync(process.execPath, [path.join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', tsconfig], { stdio: 'inherit' });
 // Kompilyatsiya qilingan kodda '@/…' yo'llari shu papkaga qaratiladi
@@ -39,6 +39,33 @@ test('samsung a15: Ozon kategoriyasi (15 so‘m), g‘ilof va kategoriya sahifal
   assert.strictEqual(r.items.length, 3, JSON.stringify(r.stats));
   assert(!titles.some((t) => /G'ilof|Самсунг А15 смартфон/.test(t)));
   assert(r.stats.dropped.aksessuar === 1 && r.stats.dropped.narx_yaroqsiz === 1 ? true : r.stats.dropped.mahsulot_emas_sahifa >= 0);
+});
+
+test('brendlar: boshqacha yozilgan va yangi brendlar taniladi, katalogda har bir maishiy texnikaning brendlari bor', () => {
+  const { filterBrand, detectBrand, OTHER_BRAND } = require(path.join(out, 'js', 'components', 'product', 'brand.js'));
+  for (const [title, brand] of [['Швейная машина Чайка 134', 'Chayka'], ['Бытовой однокамерный холодильник "Мidea" MDRD168', 'Midea'], ['Стиральная машина "Веkо WSRE 7512"', 'Beko'],
+    ['Toster Russell Hobbs 22601', 'Russell Hobbs'], ['Go`sht maydalagich Aksion M12.11', 'Aksion'], ['Холодильник двухкамерный AVL-RF 65 WR', 'Avalon'], ['Пылесос ART VCC 0120', 'Artel'],
+    ['Робот-пылесос Trouver E10', 'Trouver'], ['Тепловентилятор Fan Heater', OTHER_BRAND]]) assert.strictEqual(filterBrand(title), brand, title);
+  // Saqlangan parametrlar kaliti shu ro'yxatga bog'liq: yangi brendlar bu yerga tushmasligi kerak
+  assert.strictEqual(detectBrand('Газовый котел Navien Deluxe S 13K'), OTHER_BRAND);
+  const { CATALOG_TREE } = lib('specialties');
+  for (const g of CATALOG_TREE) for (const i of g.items) {
+    if (g.id === 'electronics') continue;
+    assert(i.brands.length >= 5, `${i.key}: ${i.brands.length} ta brend`);
+    assert.strictEqual(new Set(i.brands).size, i.brands.length, i.key);
+    for (const b of i.brands) assert.strictEqual(filterBrand(`${b} ${i.query}`), b, `${i.key}: ${b}`);
+  }
+  const intent = q.ruleIntent('Chayka tikuv mashinasi');
+  const r = q.assessResults([it('Швейная машина Чайка 134', 1500000, 'Olcha', 'https://olcha.uz/ru/product/view/chayka-134'), it('Tikuv mashinasi Janome 1522', 2100000, 'Olcha', 'https://olcha.uz/ru/product/view/janome-1522')], intent, 'Chayka tikuv mashinasi');
+  assert.deepStrictEqual(r.items.map((x) => x.title), ['Швейная машина Чайка 134']);
+});
+
+test('suv isitish qozoni: xato yozilganda ham kotyol chiqadi, suv isitgich o‘z turida qoladi', () => {
+  for (const [text, type] of [['suv istish qozoni', 'boiler'], ['suv isitish qozoni', 'boiler'], ['isitish qozoni', 'boiler'], ['suv isitgich', 'water_heater'], ['suv isitish', 'water_heater'], ['boyler', 'water_heater']])
+    assert.strictEqual(q.ruleIntent(text).applianceKey, type, text);
+  const { classifyTitle } = lib('appliances');
+  assert.strictEqual(classifyTitle('Настенный котëл Warmhaus Lawa 32 kwt одноконтурный с приоритетом бойлера.').type.key, 'boiler');
+  assert(lib('title-facts').factsFromTitle('ГАЗОВЫЙ КОТЕЛ ДВУХКОНТУРНЫЙ 30kw CASELA').some((r) => r.label === 'Quvvat' && r.value === '30 kVt'));
 });
 
 test('model bo‘yicha qidiruv: turi do‘kon sarlavhalaridan olinadi, boshqa modelning arzon narxi chiqmaydi', () => {
