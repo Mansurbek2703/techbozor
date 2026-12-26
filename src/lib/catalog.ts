@@ -8,6 +8,7 @@ import { normText } from './search-quality';
 import { getMarketCategory, detectMarketCategory, MARKET_CATEGORIES, type MarketCategory } from './specialties';
 import type { SerpProductItem } from './serpapi';
 import { parseQueryType } from './appliances';
+import { storePagesOf } from './store-pages';
 import { badOfferLink } from './offer-link';
 import { filterBrand, OTHER_BRAND } from '@/components/product/brand';
 import { runInTurns, sharedResult } from './chunked';
@@ -439,6 +440,7 @@ export async function seedTasks(): Promise<number> {
   MARKET_CATEGORIES.forEach((c, ci) => {
     tasks.push({ kind: 'brands', categoryKey: c.key, priority: 10 + ci });
     tasks.push({ kind: 'sweep', categoryKey: c.key, query: c.query, priority: 10 + ci });
+    for (const page of storePagesOf(c.key)) tasks.push({ kind: 'sweep', categoryKey: c.key, query: `sahifa:${page}`, priority: 5 });
     // Avval barcha toifalarning 1-brendi, keyin 2-brendi ... — byudjet erta tugasa ham baza keng qamrovli bo'ladi
     c.brands.forEach((b, bi) => {
       tasks.push({ kind: 'models', categoryKey: c.key, brand: b, priority: 100 + bi * 100 + ci });

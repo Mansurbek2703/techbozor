@@ -12,7 +12,7 @@ const tsconfig = path.join(out, 'tsconfig.json');
 fs.writeFileSync(tsconfig, JSON.stringify({
   compilerOptions: { outDir: path.join(out, 'js'), rootDir: path.join(root, 'src'), module: 'commonjs', target: 'es2020', skipLibCheck: true,
     esModuleInterop: true, resolveJsonModule: true, jsx: 'react-jsx', baseUrl: root, paths: { '@/*': ['src/*'] }, typeRoots: [path.join(root, 'node_modules', '@types')] },
-  files: ['search-quality', 'llm', 'circuit-breaker', 'appliances', 'smart-filters', 'title-facts', 'specialties', 'product-specs', 'serpapi', 'model-code', 'offer-link', 'page-text', 'anthropic', 'adviser'].map((f) => path.join(root, 'src', 'lib', `${f}.ts`)),
+  files: ['search-quality', 'llm', 'circuit-breaker', 'appliances', 'smart-filters', 'title-facts', 'specialties', 'store-pages', 'product-specs', 'serpapi', 'model-code', 'offer-link', 'page-text', 'anthropic', 'adviser'].map((f) => path.join(root, 'src', 'lib', `${f}.ts`)),
 }));
 execFileSync(process.execPath, [path.join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', tsconfig], { stdio: 'inherit' });
 // Kompilyatsiya qilingan kodda '@/…' yo'llari shu papkaga qaratiladi
@@ -45,7 +45,7 @@ test('brendlar: boshqacha yozilgan va yangi brendlar taniladi, katalogda har bir
   const { filterBrand, detectBrand, OTHER_BRAND } = require(path.join(out, 'js', 'components', 'product', 'brand.js'));
   for (const [title, brand] of [['Швейная машина Чайка 134', 'Chayka'], ['Бытовой однокамерный холодильник "Мidea" MDRD168', 'Midea'], ['Стиральная машина "Веkо WSRE 7512"', 'Beko'],
     ['Toster Russell Hobbs 22601', 'Russell Hobbs'], ['Go`sht maydalagich Aksion M12.11', 'Aksion'], ['Холодильник двухкамерный AVL-RF 65 WR', 'Avalon'], ['Пылесос ART VCC 0120', 'Artel'],
-    ['Робот-пылесос Trouver E10', 'Trouver'], ['Тепловентилятор Fan Heater', OTHER_BRAND]]) assert.strictEqual(filterBrand(title), brand, title);
+    ['Робот-пылесос Trouver E10', 'Trouver'], ['Телевизор KÖNNEN 32KN100HS', 'Konnen'], ['Кондиционер PRMFR-12SNR1-INV/2S', 'Premier'], ['Тепловентилятор Fan Heater', OTHER_BRAND]]) assert.strictEqual(filterBrand(title), brand, title);
   // Saqlangan parametrlar kaliti shu ro'yxatga bog'liq: yangi brendlar bu yerga tushmasligi kerak
   assert.strictEqual(detectBrand('Газовый котел Navien Deluxe S 13K'), OTHER_BRAND);
   const { CATALOG_TREE } = lib('specialties');
@@ -58,6 +58,17 @@ test('brendlar: boshqacha yozilgan va yangi brendlar taniladi, katalogda har bir
   const intent = q.ruleIntent('Chayka tikuv mashinasi');
   const r = q.assessResults([it('Швейная машина Чайка 134', 1500000, 'Olcha', 'https://olcha.uz/ru/product/view/chayka-134'), it('Tikuv mashinasi Janome 1522', 2100000, 'Olcha', 'https://olcha.uz/ru/product/view/janome-1522')], intent, 'Chayka tikuv mashinasi');
   assert.deepStrictEqual(r.items.map((x) => x.title), ['Швейная машина Чайка 134']);
+});
+
+test('do‘kon toifa sahifalari: Texnomart va Idea kartochkalaridan nomi, narxi va manzili o‘qiladi', () => {
+  const { readTexnomart, readIdea, storePagesOf } = lib('store-pages');
+  const item = (n, name, price, stock) => `{"@type":"ListItem","position":${n},"item":{"@type":"Product","name":"${name}","category":"Духовки","sku":${n},"url":"https://texnomart.uz/ru/product/detail/${n}","offers":{"@type":"Offer","availability":"https://schema.org/${stock}","priceCurrency":"UZS","price":${price}},"image":"https://mini-io-api.texnomart.uz/${n}.webp"}}`;
+  assert.deepStrictEqual(readTexnomart(`<script>{"itemListElement":[${item(94692, 'Духовой шкаф Hansa \\"BOES\\"', 5465000, 'InStock')},${item(2, 'Yo‘q', 100, 'OutOfStock')}]}</script>`),
+    [{ title: 'Духовой шкаф Hansa "BOES"', price: 5465000, url: 'https://texnomart.uz/ru/product/detail/94692/', image: 'https://mini-io-api.texnomart.uz/94692.webp' }]);
+  // Oylik to'lov (391 500) narx deb olinmaydi
+  assert.deepStrictEqual(readIdea('<div class="group/product relative"><img src="/_next/image?url=https%3A%2F%2Fapi.idea.uz%2Fa.png&amp;w=32"/><a class="font-semibold line-clamp-2 grow" href="/product/10740-loretto-lbo">Духовой шкаф Loretto LBO</a><div class="flex-center font-bold text-white">391 500 сум<!-- --> х <!-- -->6 мес</div><div class="font-bold leading-none text-xs">2 349 000 сум</div></div>'),
+    [{ title: 'Духовой шкаф Loretto LBO', price: 2349000, url: 'https://idea.uz/product/10740-loretto-lbo', image: 'https://api.idea.uz/a.png' }]);
+  assert(storePagesOf('oven').includes('texnomart:duhovki'));
 });
 
 test('suv isitish qozoni: xato yozilganda ham kotyol chiqadi, suv isitgich o‘z turida qoladi', () => {

@@ -81,7 +81,7 @@ const MORE_BRANDS: Array<[string, RegExp]> = [
 const SPELLED: Array<[string, RegExp]> = [
   ['Karcher', /k[aä]rcher|керхер/], ['DeLonghi', /de.?longhi/], ['Gefest', /гефест/], ['Chayka', /чайка|shayka|chajka/], ['Jack', /(^|\s)jk-/],
   ['Russell Hobbs', /russell?\s?hobbs/], ['Number One', /number\s?one/], ['Green Lion', /green\s?lion/],
-  ['Aksion', /аксион/], ['Resanta', /ресанта/], ['Atlant', /атлант/],
+  ['Aksion', /аксион/], ['Konnen', /können/], ['Premier', /(^|\s)prm[a-z]*-?\d/], ['Resanta', /ресанта/], ['Atlant', /атлант/],
   ['Artel', /(^|\s)art[ -](vcc|md|mg|bl|si)[ -]/], ['Avalon', /(^|\s)avl-/], ['Shivaki', /(^|\s)shiv-/],
 ];
 /** Lotin brendning bir-ikki harfi kirillcha terilgan e'lonlar: "Мidea", "Веkо", "Нofmann" */

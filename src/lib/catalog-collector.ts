@@ -16,6 +16,7 @@ import { getMarketCategory, MARKET_CATEGORIES, type MarketCategory } from './spe
 import { parseJsonLoose } from './llm';
 import { normText, ruleIntent, assessResults } from './search-quality';
 import { searchLocalProducts, ALLOWED_ECOMMERCE_STORES, type SerpProductItem } from './serpapi';
+import { pageQuery, readStorePage } from './store-pages';
 import { UZ_STORE_DOMAINS } from './uz-market';
 import { getAnthropicModel } from './anthropic';
 
@@ -259,6 +260,13 @@ async function doPrices(task: CatalogTask, cat: MarketCategory) {
 }
 
 async function doSweep(task: CatalogTask, cat: MarketCategory) {
+  // "sahifa:texnomart:duhovki" — do'konning toifa sahifasi
+  if (task.query.startsWith('sahifa:')) {
+    const page = task.query.slice(7);
+    const items = await readStorePage(page);
+    const saved = await saveStoreItems(items, cat, { query: pageQuery(page, cat.query) });
+    return { result: { found: items.length, saved } };
+  }
   const items = await searchLocalProducts(task.query, undefined, 'Toshkent', [], { webFallback: false });
   const saved = await saveStoreItems(items, cat, { brand: task.brand || undefined, query: task.query });
   return { result: { found: items.length, saved } };

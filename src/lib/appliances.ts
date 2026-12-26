@@ -29,7 +29,7 @@ const T = (key: string, label: string, uz: string, ru: string, minPrice: number,
 export const APPLIANCES: ApplianceType[] = [
   T('fridge', 'Muzlatgich', 'muzlatgich', 'холодильник', 900_000,
     ['muzlatgich', 'muzlatkich', 'sovutgich', 'sovutkich', 'sovitgich', 'xolodilnik', 'holodilnik', 'refrigerator', 'fridge', 'side by side'], /\b(pro(ts|s)essor|noutbuk|avto|kosmetik)/),
-  T('freezer', 'Muzlatkich kamera', 'muzlatkich kamera', 'морозильная камера', 900_000,
+  T('freezer', 'Muzlatkich kamera', 'muzlatkich kamera', 'морозильник', 900_000,
     ['muzlatkich kamera', 'muzlatgich kamera', 'muzlatish kamera', 'morozilnik', 'morozilka', 'morozilnaya', 'morozilniy', 'freezer', 'lar morozil', 'lar muzlatgich', 'lar muzlatkich']),
   T('washing', 'Kir yuvish mashinasi', 'kir yuvish mashinasi', 'стиральная машина', 500_000,
     ['kir yuvish', 'kir yuvadigan', 'kir mashina', 'stiraln', 'stiralka', 'washing machine'], /\b(poroshok|poroshki|kukun|persil|ariel)/),
@@ -228,7 +228,7 @@ const RU_WORDS = [
 /** Lug'atdagi so'zga o'xshash, lekin boshqa ma'noli to'g'ri so'zlar — tuzatilmaydi */
 const PROTECTED = new Set(
   ('media plitka plitkasi mashinka mashinkasi tester konverter konditer kompressor termostat radiator konvektor kombayn kitob kamin kampir kolonna kolonki quvish quruq printsip robotlar '
-    + 'sovun sovuq isitish maydon telefonga choyshab qahvarang monitoring elektrod elektron elektronika elektrik teplovizor motor bosh boshqa artikul tikuvchi muzqaymoq muzlatish yuvinish yuvgich').split(' ').map(phonetic)
+    + 'sovun sovuq isitish maydon telefonga choyshab qahvarang monitoring elektrod elektron elektronika elektrik teplovizor motor bosh boshqa artikul tikuvchi muzqaymoq muzlatish yuvinish yuvgich духовой духовая духовые').split(' ').map(phonetic)
 );
 const VOCAB: Array<{ k: string; out: string }> = [...UZ_WORDS, ...RU_WORDS].map((w) => ({ k: phonetic(w), out: w }));
 const KNOWN = new Set(VOCAB.map((v) => v.k));
