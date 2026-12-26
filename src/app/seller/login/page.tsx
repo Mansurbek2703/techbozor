@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { markReplace } from '@/lib/back-stack';
 import { Store, Lock, User, ArrowRight, AlertCircle } from 'lucide-react';
 import { loadSellerSession, saveSellerSession, telegramSellerLogin } from '@/lib/seller-client';
 
@@ -17,7 +18,10 @@ export default function SellerLoginPage() {
     const tryTelegramAutoLogin = async () => {
       if (typeof window === 'undefined') return;
       (window as any).Telegram?.WebApp?.ready?.();
-      if (loadSellerSession() || (await telegramSellerLogin())) router.push('/seller/dashboard');
+      if (loadSellerSession() || (await telegramSellerLogin())) {
+        markReplace();
+        router.replace('/seller/dashboard');
+      }
     };
     tryTelegramAutoLogin();
   }, [router]);
@@ -41,7 +45,8 @@ export default function SellerLoginPage() {
       const data = await res.json();
       if (data.success && data.data && data.token) {
         saveSellerSession({ seller: data.data, token: data.token });
-        router.push('/seller/dashboard');
+        markReplace();
+        router.replace('/seller/dashboard');
       } else {
         setError(data.error || 'Login yoki parol noto‘g‘ri');
       }
@@ -54,7 +59,7 @@ export default function SellerLoginPage() {
 
 
   return (
-    <div className="min-h-[80vh] flex items-center justify-center px-4 py-12">
+    <div className="min-h-[calc(var(--app-h)*0.8)] flex items-center justify-center px-4 py-12">
       <div className="w-full max-w-md bg-white rounded-3xl p-6 sm:p-8 border border-brand-100 shadow-2xl space-y-6">
         <div className="text-center space-y-2">
           <div className="w-14 h-14 rounded-2xl gradient-copper-header text-white flex items-center justify-center mx-auto shadow-lg shadow-brand-500/25">

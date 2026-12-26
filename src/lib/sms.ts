@@ -1,5 +1,6 @@
 import { PurchaseRequest, Offer } from '@/types';
 import { addSMSLog, getMatchingSellersForRequest, markRequestNotified } from './storage';
+import { offerForBuyer } from './offer-privacy';
 import { sendTelegramMessage, escapeHtml, getAppUrl } from './config';
 
 export const APP_BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://savdo.mcode.uz';
@@ -40,13 +41,15 @@ export async function notifySellersAboutNewRequest(request: PurchaseRequest): Pr
 
 /**
  * Sotuvchi taklif yuborganda xaridorga SMS yuborish:
- * «Sizning talabingizga yangi taklif: Samsung Smart TV — 4 800 000 so‘m. Batafsil: [havola]»
+ * «Sizning so'rovingizga yangi taklif: Samsung Smart TV — 4 800 000 so‘m. Batafsil: [havola]»
  */
 export async function notifyBuyerAboutNewOffer(offer: Offer, request: PurchaseRequest): Promise<void> {
   const priceFormatted = offer.price.toLocaleString('uz-UZ') + ' so‘m';
   const link = `${APP_BASE_URL}/request/${request.id}`;
+  // Sotuvchi nomi xaridorga faqat taklif qabul qilingach ochiladi
+  const { productName } = offerForBuyer(offer, request);
   
-  const smsText = `Sizning talabingizga yangi taklif: ${offer.productName} — ${priceFormatted}. Sotuvchi: ${offer.sellerShopName}. Batafsil ko‘rish: ${link}`;
+  const smsText = `Sizning so‘rovingizga yangi taklif: ${productName} — ${priceFormatted}. Batafsil ko‘rish: ${link}`;
 
   await addSMSLog({
     recipientPhone: request.buyerPhone,

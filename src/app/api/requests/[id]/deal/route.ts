@@ -19,7 +19,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
     }
     const body = await request.json().catch(() => ({}));
     const reqItem = await getRequestById(params.id);
-    if (!reqItem) return NextResponse.json({ success: false, error: 'Talab topilmadi' }, { status: 404 });
+    if (!reqItem) return NextResponse.json({ success: false, error: 'So‘rov topilmadi' }, { status: 404 });
 
     if (body.action === 'seller_code') {
       const auth = await verifySellerRequest(request);
@@ -41,7 +41,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
     if (body.action === 'buyer_confirm') {
       const tg = getTelegramUserFromRequest(request);
       if (!tg || !reqItem.telegramUserId || tg.userId !== reqItem.telegramUserId) {
-        return NextResponse.json({ success: false, error: 'Faqat talab egasi tasdiqlay oladi' }, { status: 403 });
+        return NextResponse.json({ success: false, error: 'Faqat so‘rov egasi tasdiqlay oladi' }, { status: 403 });
       }
       const wasConfirmed = Boolean(reqItem.dealConfirmedAt);
       const res = await confirmDealByBuyer(reqItem.id, {
@@ -62,7 +62,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
           ).catch(() => false);
         }
       }
-      return NextResponse.json({ success: true, data: res.request, message: 'Rahmat! Savdo tasdiqlandi.' });
+      return NextResponse.json({ success: true, message: 'Rahmat! Savdo tasdiqlandi.' });
     }
 
     return NextResponse.json({ success: false, error: 'Noto‘g‘ri amal' }, { status: 400 });

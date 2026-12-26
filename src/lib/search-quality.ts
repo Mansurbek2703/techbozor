@@ -6,7 +6,10 @@
  *   4) writeAnalysis   — faqat berilgan haqiqiy ma'lumotlardan qisqa xulosa (o'ylab topmaydi)
  */
 import type { SerpProductItem } from './serpapi';
+import { filterBrand, OTHER_BRAND } from '@/components/product/brand';
+import { classifyTitle, correctQuery, getAppliance, isCarVersion, parseQueryType, typeAccepts, APPLIANCES } from './appliances';
 import { llmComplete, llmCompleteJson } from './llm';
+import { badOfferLink, isListingLink } from './offer-link';
 
 export interface SearchIntent {
   product: string;
@@ -19,6 +22,10 @@ export interface SearchIntent {
   priceMin: number | null;
   priceMax: number | null;
   categoryKey: string | null;
+  /** Texnika turi (appliances.ts kaliti): natijalar aynan shu turda bo'lishi shart */
+  applianceKey?: string | null;
+  /** Imlo xatosi tuzatilgan so'rov (tuzatilmagan bo'lsa null) */
+  correctedQuery?: string | null;
   refinements: string[];
   confidence: number;
   source: 'llm' | 'rule';
@@ -84,7 +91,11 @@ const LISTING_TITLE_RE =
   /(otzyv|sotib oling|sotib olish|narxlari|so'mdan|marketpleys|internet[- ]?do'kon|internet[- ]?magazin|kupit v|ceny na|tseny na|yandex market$|katalog|mavjud yo'q|eksklyuziv tovarlar|muddatli to'lovga sotib|arzon narxlardagi)/;
 const DIRECT_PROVIDERS = new Set(['local_sellers', 'olcha', 'asaxiy', 'maxprofit', 'glotr', 'alif', 'catalog']);
 
+/** Yopilgan do'konlar: havolalari endi begona saytga olib boradi */
+const CLOSED_STORE = /^https?:\/\/([^/]+\.)?zoodmall\./i;
+
 function isListingPage(item: SerpProductItem): boolean {
+  if (CLOSED_STORE.test(String(item.link || ''))) return true;
   const link = String(item.link || '');
   if (link.startsWith('tel:')) return false;
   const provider = (item as any).provider as string | undefined;
@@ -96,7 +107,8 @@ function isListingPage(item: SerpProductItem): boolean {
   } catch {
     return true;
   }
-  if (LISTING_URL_RE.test(link)) return true;
+  if (LISTING_URL_RE.test(link) || isListingLink(link)) return true;
+  if (provider === 'claude-web' && badOfferLink({ url: link, title: item.title, aiFound: true })) return true;
   return LISTING_TITLE_RE.test(normText(item.title));
 }
 
@@ -106,17 +118,28 @@ const STOP = new Set(
 const BRANDS =
   /\b(samsung|apple|iphone|macbook|xiaomi|redmi|poco|honor|huawei|realme|oppo|vivo|tecno|infinix|lenovo|asus|acer|hp|dell|msi|lg|artel|shivaki|hofmann|ziffler|midea|haier|hisense|gree|beko|bosch|indesit|sony|philips|tefal|braun|dyson|premier|avalon|roison|vitek|polaris|redmond|immer|goodwell)\b/;
 
-export function ruleIntent(raw: string): SearchIntent {
+export function ruleIntent(original: string): SearchIntent {
+  const fix = correctQuery(original);
+  const raw = fix.query;
+  const parsed = parseQueryType(raw);
   const n = normText(raw);
   const words = n.split(' ').filter((w) => w.length >= 2 && !STOP.has(w));
-  const brand = (n.match(BRANDS) || [])[1] || null;
-  const wantsAccessory = ACCESSORY_RE.test(n) || /\b(laminat|plenka|chexol|g'ilof|qopqoq)\b/.test(n);
+  const shown = filterBrand(raw);
+  const brand = (n.match(BRANDS) || [])[1] || (shown !== OTHER_BRAND ? shown.toLowerCase() : null);
+  const wantsAccessory = parsed.accessory || ACCESSORY_RE.test(n) || /\b(laminat|plenka|chexol|g'ilof|qopqoq)\b/.test(n);
   return {
     product: words.join(' ') || n,
     brand,
     model: null,
-    queries: [raw.trim()],
-    requiredTerms: words.slice(0, 3).map((w) => [w]),
+    queries: parsed.type && !wantsAccessory && !/[а-яё]/i.test(raw)
+      ? [raw.trim(), [parsed.type.ru, ...parsed.rest.filter((w) => !STOP.has(w))].join(' ')]
+      : [raw.trim()],
+    applianceKey: wantsAccessory ? null : parsed.type?.key || null,
+    correctedQuery: fix.corrected ? raw : null,
+    // Maishiy texnikada tur sarlavhadan aniqlanadi (o'zbek/rus farqsiz) — majburiy so'zlar faqat model kodlari
+    requiredTerms: parsed.type?.household && !wantsAccessory
+      ? parsed.rest.filter((w) => /[a-z]/.test(w) && /\d{2,}/.test(w) && !/^\d+(kg|l|litr|gb|sm|vt|btu)$/.test(w)).slice(0, 2).map((w) => [w])
+      : words.slice(0, 3).map((w) => [w]),
     excludeTerms: [],
     wantsAccessory,
     priceMin: null,
@@ -133,7 +156,8 @@ const intentCache = new Map<string, { at: number; v: SearchIntent }>();
 const INTENT_TTL = 6 * 3600e3;
 
 const INTENT_PROMPT = `You are a shopping-intent parser for an Uzbekistan price-comparison app (stores: Olcha, Asaxiy, Uzum, Texnomart, MediaPark, Idea).
-The user writes in Uzbek (Latin or Cyrillic) or Russian, often vaguely ("telefon sotib olmoqchiman").
+The user writes in Uzbek (Latin or Cyrillic) or Russian, often vaguely ("telefon sotib olmoqchiman") and very often with typos ("muzlagich" = "muzlatgich", "kanditsaner" = "konditsioner"). Always understand the intended product and use the correct spelling in every output field.
+The app's main business is household appliances: when a word can mean an appliance or something else, prefer the appliance.
 Return ONLY a JSON object:
 {
  "product": short Uzbek Latin name of the product type the user wants,
@@ -145,18 +169,22 @@ Return ONLY a JSON object:
  "price_min_som": typical lowest new retail price in Uzbekistan in UZS for what the user asks (integer) or null,
  "price_max_som": typical highest new retail price in Uzbekistan in UZS or null,
  "category_key": one of ["telefon","noutbuk","televizor","muzlatgich","kir_yuvish","konditsioner","changyutgich","elektr_choynak","mikroto'lqinli","gaz_plita","kiyim","poyabzal","aksessuar","boshqa"],
- "refinements": 3-4 short Uzbek chips to narrow the search (memory, size, budget, brand),
+ "appliance_key": the exact product type if the user wants the device itself (not a part, cleaner or accessory for it), one of [${APPLIANCES.map((a) => `"${a.key}"`).join(',')}], else null,
+ "refinements": 3-4 short Uzbek chips with CONCRETE values that narrow this product (e.g. "charm", "42 o‘lcham", "qora"); never bare attribute names like "o‘lcham", "rang", "katta",
  "confidence": 0..1 how sure you are what the user wants
 }`;
 
-export async function analyzeIntent(raw: string): Promise<SearchIntent> {
-  const key = normText(raw);
+const VAGUE_CHIP = /^(o'?lcham\w*|rang\w*|katta|kichik|narx\w*|brend\w*|hajm\w*|xotira|byudjet|budjet|model\w*|sifat\w*|quvvat\w*|tur|turi)$/;
+
+export async function analyzeIntent(original: string): Promise<SearchIntent> {
+  const raw = correctQuery(original).query;
+  const key = normText(original);
   const hit = intentCache.get(key);
   if (hit && Date.now() - hit.at < INTENT_TTL) return hit.v;
-  const fallback = ruleIntent(raw);
+  const fallback = ruleIntent(original);
   const r = await llmCompleteJson<any>({
     temperature: 0,
-    maxTokens: 400,
+    maxTokens: 500,
     timeoutMs: 6000,
     messages: [
       { role: 'system', content: INTENT_PROMPT },
@@ -173,18 +201,27 @@ export async function analyzeIntent(raw: string): Promise<SearchIntent> {
   let priceMin = num(d.price_min_som);
   let priceMax = num(d.price_max_som);
   if (priceMin && priceMax && priceMin > priceMax) [priceMin, priceMax] = [priceMax, priceMin];
+  const wantsAccessory = Boolean(d.wants_accessory) || fallback.wantsAccessory;
+  // So'rovdagi so'zdan aniqlangan tur AI taxminidan ustun; AI faqat tur so'zi yo'q bo'lsa yordam beradi ("rb37a5200")
+  const applianceKey = wantsAccessory ? null : fallback.applianceKey || getAppliance(d.appliance_key)?.key || null;
+  // AI boshqa texnikani tushungan bo'lsa ("suv isitgich 80 litr" → "muzlatgich"), uning so'z va shartlari ham noto'g'ri: hech biri olinmaydi
+  const guessed = classifyTitle(String(d.product || '')).type;
+  if (fallback.applianceKey && guessed && guessed.key !== fallback.applianceKey && !typeAccepts(fallback.applianceKey, guessed.key) && !typeAccepts(guessed.key, fallback.applianceKey)) return fallback;
+  const llmQueries = strArr(d.queries, 3);
   const v: SearchIntent = {
     product: String(d.product || fallback.product).slice(0, 80),
     brand: d.brand ? String(d.brand).slice(0, 40) : fallback.brand,
     model: d.model ? String(d.model).slice(0, 60) : null,
-    queries: strArr(d.queries, 3).length ? strArr(d.queries, 3) : fallback.queries,
+    queries: llmQueries.length ? llmQueries : fallback.queries,
+    applianceKey,
+    correctedQuery: fallback.correctedQuery,
     requiredTerms: groups.length ? groups : fallback.requiredTerms,
     excludeTerms: strArr(d.exclude_terms, 15).map((x) => x.toLowerCase()),
-    wantsAccessory: Boolean(d.wants_accessory) || fallback.wantsAccessory,
+    wantsAccessory,
     priceMin,
     priceMax,
     categoryKey: d.category_key ? String(d.category_key) : null,
-    refinements: strArr(d.refinements, 4),
+    refinements: strArr(d.refinements, 6).filter((c) => !VAGUE_CHIP.test(normText(c))).slice(0, 4),
     confidence: Math.max(0, Math.min(1, Number(d.confidence) || 0.6)),
     source: 'llm',
   };
@@ -217,6 +254,70 @@ export function alternativeIntent(intent: SearchIntent): SearchIntent | null {
   return { ...intent, model: null, requiredTerms: groups, queries: [q], confidence: Math.min(intent.confidence, 0.5) };
 }
 
+// ---------------------------------------------------------------- 1b) model bo'yicha aniqlik
+/** Model indeksi emas: gaz markasi, o'lcham, miqdor */
+const NOT_MODEL = /^(r(22|32|134a?|290|410a?|600a?)|\d+[a-z']+|\d+x\d+\w*|wifi\d*|ip[x\d]\d|usb\d*|hdmi\d*|h1[0-4])$/;
+const NOT_MODEL_PREFIX = /^(tv|led|qled|oled|lcd|uhd|mi|tcl|aux|ram|ssd|hdd|usb|wifi|btu|ta|va|dan|eng|no|to|do|ot|na|dlya|uy|uchun|smart|full|mini|pro|max|plus|note|seri\w*|gen)$/;
+
+/** So'rovdagi model indeksi, ajratgichsiz: "Artel SE25" → "se25", "artel hs 228" → "hs228". Bo'lmasa null */
+export function queryModelCode(rawQuery: string): string | null {
+  const parsed = parseQueryType(rawQuery);
+  const words = normText(parsed.type ? parsed.rest.join(' ') : rawQuery).split(' ').filter(Boolean);
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (w.length >= 3 && /[a-z]/.test(w) && /\d/.test(w) && !NOT_MODEL.test(w)) return w;
+    const next = words[i + 1] || '';
+    if (/^[a-z]{1,4}$/.test(w) && /^\d{2,5}[a-z]*$/.test(next) && !BRANDS.test(w) && !STOP.has(w) && !NOT_MODEL_PREFIX.test(w) && !NOT_MODEL.test(w + next) && !/^\d+(kg|l|litr\w*|gb|tb|sm|mm|vt|w|btu|hz|gts|mah|dyuym\w*|duym\w*)$/.test(next)) return w + next;
+  }
+  return null;
+}
+
+/** Sarlavhada aynan shu indeks bormi: "SE 25", "SE-25", "SE25K" — ha; "SE250", "P12SP2" ("p12sp" uchun) — yo'q */
+export function titleHasModel(title: string, code: string): boolean {
+  const parts = code.match(/[a-z']+|\d+/g) || [];
+  // "ART-0660" sarlavhalarda "Artel 0660" deb ham yoziladi
+  if (parts[0] === 'art' && parts.length > 1) { parts[1] = `(?:art\\s*)?${parts[1]}`; parts.shift(); }
+  return new RegExp(`(^|[^a-z0-9])${parts.join('\\s*')}(?!\\d)`).test(normText(title)) || new RegExp(`(^|[^a-z])${parts.join('')}(?!\\d)`).test(compact(normText(title)));
+}
+
+/**
+ * Faqat brend va model yozilganda ("Artel SE25") mahsulot turini AI taxmin qiladi va ko'p adashadi (kir yuvish mashinasi
+ * o'rniga muzlatgich). Tur do'konlardagi shu indeksli sarlavhalardan olinadi: ular nima sotayotganini aniq aytadi.
+ */
+export function intentFromTitles(intent: SearchIntent, rawQuery: string, items: SerpProductItem[]): SearchIntent {
+  const code = queryModelCode(rawQuery);
+  if (!code || intent.wantsAccessory || parseQueryType(rawQuery).type) return intent;
+  const brand = brandGroup(intent);
+  const votes = new Map<string, number>();
+  let total = 0;
+  for (const item of items) {
+    if (!titleHasModel(item.title, code)) continue;
+    const n = normText(item.title);
+    if (brand && !brand.some((b) => termMatches(n, compact(n), b))) continue;
+    const cls = classifyTitle(item.title);
+    if (!cls.type || cls.kind === 'accessory') continue;
+    votes.set(cls.type.key, (votes.get(cls.type.key) || 0) + 1);
+    total++;
+  }
+  const top = Array.from(votes).sort((a, b) => b[1] - a[1])[0];
+  if (!top || top[1] < total * 0.6 || top[0] === intent.applianceKey) return intent;
+  const type = getAppliance(top[0]);
+  if (!type) return intent;
+  // AI boshqa turni o'ylagan: uning narx oralig'i, so'zlari va maslahatlari ham o'sha turniki
+  return { ...intent, product: type.uz, applianceKey: type.key, categoryKey: null, requiredTerms: [[code]], excludeTerms: [], priceMin: null, priceMax: null, refinements: [] };
+}
+
+/**
+ * Aniq model so'ralganda: do'konlarda shu modelning o'zi bo'lsa, faqat u qoladi — boshqa modelning arzonroq narxi "eng arzon" bo'lib
+ * chiqmaydi. Birortasi ham bo'lmasa, `exact: false` — ro'yxat o'xshash modellardan iborat va shunday deb aytiladi.
+ */
+export function onlyRequestedModel<T extends { title: string }>(items: T[], rawQuery: string): { items: T[]; exact: boolean | null } {
+  const code = queryModelCode(rawQuery);
+  if (!code) return { items, exact: null };
+  const exact = items.filter((i) => titleHasModel(i.title, code));
+  return exact.length ? { items: exact, exact: true } : { items, exact: false };
+}
+
 // ---------------------------------------------------------------- 2) baholash
 /** Foydalanuvchi brend aytgan bo'lsa (artel muzlatgich, macbook laminat) — brend har doim majburiy */
 function brandGroup(intent: SearchIntent): string[] | null {
@@ -240,8 +341,24 @@ export function requestedSizes(rawQuery: string): string[] {
   const out = new Set<string>();
   const re = /(\d{1,4})\s*(?:dyuym\w*|duym\w*|inch\w*|дюйм[а-яё]*|"|''|″|kg|кг|gb|гб|tb|тб|litr\w*|литр[а-яё]*)(?![a-zа-яё0-9])/gi;
   for (let m = re.exec(q); m; m = re.exec(q)) out.add(m[1]);
+  // Birliksiz yozilgan o'lcham: "samsung televizor 55", "konditsioner 12"
+  if (!out.size) {
+    const type = parseQueryType(rawQuery).type?.key;
+    const ok = type === 'tv' ? (n: number) => n >= 19 && n <= 110 : type === 'ac' ? (n: number) => [7, 9, 12, 18, 24, 30, 36, 48, 60].includes(n) : null;
+    const bare = ok ? q.split(/[\s,]+/).filter((w) => /^\d{1,3}$/.test(w) && ok(Number(w))) : [];
+    if (bare.length === 1) out.add(String(Number(bare[0])));
+  }
   return Array.from(out).slice(0, 3);
 }
+
+const LITRES = /(\d{1,4})\s*(?:litr\w*|литр[а-яё]*|l|л)(?![a-zа-яё0-9])/i;
+/** "muzlatgich 300 litr" → 300; boshqa so'rovda null */
+export const litresAsked = (rawQuery: string): number | null => Number(String(rawQuery || '').match(LITRES)?.[1]) || null;
+/** "muzlatgich 300 litr" → "muzlatgich": hajm sarlavhada kam yoziladi, shuning uchun hajmsiz ham qidiriladi */
+export const withoutLitres = (rawQuery: string): string => String(rawQuery || '').replace(LITRES, ' ').replace(/\s+/g, ' ').trim();
+const TITLE_LITRES = /(\d{1,4}(?:[.,]\d+)?)\s*(?:l|litr\w*)(?![a-z])/g;
+/** Sarlavhada hajm yozilganmi (lotinchalangan matnda) */
+export const titleLitres = (title: string): number[] => Array.from(normText(title).matchAll(TITLE_LITRES)).map((m) => Number(m[1].replace(',', '.')));
 
 /**
  * So'rovdagi byudjet: "5 mln gacha", "3,5 million so'mgacha", "до 7 млн", "4000000 gacha".
@@ -270,15 +387,28 @@ export function extractBudget(rawQuery: string): { maxSom: number | null; query:
   return { maxSom: null, query: q.trim() };
 }
 
-export function assessResults(items: SerpProductItem[], intent: SearchIntent, rawQuery = ''): { items: AssessedItem[]; stats: AssessmentStats } {
+const SIZE_TERM = /^\d+(\s?(l|litr\w*|litrli|kg|kilo\w*|dyuym\w*|duym\w*|inch\w*|sm|btu|vt|w|m2|kv))?$/;
+const GENERIC_PLURAL = /(кондиционеры|холодильники|морозильники|телевизоры|пылесосы|машины|плиты|печи|водонагреватели|обогреватели|вентиляторы|чайники|утюги|(muzlatgich|konditsioner|televizor|changyutgich|changyutkich|mashina|plita|isitgich|choynak|dazmol)lar)(?![a-zа-яё])/i;
+
+export function assessResults(items: SerpProductItem[], intent: SearchIntent, rawQuery = '', volumes?: Map<string, number>): { items: AssessedItem[]; stats: AssessmentStats } {
   const dropped: Record<string, number> = {};
   const drop = (why: string) => { dropped[why] = (dropped[why] || 0) + 1; };
   const exclude = intent.excludeTerms.map(normText).filter(Boolean);
+  const askedBrand = filterBrand(intent.brand || '');
   const brandTerms = brandGroup(intent); // foydalanuvchi brend aytgan bo'lsa — qat'iy, yengillashtirilmaydi
+  const wanted = intent.wantsAccessory ? null : getAppliance(intent.applianceKey);
+  // Tur so'zlari (muzlatgich/холодильник) guruhini turning o'zi almashtiradi: sarlavha tahlili aniqroq
+  // AI tur nomini bo'laklab bersa ham ([["suv"], ["isitgich"]]) shunday: aks holda ruscha "Водонагреватель …" sarlavhalari tushib qoladi
+  const typeWords = new Set(wanted?.household ? normText(`${wanted.uz} ${wanted.ru}`).split(' ') : []);
+  const typeGroup = (g: string[]) => Boolean(wanted) && g.some((t) => {
+    const c = classifyTitle(t);
+    return (Boolean(c.type) && typeAccepts(wanted!.key, c.type!.key)) || (typeWords.size > 0 && normText(t).split(' ').every((w) => typeWords.has(w)));
+  });
+  const floor = wanted?.household ? wanted.minPrice : 0;
   const accTerms = accessoryGroup(rawQuery || intent.queries[0] || '', intent); // aksessuar so'ralsa — qat'iy
 
   // A. Tuzilmaviy tekshiruvlar
-  const stage1: Array<{ item: SerpProductItem; rel: number }> = [];
+  const stage1: Array<{ item: SerpProductItem; rel: number; untyped?: boolean }> = [];
   const seen = new Set<string>();
   for (const item of items) {
     const price = Number(item.priceNumber) || 0;
@@ -287,16 +417,43 @@ export function assessResults(items: SerpProductItem[], intent: SearchIntent, ra
     const dedupe = `${compact(tN).slice(0, 60)}|${normText(item.source)}|${price}`;
     if (seen.has(dedupe)) { drop('takror'); continue; }
     seen.add(dedupe);
+    // Bitta do'kon sahifasi ikki manbadan ("/oz/…" va "/ru/…") kelsa — bitta taklif
+    const slug = String(item.link || '').replace(/[?#].*$/, '').replace(/\/$/, '').split('/').pop() || '';
+    if (slug.length >= 12 && /[a-z]/i.test(slug)) {
+      const page = `${normText(item.source)}|${slug.toLowerCase()}|${price}`;
+      if (seen.has(page)) { drop('takror'); continue; }
+      seen.add(page);
+    }
     if (!item.title || price < 1000 || price > 5e9) { drop('narx_yaroqsiz'); continue; }
     if (isListingPage(item)) { drop('mahsulot_emas_sahifa'); continue; }
-    if (!intent.wantsAccessory && (ACCESSORY_RE.test(tN) || exclude.some((e) => e.length >= 3 && tN.includes(e)))) {
+    const cls = classifyTitle(item.title);
+    // Texnika UCHUN narsa (tozalagich, polka, kronshteyn) yoki boshqa turdagi buyum — hech qachon o'tmaydi
+    if (!intent.wantsAccessory && cls.kind === 'accessory') { drop('aksessuar'); continue; }
+    if (wanted && cls.type && !typeAccepts(wanted.key, cls.type.key)) { drop('boshqa_tur'); continue; }
+    // "Кондиционеры нового поколения" — brendsiz, modelsiz umumiy e'lon: narxi aniq mahsulotniki emas
+    if (wanted?.household && !/\d/.test(tN) && !BRANDS.test(tN) && filterBrand(item.title) === OTHER_BRAND && GENERIC_PLURAL.test(item.title)) { drop('umumiy_elon'); continue; }
+    if (wanted?.household && isCarVersion(item.title) && !isCarVersion(rawQuery || '')) { drop('avtomobil_uchun'); continue; }
+    if (floor && price < floor) { drop('narx_bu_tur_uchun_past'); continue; }
+    const typed = Boolean(wanted && cls.type);
+    // Turi tasdiqlangan texnikada "filtr", "pult", "kabel" — komplekt tavsifi, aksessuar emas
+    if (!intent.wantsAccessory && !typed && (ACCESSORY_RE.test(tN) || exclude.some((e) => e.length >= 3 && tN.includes(e)))) {
       drop('aksessuar'); continue;
     }
-    if (brandTerms && !brandTerms.some((term) => termMatches(tN, tC, term))) { drop('brend_mos_emas'); continue; }
+    // Brend boshqacha yozilgan bo'lishi mumkin: "Чайка" — Chayka, "Kärcher" — Karcher
+    if (brandTerms && !brandTerms.some((term) => termMatches(tN, tC, term)) && (askedBrand === OTHER_BRAND || filterBrand(item.title) !== askedBrand)) { drop('brend_mos_emas'); continue; }
     if (accTerms && !accTerms.some((term) => termMatches(tN, tC, term))) { drop('aksessuar_turi_mos_emas'); continue; }
-    const groups = intent.requiredTerms;
+    // O'lcham ("300 litr", "7 kg") alohida, A2 bosqichida tekshiriladi: AI uni majburiy so'z qilib yuborsa, sarlavhada aynan shu yozuv bo'lmaydi
+    const groups = intent.requiredTerms.filter((g) => !typeGroup(g) && !(wanted?.household && g.some((t) => SIZE_TERM.test(normText(t)))));
     const matched = groups.filter((g) => g.some((term) => termMatches(tN, tC, term))).length;
     const rel = groups.length ? matched / groups.length : 1;
+    // Sarlavhada tur so'zi yo'q ("LG GC-B257SSUV"): faqat so'ralgan model aynan mos kelsa ishonchli
+    const untyped = Boolean(wanted) && !cls.type;
+    const modelC = compact(normText(intent.model || ''));
+    if (untyped && !(modelC.length >= 4 && tC.includes(modelC))) {
+      if (!wanted!.household || !/[a-z]+\s?-?\d{2,}/.test(tN) || (!BRANDS.test(tN) && filterBrand(item.title) === OTHER_BRAND)) { drop('turi_aniqlanmadi'); continue; }
+      stage1.push({ item, rel: Math.min(rel, 0.5), untyped: true });
+      continue;
+    }
     stage1.push({ item, rel });
   }
 
@@ -304,7 +461,18 @@ export function assessResults(items: SerpProductItem[], intent: SearchIntent, ra
   // Hech biri mos kelmasa filtr qo'llanmaydi (bo'sh ekran o'rniga yaqin takliflar ko'rinadi).
   const sizes = requestedSizes(rawQuery);
   if (sizes.length && !intent.wantsAccessory) {
-    const fits = stage1.filter((x) => { const t = normText(x.item.title); return sizes.every((n) => new RegExp(`(^|[^0-9])${n}([^0-9]|$)`).test(t)); });
+    const fits = stage1.filter((x) => { const t = normText(x.item.title); return sizes.every((n) => {
+      // Hajm (litr) modellarda aynan teng bo'lmaydi: ±12% ham mos
+      if (new RegExp(`${n}\\s*(litr|литр)`, 'i').test(rawQuery)) {
+        // Sarlavhada yozilmagan bo'lsa — shu modelning saqlangan parametridagi hajm
+        const said = titleLitres(x.item.title);
+        const saved = volumes?.get(x.item.title);
+        return (said.length || !saved ? said : [saved]).some((v) => Math.abs(v - Number(n)) <= Number(n) * 0.12);
+      }
+      // Konditsionerda "12" — 12 000 BTU, modelda "09" ko'rinishida ham yoziladi
+      if (wanted?.key === 'ac') return new RegExp(`(^|[^0-9])0?${n}(?:[ .]?000)?([^0-9]|$)`).test(t);
+      return new RegExp(`(^|[^0-9])${n}([^0-9]|$)`).test(t);
+    }); });
     if (fits.length > 0) {
       for (const x of stage1) if (!fits.includes(x)) drop('o‘lcham_mos_emas');
       stage1.length = 0;
@@ -319,6 +487,8 @@ export function assessResults(items: SerpProductItem[], intent: SearchIntent, ra
     const loose = stage1.filter((x) => x.rel >= 0.5);
     if (loose.length > stage2.length) { stage2 = loose; relaxed = true; }
   }
+  // Texnika turi va brendi tasdiqlangan, faqat AI o'ylagan qo'shimcha so'z topilmadi: bo'sh ekran o'rniga shu turdagi takliflar
+  if (!stage2.length && stage1.length && wanted?.household && !queryModelCode(rawQuery) && !intent.wantsAccessory) { stage2 = stage1.filter((x) => !x.untyped); relaxed = true; }
   for (const x of stage1) if (!stage2.includes(x)) drop('mos_emas');
 
   // C. Narx: niyatdagi bozor oralig'i (keng chegarada) va natijalar medianasiga nisbatan chetga chiqqanlar
@@ -332,7 +502,9 @@ export function assessResults(items: SerpProductItem[], intent: SearchIntent, ra
   if (intent.priceMin || intent.priceMax) {
     const lo = intent.priceMin ? intent.priceMin * 0.3 : 0;
     const hi = intent.priceMax ? intent.priceMax * 3 : Infinity;
-    const inRange = stage3.filter((x) => (x.item.priceNumber as number) >= lo && (x.item.priceNumber as number) <= hi);
+    // AI o'ylagan quyi chegara haqiqiy arzon texnikani (589 000 so'mlik mini mashina) yashirmasin: turi sarlavhadan tasdiqlangan bo'lsa, turning o'z chegarasi yetarli
+    const sure = (x: { untyped?: boolean }) => Boolean(wanted?.household) && !x.untyped;
+    const inRange = stage3.filter((x) => (sure(x) || (x.item.priceNumber as number) >= lo) && (x.item.priceNumber as number) <= hi);
     if (inRange.length >= Math.min(3, stage3.length)) {
       for (const x of stage3) if (!inRange.includes(x)) drop('narx_bozor_oralig‘idan_tashqari');
       stage3 = inRange;
@@ -353,7 +525,7 @@ export function assessResults(items: SerpProductItem[], intent: SearchIntent, ra
     const hasImg = /^https?:\/\//.test(item.thumbnail || '');
     const confidence =
       0.5 * rel + (inRange ? 0.2 : 0.05) + (provider && DIRECT_PROVIDERS.has(provider) ? 0.15 : 0.05) + (hasImg ? 0.1 : 0) + 0.05;
-    return { ...item, relevance: rel, confidence: Math.round(Math.min(1, confidence) * 100) / 100 };
+    return { ...item, ...(wanted ? { category: classifyTitle(item.title).type?.key || wanted.key } : {}), relevance: rel, confidence: Math.round(Math.min(1, confidence) * 100) / 100 };
   });
   out.sort((a, b) => {
     const ta = a.confidence >= 0.8 ? 0 : 1;

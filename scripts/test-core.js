@@ -15,13 +15,19 @@ const assert = require('assert');
 const root = path.join(__dirname, '..');
 // Loyiha ichida: kompilyatsiya qilingan modullar node_modules dagi paketlarni (masalan @anthropic-ai/sdk) topa olsin
 fs.mkdirSync(path.join(root, '.test-build'), { recursive: true });
-const out = fs.mkdtempSync(path.join(root, '.test-build', 'core-'));
+const build = fs.mkdtempSync(path.join(root, '.test-build', 'core-'));
+const out = path.join(build, 'js', 'lib');
 const tsc = path.join(root, 'node_modules', 'typescript', 'bin', 'tsc');
-execFileSync(process.execPath, [
-  tsc,
-  ...['config', 'circuit-breaker', 'llm', 'admin-auth', 'specialties', 'districts', 'search-quality', 'catalog'].map((f) => path.join(root, 'src', 'lib', `${f}.ts`)),
-  '--outDir', out, '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--esModuleInterop',
-], { stdio: 'inherit' });
+fs.writeFileSync(path.join(build, 'tsconfig.json'), JSON.stringify({
+  compilerOptions: { outDir: path.join(build, 'js'), rootDir: path.join(root, 'src'), module: 'commonjs', target: 'es2020', skipLibCheck: true,
+    esModuleInterop: true, resolveJsonModule: true, jsx: 'react-jsx', baseUrl: root, paths: { '@/*': ['src/*'] }, typeRoots: [path.join(root, 'node_modules', '@types')] },
+  files: ['config', 'circuit-breaker', 'llm', 'admin-auth', 'specialties', 'districts', 'offer-privacy', 'search-quality', 'catalog'].map((f) => path.join(root, 'src', 'lib', `${f}.ts`)),
+}));
+execFileSync(process.execPath, [tsc, '-p', path.join(build, 'tsconfig.json')], { stdio: 'inherit' });
+// Kompilyatsiya qilingan kodda '@/…' yo'llari shu papkaga qaratiladi
+const Module = require('module');
+const resolve = Module._resolveFilename;
+Module._resolveFilename = function (id, ...rest) { return resolve.call(this, id.startsWith('@/') ? path.join(build, 'js', id.slice(2)) : id, ...rest); };
 
 const breaker = require(path.join(out, 'circuit-breaker.js'));
 const llm = require(path.join(out, 'llm.js'));
@@ -279,6 +285,28 @@ test('toifalar: elektronika talablari mos sotuvchiga boradi, o‘xshash so‘zla
   assert.strictEqual(m('cat:heater', 'Elektr isitgich 2000W'), true);
   assert.strictEqual(m('cat:gas_stove', 'Samsung televizor 55'), false);
   assert.strictEqual(spec.sanitizeSpecialties(spec.SPECIALTY_OPTIONS.map((o) => o.id)).length, spec.SPECIALTY_OPTIONS.length);
+});
+
+test('xaridorga taklif: qabul qilinmaguncha sotuvchi nomi, raqami va ID si berilmaydi', () => {
+  const { offerForBuyer, hideSellerIdentity } = require(path.join(out, 'offer-privacy.js'));
+  const offer = {
+    id: 'OFF-1', requestId: 'REQ-1', sellerId: 'SEL-1', sellerName: 'Alisher Valiyev', sellerShopName: 'Smart Tex', sellerPhone: '+998901234567',
+    sellerRegion: 'Xorazm', productName: 'Artel HD 455 (Smart Tex)', brand: 'Artel', model: 'HD 455', price: 5200000, condition: 'new',
+    description: 'SMART TEX do‘koni, tel: 90 123-45-67 yoki +998 (90) 123 45 67, @smarttex_uz, t.me/smarttex. Narxi 5 200 000 so‘m, 12 oy kafolat',
+    status: 'sent', createdAt: '2026-12-25T00:00:00Z',
+  };
+  const hidden = JSON.stringify(offerForBuyer(offer, {}));
+  for (const leak of ['Smart Tex', 'SMART TEX', 'Alisher', 'SEL-1', '123-45-67', '123 45 67', '998', 'smarttex']) assert(!hidden.includes(leak), leak);
+  assert(hidden.includes('5 200 000') && hidden.includes('12 oy kafolat') && hidden.includes('Artel HD 455'));
+  // Boshqa taklif qabul qilingan: bu taklif yopiqligicha qoladi
+  assert.strictEqual(offerForBuyer({ ...offer, status: 'sent' }, { acceptedOfferId: 'OFF-2' }).sellerShopName, '');
+  assert.strictEqual(offerForBuyer({ ...offer, status: 'accepted' }, { acceptedOfferId: 'OFF-1' }).sellerPhone, '+998901234567');
+  // Qabul qilinib bekor bo'lgan: nom qoladi, raqam yopiladi. Hech qachon qabul qilinmagan bo'lsa: nom ham yopiq
+  const cancelled = offerForBuyer({ ...offer, status: 'cancelled', acceptedAt: '2026-12-25T01:00:00Z' }, {});
+  assert.strictEqual(cancelled.sellerShopName, 'Smart Tex');
+  assert.strictEqual(cancelled.sellerPhone, '');
+  assert.strictEqual(offerForBuyer({ ...offer, status: 'cancelled' }, {}).sellerShopName, '');
+  assert.strictEqual(hideSellerIdentity('Artelli model', { shopName: 'Artel' }), 'Artelli model');
 });
 
 const sq = require(path.join(out, 'search-quality.js'));

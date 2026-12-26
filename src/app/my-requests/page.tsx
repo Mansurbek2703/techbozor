@@ -1,8 +1,11 @@
 'use client';
 
+import AdviserButton from '@/components/AdviserButton';
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, ChevronRight, ClipboardList, Clock, MapPin, RefreshCw } from 'lucide-react';
+import { ChevronRight, ClipboardList, Clock, MapPin, RefreshCw } from 'lucide-react';
+import { BackButton } from '@/components/BackNavigation';
+import { CountdownText, clockOffset } from '@/components/Countdown';
 import { getTelegramInitData, telegramHeaders } from '@/lib/seller-client';
 
 interface MyRequest {
@@ -35,18 +38,11 @@ function statusBadge(r: MyRequest): { label: string; cls: string } {
   return { label: 'Muddati tugagan', cls: 'bg-red-50 text-red-700 border-red-200' };
 }
 
-function timeLeft(expiresAt: string): string {
-  const ms = new Date(expiresAt).getTime() - Date.now();
-  if (!Number.isFinite(ms) || ms <= 0) return '';
-  const h = Math.floor(ms / 3_600_000);
-  const m = Math.floor((ms % 3_600_000) / 60_000);
-  return h > 0 ? `${h} soat ${m} daqiqa qoldi` : `${m} daqiqa qoldi`;
-}
-
-/** Xaridor kabineti: «So'rovlarim» — yuborilgan talablar, ularning holati va kelgan takliflar soni */
+/** Xaridor kabineti: «So'rovlarim» — yuborilgan so'rovlar, ularning holati va kelgan takliflar soni */
 export default function MyRequestsPage() {
   const [state, setState] = useState<'loading' | 'ready' | 'no_telegram' | 'error'>('loading');
   const [items, setItems] = useState<MyRequest[]>([]);
+  const [clock, setClock] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
@@ -67,6 +63,7 @@ export default function MyRequestsPage() {
       }
       if (!data.success) throw new Error(data.error || 'xato');
       setItems(data.data);
+      setClock(clockOffset(data.serverTime));
       setState('ready');
     } catch {
       setState('error');
@@ -87,20 +84,18 @@ export default function MyRequestsPage() {
   const past = items.filter((r) => !open.includes(r));
 
   return (
-    <div className="max-w-2xl mx-auto px-4 py-5 space-y-5">
+    <div className="max-w-2xl mx-auto px-4 py-5 space-y-5 adviser-space">
+      <AdviserButton />
       <div className="flex items-center justify-between gap-3">
-        <Link href="/" className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-stone-600 hover:text-brand-600 transition">
-          <ArrowLeft className="w-4 h-4" />
-          <span>Bosh sahifa</span>
-        </Link>
+        <BackButton />
         {state === 'ready' && (
           <button
             type="button"
             onClick={refresh}
             disabled={refreshing}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-stone-700 bg-white border border-stone-200 px-3.5 py-1.5 rounded-xl shadow-sm hover:bg-stone-50"
+            className="inline-flex items-center gap-2 min-h-[44px] text-sm font-bold text-stone-700 bg-white border border-stone-200 px-4 rounded-xl"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
             <span>Yangilash</span>
           </button>
         )}
@@ -111,7 +106,7 @@ export default function MyRequestsPage() {
           <ClipboardList className="w-6 h-6 text-brand-600" />
           So‘rovlarim
         </h1>
-        <p className="text-sm text-stone-500 mt-1">Siz yuborgan «arzonroq olish» talablari va ularga kelgan takliflar.</p>
+        <p className="text-sm text-stone-500 mt-1">Yuborgan so‘rovlaringiz va ularga kelgan takliflar.</p>
       </div>
 
       {state === 'loading' && (
@@ -124,8 +119,8 @@ export default function MyRequestsPage() {
       {state === 'no_telegram' && (
         <div className="bg-white rounded-3xl border border-stone-200 p-6 text-center space-y-3">
           <p className="font-bold text-stone-900">So‘rovlaringiz Telegram akkauntingizga bog‘langan</p>
-          <p className="text-sm text-stone-500">Ularni ko‘rish uchun ilovani @arzonoling_bot orqali oching.</p>
-          <a href="https://t.me/arzonoling_bot" className="inline-block px-5 py-3 rounded-xl bg-[#2AABEE] text-white font-bold text-sm">
+          <p className="text-base text-stone-600">Ularni ko‘rish uchun ilovani @arzonoling_bot orqali oching.</p>
+          <a href="https://t.me/arzonoling_bot" className="inline-block px-5 py-3 rounded-xl bg-[#2AABEE] text-white font-bold text-base">
             @arzonoling_bot ni ochish
           </a>
         </div>
@@ -134,8 +129,8 @@ export default function MyRequestsPage() {
       {state === 'error' && (
         <div className="bg-white rounded-3xl border border-red-200 p-6 text-center space-y-3">
           <p className="font-bold text-stone-900">So‘rovlarni yuklab bo‘lmadi</p>
-          <p className="text-sm text-stone-500">Internet aloqasini tekshirib, qayta urinib ko‘ring.</p>
-          <button type="button" onClick={refresh} className="px-5 py-3 rounded-xl bg-brand-600 text-white font-bold text-sm">
+          <p className="text-base text-stone-600">Internet aloqasini tekshirib, qayta urinib ko‘ring.</p>
+          <button type="button" onClick={refresh} className="px-5 py-3 rounded-xl bg-brand-600 text-white font-bold text-base">
             Qayta urinish
           </button>
         </div>
@@ -145,72 +140,71 @@ export default function MyRequestsPage() {
         <div className="bg-white rounded-3xl border border-stone-200 p-8 text-center space-y-3">
           <ClipboardList className="w-9 h-9 text-stone-300 mx-auto" />
           <p className="font-bold text-stone-900">Hali so‘rov yubormagansiz</p>
-          <p className="text-sm text-stone-500">
+          <p className="text-base text-stone-600">
             Mahsulotni qidiring va yonidagi «Yanada arzonroq olish» tugmasini bosing — sotuvchilar sizga arzonroq narx taklif qiladi.
           </p>
-          <Link href="/" className="inline-block px-5 py-3 rounded-xl bg-brand-600 text-white font-bold text-sm">
+          <Link href="/" className="inline-block px-5 py-3 rounded-xl bg-brand-600 text-white font-bold text-base">
             Mahsulot qidirish
           </Link>
         </div>
       )}
 
-      {state === 'ready' && open.length > 0 && <Section title="Ochiq so‘rovlar" items={open} />}
-      {state === 'ready' && past.length > 0 && <Section title="Avvalgi so‘rovlar" items={past} muted />}
+      {state === 'ready' && open.length > 0 && <Section title="Ochiq so‘rovlar" items={open} clock={clock} onExpire={load} />}
+      {state === 'ready' && past.length > 0 && <Section title="Avvalgi so‘rovlar" items={past} clock={clock} onExpire={load} muted />}
     </div>
   );
 }
 
-function Section({ title, items, muted }: { title: string; items: MyRequest[]; muted?: boolean }) {
+function Section({ title, items, muted, clock, onExpire }: { title: string; items: MyRequest[]; muted?: boolean; clock: number; onExpire: () => void }) {
   return (
     <section className="space-y-2.5">
-      <h2 className="text-xs font-extrabold uppercase tracking-wide text-stone-500">
+      <h2 className="text-base font-bold text-stone-700">
         {title} ({items.length})
       </h2>
       {items.map((r) => {
         const badge = statusBadge(r);
-        const left = r.status === 'active' ? timeLeft(r.expiresAt) : '';
         const storePrice = r.currentPrice || (r.budget > 0 ? som(r.budget) : '');
         return (
           <Link
             key={r.id}
             href={`/request/${r.id}`}
-            className={`block bg-white rounded-2xl border p-4 shadow-sm transition hover:border-brand-300 ${muted ? 'border-stone-200 opacity-90' : 'border-brand-100'}`}
+            className={`block bg-white rounded-3xl border p-5 transition hover:border-brand-300 ${muted ? 'border-stone-200 opacity-90' : 'border-brand-100'}`}
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="font-extrabold text-sm text-stone-900 leading-snug line-clamp-2">{r.productTitle}</p>
-                <p className="text-[11px] text-stone-400 mt-0.5">
+                <p className="font-extrabold text-lg text-stone-900 leading-snug line-clamp-3">{r.productTitle}</p>
+                <p className="text-sm text-stone-500 mt-1">
                   {r.id} · {new Date(r.createdAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
                 </p>
               </div>
-              <span className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold border ${badge.cls}`}>{badge.label}</span>
+              <span className={`shrink-0 px-2.5 py-1 rounded-full text-sm font-bold border ${badge.cls}`}>{badge.label}</span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2.5 text-xs text-stone-600">
+            {r.status === 'active' && (
+              <p className="mt-3 inline-flex items-center gap-2 rounded-xl bg-brand-50 text-brand-800 px-3 py-2 text-base">
+                <Clock className="w-5 h-5" />
+                <span>Qolgan vaqt <b className="font-extrabold"><CountdownText expiresAt={r.expiresAt} offset={clock} onEnd={onExpire} /></b></span>
+              </p>
+            )}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mt-3 text-base text-stone-600">
               <span className="inline-flex items-center gap-1">
-                <MapPin className="w-3.5 h-3.5 text-brand-600" />
+                <MapPin className="w-4 h-4 text-brand-600" />
                 {r.region}
                 {r.district ? `, ${r.district}` : ''}
               </span>
-              {left && (
-                <span className="inline-flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5 text-stone-400" />
-                  {left}
-                </span>
-              )}
               {storePrice && <span>Do‘konda: {storePrice}</span>}
             </div>
 
             <div className="flex items-center justify-between gap-3 mt-3 pt-3 border-t border-stone-100">
               {r.offersCount > 0 ? (
-                <p className="text-sm font-bold text-stone-900">
+                <p className="text-lg font-bold text-stone-900">
                   {r.offersCount} ta taklif
-                  {r.bestPrice ? <span className="text-brand-600"> · eng arzoni {som(r.bestPrice)}</span> : null}
+                  {r.bestPrice ? <span className="block text-base text-emerald-700">eng arzoni {som(r.bestPrice)}</span> : null}
                 </p>
               ) : (
-                <p className="text-sm text-stone-500">{r.status === 'active' ? 'Hozircha taklif yo‘q — kutilmoqda' : 'Taklif kelmagan'}</p>
+                <p className="text-base text-stone-600">{r.status === 'active' ? 'Hozircha taklif yo‘q' : 'Taklif kelmagan'}</p>
               )}
-              <span className="inline-flex items-center gap-0.5 text-xs font-bold text-brand-700 shrink-0">
+              <span className="inline-flex items-center gap-0.5 text-base font-bold text-brand-700 shrink-0">
                 Ochish <ChevronRight className="w-4 h-4" />
               </span>
             </div>

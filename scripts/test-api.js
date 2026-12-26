@@ -45,6 +45,20 @@ const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
 const uniq = crypto.randomBytes(3).toString('hex');
 
+test('so‘rov faqat maishiy texnikaga qabul qilinadi', async () => {
+  const tgId = '900000009';
+  await pool.query(`INSERT INTO tg_users (tg_id, phone) VALUES ($1, '+998900000009') ON CONFLICT (tg_id) DO UPDATE SET phone = EXCLUDED.phone`, [tgId]);
+  const headers = { 'x-telegram-init-data': initData(tgId) };
+  for (const productTitle of ['Smartfon Samsung Galaxy A16', 'Perchatka XL', 'Diversey muzlatgich tozalash vositasi']) {
+    const r = await api('POST', '/api/requests', { productTitle }, headers);
+    assert.strictEqual(r.status, 400, productTitle);
+    assert.strictEqual(r.json.code, 'NOT_APPLIANCE');
+  }
+  // Maishiy texnika bu tekshiruvdan o'tadi va keyingisida (hudud) to'xtaydi
+  const ok = await api('POST', '/api/requests', { productTitle: 'Muzlatgich Artel HD 276' }, headers);
+  assert.strictEqual(ok.json.error, 'Viloyatni tanlang');
+});
+
 // ---------------- 1-bosqich: PostgreSQL ----------------
 test('health: baza ulangan', async () => {
   const r = await api('GET', '/api/health');
@@ -74,7 +88,7 @@ test('requests: yaratish → ID kriptografik, bazada bor, admin ro‘yxatida ko�
 test('parallel yozuvlar yo‘qolmaydi (lost update yo‘q): 40 ta talab + 40 ta kontakt bir vaqtda', async () => {
   const before = (await pool.query('SELECT count(*)::int n FROM requests')).rows[0].n;
   const reqs = Array.from({ length: 40 }, (_, i) =>
-    api('POST', '/api/requests', { buyerPhone: `+9989100${String(i).padStart(5, '0')}`, productTitle: `Par ${uniq} ${i}` }));
+    api('POST', '/api/requests', { buyerPhone: `+9989100${String(i).padStart(5, '0')}`, productTitle: `Muzlatgich Par ${uniq} ${i}` }));
   const contacts = Array.from({ length: 40 }, (_, i) =>
     api('POST', '/api/user/contact', { phone: `+99893${i}` }, { 'x-telegram-init-data': initData(`77${uniq.replace(/\D/g, '1')}${i}`) }));
   const res = await Promise.all([...reqs, ...contacts]);
@@ -211,7 +225,7 @@ test('xavfsizlik: user/contact — begona tgId telefoni o‘qilmaydi/yozilmaydi'
 let ownedReqId = null;
 const buyerTg = String(4000000000 + Math.floor(Math.random() * 1e8));
 test('xavfsizlik: requests — telegramUserId faqat initData dan; telefon faqat egasiga; PATCH faqat egasi', async () => {
-  const spoof = await api('POST', '/api/requests', { buyerPhone: '+998901111111', productTitle: 'Spoof', telegramUserId: '999' });
+  const spoof = await api('POST', '/api/requests', { buyerPhone: '+998901111111', productTitle: 'Muzlatgich Spoof', telegramUserId: '999' });
   const sp = await pool.query('SELECT telegram_user_id FROM requests WHERE id=$1', [spoof.json.data.id]);
   assert.strictEqual(sp.rows[0].telegram_user_id, null);
 
@@ -245,7 +259,7 @@ test('sotuvchi: /api/seller/requests — mos talablar kontaktsiz, biriktirilgand
 
 test('sotuvchi: offers — tokensiz 401, hududdan tashqari 403, sotuvchi ma’lumoti bazadan', async () => {
   assert.strictEqual((await api('POST', '/api/offers', { requestId: ownedReqId, productName: 'x', price: 5000000 })).status, 401);
-  const far = await api('POST', '/api/requests', { buyerPhone: '+998903334455', productTitle: 'Uzoq', region: 'Xorazm' });
+  const far = await api('POST', '/api/requests', { buyerPhone: '+998903334455', productTitle: 'Konditsioner Uzoq', region: 'Xorazm' });
   const f = await api('POST', '/api/offers', { requestId: far.json.data.id, productName: 'LG', price: 5000000 }, { 'x-seller-token': sellerTok });
   assert.strictEqual(f.status, 403);
   const ok = await api('POST', '/api/offers', { requestId: ownedReqId, productName: 'LG GC-B509', price: '5 900 000', sellerShopName: 'SOXTA', sellerPhone: '+0000' }, { 'x-seller-token': sellerTok });

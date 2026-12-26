@@ -1,3 +1,4 @@
+import { canAskCheaper } from '@/lib/appliances';
 import { NextResponse } from 'next/server';
 import { getRequests, getRequestsOfBuyer, createRequest, deleteRequestById, getTgUser, getExtraAdminChatIds, countOpenRequestsOfBuyer, REQUEST_TTL_HOURS } from '@/lib/storage';
 
@@ -61,6 +62,7 @@ export async function GET(request: Request) {
       const list = await getRequestsOfBuyer(tgUser.userId);
       return NextResponse.json({
         success: true,
+        serverTime: new Date().toISOString(),
         data: list.map(({ request: r, offersCount, bestPrice }) => ({
           id: r.id,
           productTitle: r.productTitle || r.description,
@@ -109,7 +111,7 @@ export async function POST(request: Request) {
     const tgUser = getTelegramUserFromRequest(request);
     if (!tgUser) {
       return NextResponse.json(
-        { success: false, error: 'Talab faqat Telegram bot (Mini App) orqali yuboriladi.' },
+        { success: false, error: 'So‘rov faqat Telegram bot (Mini App) orqali yuboriladi.' },
         { status: 401 }
       );
     }
@@ -124,6 +126,10 @@ export async function POST(request: Request) {
     if (!body.description && !body.productTitle) {
       return NextResponse.json({ success: false, error: 'Mahsulot nomi kiritilishi shart' }, { status: 400 });
     }
+    // Tugma yashirilgan tovarga so'rov to'g'ridan-to'g'ri API orqali ham yuborilmaydi
+    if (!canAskCheaper({ title: String(body.productTitle || body.description || ''), category: String(body.category || '') })) {
+      return NextResponse.json({ success: false, code: 'NOT_APPLIANCE', error: 'Hozircha arzonroq taklif so‘rovi faqat maishiy texnika uchun qabul qilinadi.' }, { status: 400 });
+    }
     const region = (UZBEKISTAN_REGIONS as string[]).includes(body.region) ? body.region : null;
     if (!region) {
       return NextResponse.json({ success: false, error: 'Viloyatni tanlang' }, { status: 400 });
@@ -135,7 +141,7 @@ export async function POST(request: Request) {
 
     if ((await countOpenRequestsOfBuyer(tgUser.userId)) >= MAX_OPEN_REQUESTS) {
       return NextResponse.json(
-        { success: false, code: 'TOO_MANY_OPEN', error: `Sizda ${MAX_OPEN_REQUESTS} ta ochiq talab bor. Yangisini qoldirish uchun avval bittasini yoping yoki yakunlang.` },
+        { success: false, code: 'TOO_MANY_OPEN', error: `Sizda ${MAX_OPEN_REQUESTS} ta ochiq so‘rov bor. Yangisini qoldirish uchun avval bittasini yoping yoki yakunlang.` },
         { status: 429 }
       );
     }
@@ -176,13 +182,13 @@ export async function POST(request: Request) {
         body: JSON.stringify({
           chat_id: tgUser.userId,
           text:
-            `✅ <b>Talabingiz (${newReq.id}) qabul qilindi!</b>\n\n📦 <b>Mahsulot:</b> ${escapeHtml(newReq.productTitle || newReq.description)}\n` +
+            `✅ <b>So‘rovingiz (${newReq.id}) qabul qilindi!</b>\n\n📦 <b>Mahsulot:</b> ${escapeHtml(newReq.productTitle || newReq.description)}\n` +
             `📍 ${escapeHtml(newReq.region)}, ${escapeHtml(newReq.district || '')}\n` +
             (notificationResult.notifiedCount > 0
-              ? `⏳ <b>Talab ${REQUEST_TTL_HOURS} soat amal qiladi.</b> ${notificationResult.notifiedCount} ta sotuvchiga yuborildi, takliflar kelishi bilan shu botga xabar keladi.`
-              : `⏳ <b>Talab ${REQUEST_TTL_HOURS} soat amal qiladi.</b> Hozircha tumaningizda bu yo‘nalishda ro‘yxatdan o‘tgan sotuvchi yo‘q. Talabingiz administratorga yuborildi, u sotuvchi topishga harakat qiladi.`),
+              ? `⏳ <b>So‘rov ${REQUEST_TTL_HOURS} soat amal qiladi.</b> ${notificationResult.notifiedCount} ta sotuvchiga yuborildi, takliflar kelishi bilan shu botga xabar keladi.`
+              : `⏳ <b>So‘rov ${REQUEST_TTL_HOURS} soat amal qiladi.</b> Hozircha tumaningizda bu yo‘nalishda ro‘yxatdan o‘tgan sotuvchi yo‘q. So‘rovingiz administratorga yuborildi, u sotuvchi topishga harakat qiladi.`),
           parse_mode: 'HTML',
-          reply_markup: { inline_keyboard: [[{ text: 'Talabni kuzatish', web_app: { url: `${getAppUrl()}/request/${newReq.id}` } }]] },
+          reply_markup: { inline_keyboard: [[{ text: 'So‘rovni kuzatish', web_app: { url: `${getAppUrl()}/request/${newReq.id}` } }]] },
         }),
       }).catch(() => null),
     ]);
@@ -193,12 +199,12 @@ export async function POST(request: Request) {
       notifiedCount: notificationResult.notifiedCount,
       message:
         notificationResult.notifiedCount > 0
-          ? `Talabingiz ${notificationResult.notifiedCount} ta sotuvchiga yuborildi. ${REQUEST_TTL_HOURS} soat ichida kelgan takliflar haqida Telegram bot xabar beradi.`
-          : `Talabingiz qabul qilindi. Hozircha tumaningizda bu yo‘nalishda sotuvchi yo‘q, shuning uchun talab administratorga yuborildi.`,
+          ? `So‘rovingiz ${notificationResult.notifiedCount} ta sotuvchiga yuborildi. ${REQUEST_TTL_HOURS} soat ichida kelgan takliflar haqida Telegram bot xabar beradi.`
+          : `So‘rovingiz qabul qilindi. Hozircha tumaningizda bu yo‘nalishda sotuvchi yo‘q, shuning uchun so‘rov administratorga yuborildi.`,
     });
   } catch (error) {
     console.error('Error creating request:', error);
-    return NextResponse.json({ success: false, error: 'Talabni saqlashda xatolik yuz berdi' }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'So‘rovni saqlashda xatolik yuz berdi' }, { status: 500 });
   }
 }
 

@@ -47,7 +47,7 @@ QANDAY ISHLAYSIZ:
 4. Texnik xususiyatlarni ishlab chiqaruvchining rasmiy saytidan tekshiring (samsung.com, lg.com, artelelectronics.com, mi.com va h.k.). Rasmiy saytda bo‘lmasa, do‘kon sahifasidan oling va manbani ayting.
 5. Ikki yoki undan ko‘p model solishtirilsa, Markdown jadvalida yonma-yon bering: narx, asosiy xususiyatlar (quvvat, hajm, o‘lcham, energiya sinfi, invertor, shovqin, kafolat). Keyin har bir model kimga mos kelishini 1–2 jumlada yozing.
 6. Maslahat amaliy bo‘lsin: xona maydoniga mos BTU, oila soniga mos muzlatgich hajmi yoki kir yuvish mashinasi sig‘imi, elektr sarfi (energiya sinfi), rasmiy kafolat va servis mavjudligi.
-7. Yakunda qisqa "Mening tavsiyam" bo‘limi: bitta asosiy tanlov va sababi, kerak bo‘lsa arzonroq muqobil. Narx qimmat tuyulsa, ilovadagi «Yanada arzonroq olish» tugmasini eslating: so‘rov sotuvchilarga boradi va 14 soat ichida takliflar keladi.
+7. Yakunda qisqa "Mening tavsiyam" bo‘limi: bitta asosiy tanlov va sababi, kerak bo‘lsa arzonroq muqobil. Mahsulot maishiy texnika bo‘lsa va narx qimmat tuyulsa, ilovadagi «Yanada arzonroq olish» tugmasini eslating (telefon, noutbuk va boshqa tovarlarda bu tugma yo‘q, eslatmang): so‘rov sotuvchilarga boradi va 14 soat ichida takliflar keladi.
 8. Foydalanuvchi hududi: "${region}".${activeQuery ? ` Joriy qidiruv: "${activeQuery}".` : ''} Yetkazib berish shu hududga bor-yo‘qligi sahifada yozilgan bo‘lsa, ayting.
 9. O‘zbek tilida (lotin yozuvida), sodda va hurmat bilan yozing. Javob ixcham bo‘lsin: keraksiz kirish so‘zlarisiz.
 
@@ -180,7 +180,7 @@ ${found}` : ''}`;
       reply:
         `AI maslahatchi hozir vaqtincha javob bera olmayapti. ` +
         `Shu orada ilovadagi qidiruv orqali ${region} bo‘yicha do‘konlardagi real narxlarni ko‘rishingiz ` +
-        `yoki mahsulot sahifasidagi **«Yanada arzonroq olish ⚡»** tugmasi orqali talab qoldirishingiz mumkin. ` +
+        `yoki mahsulot sahifasidagi **«Yanada arzonroq olish ⚡»** tugmasi orqali so‘rov yuborishingiz mumkin. ` +
         `Birozdan so‘ng qayta urinib ko‘ring.`,
     });
 

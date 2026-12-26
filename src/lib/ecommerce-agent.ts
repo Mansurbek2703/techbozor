@@ -1,4 +1,6 @@
-import { analyzeIntent, assessResults, enrichImages, writeAnalysis, factualSummary, alternativeIntent, pickAcrossStores, requestedSizes, extractBudget, normText, AssessedItem } from './search-quality';
+import { analyzeIntent, assessResults, enrichImages, writeAnalysis, factualSummary, alternativeIntent, pickAcrossStores, intentFromTitles, onlyRequestedModel, requestedSizes, litresAsked, withoutLitres, titleLitres, extractBudget, normText, AssessedItem } from './search-quality';
+import { savedLitres } from './product-specs';
+import { correctQuery, getAppliance } from './appliances';
 import { searchCatalogOffers, buildClarification, type ClarifyData } from './catalog';
 import { recordPrices } from './storage';
 import { llmCompleteJson } from './llm';
@@ -1464,19 +1466,26 @@ export async function runEcommerceAgentPipeline(
   if (currentTurn >= 2) {
     // Byudjet ("5 mln gacha") so'rovdan ajratiladi: do'konlarga mahsulot nomi yuboriladi, natijalar narx bo'yicha saralanadi
     const budget = extractBudget(stripRegionFromQuery(userMessage));
-    const searchQuery = budget.query;
+    // Imlo xatosi do'konlarga va bozor bazasiga yuborilishdan OLDIN tuzatiladi ("muzlagich" → "muzlatgich")
+    const searchQuery = correctQuery(budget.query).query || budget.query;
+    // Xaridorga ko'rinadigan va keyingi qidiruvlarga o'tadigan matn: byudjet yo'qolmaydi
+    const budgetText = budget.maxSom ? ` ${budget.maxSom / 1e6} mln gacha` : '';
+    const correctedQuery = searchQuery === budget.query ? null : `${searchQuery}${budgetText}`;
     const t0 = Date.now();
     // Bozor bazasi (katalog): oldindan yig'ilgan takliflar — jonli qidiruv bilan parallel, bir necha millisekundda
+    // "muzlatgich 300 litr": hajm sarlavhada kam yoziladi — hajmsiz ham qidiriladi, keyin saqlangan parametr bo'yicha saralanadi
+    const litres = litresAsked(searchQuery);
+    const wide = litres && withoutLitres(searchQuery).length >= 3 ? withoutLitres(searchQuery) : null;
     const catalogHits = process.env.DATABASE_URL
-      ? searchCatalogOffers(searchQuery, { limit: 80, region: targetRegion }).catch((e) => { console.warn('[catalog]', e?.message); return [] as SerpProductItem[]; })
+      ? searchCatalogOffers(wide || searchQuery, { limit: wide ? 600 : 200, region: targetRegion }).catch((e) => { console.warn('[catalog]', e?.message); return [] as SerpProductItem[]; })
       : Promise.resolve([] as SerpProductItem[]);
 
     // 1) AI so'rovni tuzilgan niyatga aylantiradi (OpenAI asosiy); yiqilsa qoidaga asoslangan niyat
     // AI so'rovni tahlil qilayotgan paytda do'konlar asl so'rov bo'yicha allaqachon qidirila boshlaydi (vaqt tejaladi)
     const prefetch = searchLocalProducts(searchQuery, undefined, targetRegion, [], { webFallback: false }).catch(() => [] as SerpProductItem[]);
-    const intent = await analyzeIntent(searchQuery);
-    const categoryKey = detectCategoryKey(`${intent.product} ${searchQuery}`, intent.categoryKey);
-    const isElectronic = ['konditsioner', 'televizor', 'muzlatgich', 'kir_yuvish', 'elektr_choynak', 'telefon', 'noutbuk'].includes(categoryKey);
+    let intent = await analyzeIntent(searchQuery);
+    let appliance = getAppliance(intent.applianceKey);
+    let categoryKey = detectCategoryKey(appliance ? appliance.uz : `${intent.product} ${searchQuery}`, intent.categoryKey);
 
     // 2) Niyatdagi qidiruv iboralari bo'yicha parallel qidiruv
     const tIntent = Date.now() - t0;
@@ -1485,7 +1494,7 @@ export async function runEcommerceAgentPipeline(
     // Do'kon API'lari (Olcha, Asaxiy, MaxProfit, hamkorlar) — barcha iboralar bo'yicha, tez va bepul.
     // Ochiq web (SerpAPI, oyiga cheklangan) — faqat asosiy ibora bo'yicha: API'siz toifalarda (kiyim, aksessuar) darhol,
     // maishiy texnikada esa faqat do'kon natijalari kam bo'lsa.
-    const webFirst = intent.wantsAccessory || ['kiyim', 'poyabzal', 'aksessuar', 'boshqa'].includes(intent.categoryKey || 'boshqa');
+    const webFirst = intent.wantsAccessory || !appliance?.household && ['kiyim', 'poyabzal', 'aksessuar', 'boshqa'].includes(intent.categoryKey || 'boshqa');
     const excl = intent.wantsAccessory ? [] : intent.excludeTerms;
     // Sekin do'kon butun qidiruvni ushlab turmasin. Yetarli taklif (15+) yig'ilgan bo'lsa 3,2 soniyadan keyin kutilmaydi;
     // kam bo'lsa qolgan do'konlar 6,5 soniyagacha kutiladi (oz natija bilan shoshilgandan ko'ra to'liq natija muhim).
@@ -1515,7 +1524,7 @@ export async function runEcommerceAgentPipeline(
         if (tasks.length === 0) finish();
       });
     const [batchResults, webFirstItems] = await Promise.all([
-      gatherWithinBudget([prefetch, ...queries.filter(q => !sameAsRaw(q)).map(q => searchLocalProducts(q, categoryKey, targetRegion, excl, { webFallback: false }))]),
+      gatherWithinBudget([prefetch, ...(wide ? [searchLocalProducts(wide, categoryKey, targetRegion, excl, { webFallback: false })] : []), ...queries.filter(q => !sameAsRaw(q)).map(q => searchLocalProducts(q, categoryKey, targetRegion, excl, { webFallback: false }))]),
       webFirst ? searchWebStores(queries[0], categoryKey, targetRegion) : Promise.resolve([] as SerpProductItem[]),
     ]);
     let raw: SerpProductItem[] = [...batchResults.flat(), ...webFirstItems];
@@ -1533,12 +1542,26 @@ export async function runEcommerceAgentPipeline(
     });
     raw = raw.concat(fromCatalog);
 
+    // Faqat brend va model yozilgan bo'lsa, tur AI taxminidan emas, shu modelni sotayotgan do'konlar sarlavhasidan olinadi
+    const real = intentFromTitles(intent, searchQuery, raw);
+    if (real !== intent) {
+      console.log('[agent] tur sarlavhalardan aniqlandi:', searchQuery, intent.applianceKey, '→', real.applianceKey);
+      intent = real;
+      appliance = getAppliance(intent.applianceKey);
+      categoryKey = detectCategoryKey(intent.product, null);
+    }
+    const isElectronic = ['konditsioner', 'televizor', 'muzlatgich', 'kir_yuvish', 'elektr_choynak', 'telefon', 'noutbuk'].includes(categoryKey);
+
     // 3) Har natijani baholash: moslik, narx, sahifa turi, aksessuar → ishonchsizlari tashlanadi
-    let assessed = assessResults(raw, intent, searchQuery);
+    const untold = wide && appliance?.household && !intent.wantsAccessory ? Array.from(new Set(raw.map((i) => i.title).filter((t) => t && !titleLitres(t).length))) : [];
+    const volumes = untold.length
+      ? await Promise.race([savedLitres(untold).catch((e) => { console.warn('[agent] hajmlar:', e?.message); return undefined; }), new Promise<undefined>((r) => setTimeout(() => r(undefined), 2000))])
+      : undefined;
+    let assessed = assessResults(raw, intent, searchQuery, volumes);
     let webUsed = webFirst;
     if (!webFirst && assessed.items.length < 6) {
       raw = raw.concat(await searchWebStores(queries[0], categoryKey, targetRegion));
-      assessed = assessResults(raw, intent, searchQuery);
+      assessed = assessResults(raw, intent, searchQuery, volumes);
       webUsed = true;
     }
     // Aniq model hech qayerda topilmasa — o'sha brendning o'xshash modellari (ochiq belgilanadi)
@@ -1555,6 +1578,12 @@ export async function runEcommerceAgentPipeline(
         alternatives = true;
       }
     }
+    const asked = onlyRequestedModel(assessed.items, searchQuery);
+    if (asked.exact) assessed = { ...assessed, items: asked.items };
+    else if (asked.exact === false && !alternatives && assessed.items.length) {
+      alternatives = true;
+      assessed = { ...assessed, items: asked.items.map((i) => ({ ...i, confidence: Math.min(i.confidence, 0.6), badges: ['O‘xshash model', ...(i.badges || [])] })) };
+    }
     const tSearch = Date.now() - t0 - tIntent;
     // Byudjet aytilgan bo'lsa — faqat shu narxgacha bo'lgan takliflar (bittasi ham bo'lmasa, hammasi ko'rsatiladi va ochiq aytiladi)
     let overBudget = false;
@@ -1563,8 +1592,8 @@ export async function runEcommerceAgentPipeline(
       if (within.length > 0) assessed = { ...assessed, items: within };
       else overBudget = assessed.items.length > 0;
     }
-    // Ko'proq variant: 40 tagacha taklif, do'konlar bo'yicha teng taqsimlangan
-    let cleanProducts: SerpProductItem[] = pickAcrossStores(assessed.items, 40);
+    // Ko'proq variant: 48 tagacha taklif, do'konlar bo'yicha teng taqsimlangan
+    let cleanProducts: SerpProductItem[] = pickAcrossStores(assessed.items, 48);
     // Keng so'rovda (faqat toifa) brend / o'lcham / byudjet bo'yicha aniqlashtirish variantlari
     const clarify: ClarifyData | null = process.env.DATABASE_URL
       ? await buildClarification(searchQuery, {
@@ -1574,6 +1603,8 @@ export async function runEcommerceAgentPipeline(
           hasBudget: Boolean(budget.maxSom),
         }).catch(() => null)
       : null;
+    // Variant tanlanganda aytilgan byudjet saqlanadi
+    if (clarify && budgetText) for (const g of clarify.groups) for (const o of g.options) o.query += budgetText;
 
     // 4) Rasm + AI xulosa parallel
     const deferAnalysis = params?.defer_analysis === true;
@@ -1585,7 +1616,7 @@ export async function runEcommerceAgentPipeline(
         : writeAnalysis(searchQuery, intent, cleanProducts as AssessedItem[], { alternatives }),
     ]);
     console.log('[agent]', JSON.stringify({
-      q: searchQuery, intent: intent.source, cat: intent.categoryKey, queries, web: webUsed, alternatives, raw: raw.length, catalog: fromCatalog.length,
+      q: searchQuery, corrected: Boolean(correctedQuery), type: intent.applianceKey, intent: intent.source, cat: intent.categoryKey, queries, web: webUsed, alternatives, raw: raw.length, catalog: fromCatalog.length,
       budget: budget.maxSom, clarify: clarify?.groups.map((g) => g.id) || null, kept: assessed.stats.kept,
       dropped: assessed.stats.dropped, relaxed: assessed.stats.relaxed, imagesFound, ai: analysis.provider,
       ms: { intent: tIntent, search: tSearch, post: Date.now() - t0 - tIntent - tSearch, total: Date.now() - t0 },
@@ -1607,7 +1638,7 @@ export async function runEcommerceAgentPipeline(
       const energy = calculateEnergyMetrics(categoryKey);
       const rule = CATEGORY_RULES[categoryKey] || CATEGORY_RULES['boshqa'];
       const regNote = rule.regional_insight[targetRegion] || rule.regional_insight['default'];
-      const headline = analysis.text;
+      const headline = alternatives && analysis.provider === 'deferred' ? `«${searchQuery}» modeli do‘konlarda topilmadi. O‘xshash modellar ko‘rsatildi. ${analysis.text}` : analysis.text;
 
       const economistInsight: EconomistInsight = {
         headline,
@@ -1661,7 +1692,7 @@ export async function runEcommerceAgentPipeline(
         extracted_filters: { budget_max: null, region: targetRegion, specific_feature: null },
         expanded_serpapi_query: searchQuery,
         dynamic_facets: generateAdaptiveFacets(cleanProducts),
-        search_quality: { intent, alternatives, stats: assessed.stats, images_found: imagesFound, analysis_provider: analysis.provider, catalog: fromCatalog.length },
+        search_quality: { intent, corrected_query: correctedQuery, alternatives, stats: assessed.stats, images_found: imagesFound, analysis_provider: analysis.provider, catalog: fromCatalog.length },
         analysis_pending: deferAnalysis,
         clarify,
         budget_max: budget.maxSom,
@@ -1705,6 +1736,7 @@ export async function runEcommerceAgentPipeline(
       extracted_filters: { budget_max: null, region: targetRegion, specific_feature: null },
       expanded_serpapi_query: null,
       dynamic_facets: [],
+      search_quality: { intent, corrected_query: correctedQuery, stats: assessed.stats },
     };
   }
 

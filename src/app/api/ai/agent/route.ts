@@ -47,6 +47,8 @@ export async function POST(request: Request) {
       understood: (agentResult as any).search_quality?.intent
         ? { product: (agentResult as any).search_quality.intent.product, brand: (agentResult as any).search_quality.intent.brand, model: (agentResult as any).search_quality.intent.model }
         : null,
+      corrected_query: (agentResult as any).search_quality?.corrected_query || null,
+      appliance_key: (agentResult as any).search_quality?.intent?.applianceKey || null,
       alternatives: (agentResult as any).search_quality?.alternatives === true,
       clarify: agentResult.clarify || null,
       budget_max: agentResult.budget_max || null,

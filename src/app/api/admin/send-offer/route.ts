@@ -71,13 +71,13 @@ export async function POST(request: Request) {
       const link = productUrl && /^https?:\/\//.test(String(productUrl)) ? String(productUrl) : '';
       telegramSent = await sendTelegramMessage(
         targetReq.telegramUserId,
-        `🎉 <b>Talabingizga yangi taklif!</b>\n\n` +
+        `🎉 <b>So‘rovingizga yangi taklif!</b>\n\n` +
           `📦 ${escapeHtml(targetReq.productTitle || targetReq.description)}\n` +
           (targetReq.currentPrice ? `📉 Do‘kondagi narx: ${escapeHtml(targetReq.currentPrice)}\n` : '') +
-          `💰 <b>${escapeHtml(formattedPrice)}</b>\n🏪 Arzon oling maxsus taklifi\n` +
+          `💰 <b>${escapeHtml(formattedPrice)}</b>\n` +
           (message ? `💬 ${escapeHtml(message)}\n` : '') +
           (link ? `🔗 <a href="${escapeHtml(link).replace(/"/g, '&quot;')}">Havola orqali ko‘rish</a>\n` : '') +
-          `\nTaklif ma’qul bo‘lsa «Qabul qilaman» tugmasini bosing — shu zahoti sotuvchi raqami sizga ochiladi.`,
+          `\nTaklif ma’qul bo‘lsa «Qabul qilaman» tugmasini bosing — shu zahoti sotuvchi nomi va raqami sizga ochiladi.`,
         {
           disable_web_page_preview: true,
           reply_markup: { inline_keyboard: [[{ text: 'Taklifni ko‘rish', web_app: { url: `${getAppUrl()}/request/${targetReq.id}` } }]] },

@@ -1,3 +1,6 @@
+import { classifyTitle, parseQueryType, typeAccepts } from './appliances';
+import { filterBrand, OTHER_BRAND } from '@/components/product/brand';
+import { latin } from './text-normalize';
 import { withBreaker } from './circuit-breaker';
 export interface PriceInsightData {
   level: string;
@@ -69,7 +72,7 @@ export function getSerpApiKey(): string {
 /** Faqat O'zbekiston bozori: MDH va global platformalar ataylab olib tashlangan */
 export const ALLOWED_DOMAINS = [
   // O'zbekiston platformalari
-  "uzum.uz", "wildberries.uz", "zoodmall.uz", "sello.uz", "asaxiy.uz", "olcha.uz",
+  "uzum.uz", "wildberries.uz", "sello.uz", "asaxiy.uz", "olcha.uz",
   "texnomart.uz", "mediapark.uz", "alifshop.uz", "olx.uz", "glotr.uz", "tovar.uz",
   "kmall.uz", "sierra.uz", "korzinka.uz", "makromarket.uz",
   "ishonch.uz", "ideastore.uz", "idea.uz", "creditasia.uz",
@@ -87,8 +90,6 @@ export const ALLOWED_ECOMMERCE_STORES: Record<string, { name: string; badge: str
   "uzum.uz": { name: "Uzum Market", badge: "Tezkor yetkazish", domain: "uzum.uz", location: "O‘zbekiston" },
   "wildberries.uz": { name: "Wildberries UZ", badge: "Keng tanlov", domain: "wildberries.uz", location: "O‘zbekiston" },
   "olcha.uz": { name: "Olcha", badge: "Ishonchli do‘kon", domain: "olcha.uz", location: "O‘zbekiston" },
-  "zoodmall.uz": { name: "ZoodMall", badge: "Muddatli to‘lov", domain: "zoodmall.uz", location: "O‘zbekiston" },
-  "zoodmall.com": { name: "ZoodMall", badge: "Muddatli to‘lov", domain: "zoodmall.com", location: "O‘zbekiston" },
   "sello.uz": { name: "Sello", badge: "Yetkazib berish", domain: "sello.uz", location: "O‘zbekiston" },
   "asaxiy.uz": { name: "Asaxiy", badge: "Yetkazib berish", domain: "asaxiy.uz", location: "O‘zbekiston" },
   "alifshop.uz": { name: "Alif Shop", badge: "Nasiya savdo", domain: "alifshop.uz", location: "O‘zbekiston" },
@@ -179,8 +180,6 @@ export const KNOWN_UZBEK_STORES: Record<string, string> = {
   'idea.uz': 'Idea',
   'uzum.uz': 'Uzum Market',
   'olcha.uz': 'Olcha',
-  'zoodmall.com': 'Zoodmall',
-  'zoodmall.uz': 'Zoodmall',
   'elmakon.uz': 'Elmakon',
   'tezz.uz': 'Tezz.uz',
   'ikarvon.uz': 'IKarvon',
@@ -378,6 +377,15 @@ export const CATEGORY_RULES: Record<string, CategoryRule> = {
  * So'rovdan kategoriya kalitini aniqlash
  */
 export function detectCategoryKey(query?: string, categoryHint?: string | null): string {
+  // Avval texnika turi: "samsung muzlatgich" brend tufayli telefon deb topilmasin
+  const byType = parseQueryType(query || '').type;
+  if (byType) {
+    const legacy: Record<string, string> = {
+      fridge: 'muzlatgich', freezer: 'muzlatgich', washing: 'kir_yuvish', tv: 'televizor', ac: 'konditsioner',
+      kettle: 'elektr_choynak', smartphone: 'telefon', laptop: 'noutbuk', computer: 'noutbuk',
+    };
+    return legacy[byType.key] || 'boshqa';
+  }
   const text = `${query || ''} ${categoryHint || ''}`.toLowerCase();
   if (/\b(telefon|smartfon|iphone|samsung|galaxy|redmi|xiaomi|honor|vivo|oppo|realme|pixel)\b/i.test(text)) {
     return 'telefon';
@@ -895,11 +903,8 @@ function extractKeySpecs(title: string, snippet?: string, category?: string): st
   // Quvvat / Inverter / No Frost
   if (/inverter|инвертор/i.test(text)) specs.push('Tejamkor Inverter tizimi');
   if (/no frost|ноу фрост/i.test(text)) specs.push('No Frost avto-eritish');
-  if (/smart tv|4k|uhd/i.test(text)) specs.push('Smart TV 4K UltraHD');
-
-  if (specs.length === 0) {
-    specs.push('Rasmiy O‘zbekiston kafolati', 'Yetkazib berish xizmati mavjud');
-  }
+  if (/smart\s*tv/i.test(text)) specs.push('Smart TV');
+  if (/4k|uhd/i.test(text)) specs.push('4K UltraHD');
 
   return specs.slice(0, 3);
 }
@@ -1407,10 +1412,32 @@ function stemUzToken(tok: string): string {
   return tok;
 }
 
+const QUERY_BRANDS = /^(samsung|artel|lg|shivaki|hofmann|hisense|haier|midea|gree|beko|bosch|indesit|electrolux|philips|tefal|xiaomi|premier|avalon|ziffler|goodwell|immer|royal|ferre|vesta|tcl|sony|braun|dyson|polaris|kitfort|vitek|redmond|ariston|gorenje|gefest|roison|moonx)$/;
+
 /**
  * 🔍 Sarlavha qidiruv so'ziga mosligini tekshirish (o'zbekcha apostrof, qo'shimcha va aksessuarlarni aqlli tahlil)
  */
 function isRelevantDirectMatch(title: string, query: string, catKey: string): boolean {
+  // Maishiy texnika so'ralganda: sarlavha aynan shu texnika bo'lishi shart (u uchun kimyo/ehtiyot qism emas),
+  // brend va model so'zlari esa sarlavhada bo'lishi kerak. Til (o'zbek/rus) va so'z shakli ahamiyatsiz.
+  const wanted = parseQueryType(query);
+  if (wanted.type?.household) {
+    const found = classifyTitle(title);
+    if (found.kind === 'accessory') return false;
+    if (found.type) {
+      if (!typeAccepts(wanted.type.key, found.type.key)) return false;
+      const lt = latin(title);
+      const flat = lt.replace(/[^a-z0-9]/g, '');
+      return wanted.rest.every((w, i) => {
+        const next = wanted.rest[i + 1] || '';
+        const isSize = /^\d+(\.\d+)?$/.test(w) && /^(kg|l|litr|dyuym|duym|gb|sm|vt|kvt|btu|m2|kv)/.test(next);
+        const isCode = /\d/.test(w) && !isSize && !/^\d+(kg|l|litr|gb|sm|vt|btu)$/.test(w);
+        const brand = filterBrand(w);
+        const isBrand = QUERY_BRANDS.test(w) || brand !== OTHER_BRAND;
+        return (!isCode && !isBrand) || flat.includes(w.replace(/[^a-z0-9]/g, '')) || (brand !== OTHER_BRAND && filterBrand(title) === brand);
+      });
+    }
+  }
   const t = normalizeUzText(title);
   const q = normalizeUzText(query);
   const rawTokens = q.split(/\s+/).filter(w => w.length >= 2);
@@ -1484,7 +1511,7 @@ async function searchOlchaDirect(query: string, catKey: string, targetRegion: st
     }
     const results: SerpProductItem[] = [];
 
-    for (const p of rawList.slice(0, 15)) {
+    for (const p of rawList.slice(0, 40)) {
       const title = (p.name_oz || p.name_uz || p.name_ru || p.name || '').trim();
       const priceNum = parseInt(String(p.total_price || p.price || '0').replace(/\D/g, ''), 10);
       if (!title || !priceNum || priceNum < 1000) continue;
@@ -1526,6 +1553,64 @@ async function searchOlchaDirect(query: string, catKey: string, targetRegion: st
   }
 }
 
+export function parseAsaxiyHtml(html: string, query: string, catKey: string, targetRegion: string): SerpProductItem[] {
+  // Kartochka chegarasi — "product__item" klassi (yonidagi bezak klasslari vaqti-vaqti bilan o'zgaradi)
+  const cards = html.split(/class="(?:[^"]*\s)?product__item(?:\s[^"]*)?"/).slice(1, 25);
+  let readable = 0;
+  const results: SerpProductItem[] = [];
+
+  for (const c of cards) {
+    // Kartochka oxiridagi yashirin savat ma'lumoti eng barqaror manba; bo'lmasa ko'rinadigan teglar o'qiladi
+    const attr = (n: string) => c.match(new RegExp(`\\s${n}="([^"]*)"`))?.[1] || '';
+    const titleM = c.match(/product__item__info-title[^>]*>([\s\S]*?)<\/span>/);
+    const rawTitle = (attr('data-name') || (titleM ? titleM[1].replace(/<[^>]+>/g, '') : '')).replace(/\s+/g, ' ').trim();
+    const title = rawTitle.replace(/&lsquo;|&rsquo;|&#039;/gi, '‘').replace(/&quot;/gi, '"').replace(/&amp;/gi, '&');
+    if (!title) continue;
+    const priceM = c.match(/product__item-price[^>]*>([\s\S]*?)<\/span>/);
+    const priceStr = attr('data-price') || attr('data-actual-price') || (priceM ? priceM[1].replace(/<[^>]+>/g, '').trim() : '');
+    const priceNum = parseInt(priceStr.replace(/\D/g, ''), 10);
+    if (!priceNum || priceNum < 1000) continue;
+    readable++;
+    if (!isRelevantDirectMatch(title, query, catKey)) continue;
+
+    // Mahsulot rasmi nomzodlari (CDN yangi tovarlarda 404 berishi mumkin — brauzer navbat bilan sinaydi)
+    const imgCandidates = Array.from(
+      new Set(
+        [
+          ...Array.from(c.matchAll(/(?:data-src|data-fallback|src)="(https?:\/\/(?:cdn|assets)\.asaxiy\.uz\/[^"]+\.(?:jpe?g|png|webp)[^"]*)"/g)).map((m) => m[1]),
+          attr('data-img'),
+        ].filter((u): u is string => Boolean(u) && !/\.svg(\?|$)/i.test(u as string))
+      )
+    ).slice(0, 4);
+    const img = imgCandidates[0] || '';
+
+    const hrefM = c.match(/href="([^"]*\/product\/[^"]+)"/);
+    const productUrl = hrefM
+      ? (hrefM[1].startsWith('http') ? hrefM[1] : `https://asaxiy.uz${hrefM[1]}`)
+      : `https://asaxiy.uz/product?key=${encodeURIComponent(title)}`;
+
+    results.push({
+      id: generateUniqueId(),
+      title: title.slice(0, 95),
+      price: `${priceNum.toLocaleString('uz-UZ').replace(/,/g, ' ')} so‘m`,
+      priceNumber: priceNum,
+      source: 'Asaxiy',
+      storeBadge: 'Yetkazib berish',
+      link: productUrl,
+      directUrl: productUrl,
+      thumbnail: img,
+      images: imgCandidates,
+      snippet: `Asaxiy internet do‘konida mavjud.`,
+      region: targetRegion,
+      keySpecs: extractKeySpecs(title, '', catKey),
+      badges: [],
+    });
+  }
+  // Sahifada mahsulot bor, lekin birortasi ham o'qilmadi: sayt tuzilishi o'zgargan — "topilmadi" emas, xato
+  if (readable === 0 && html.includes('product__item')) throw new Error('asaxiy: sahifa tuzilishi o‘zgargan, kartochkalar o‘qilmadi');
+  return results;
+}
+
 /**
  * ⚡ Asaxiy.uz Tezkor To'g'ridan-to'g'ri Qidiruvi (~900ms)
  */
@@ -1542,55 +1627,7 @@ async function searchAsaxiyDirect(query: string, catKey: string, targetRegion: s
     if (!res.ok) throw new Error(`asaxiy HTTP ${res.status}`);
 
     const html = await res.text();
-    const cards = html.split('product__item d-flex flex-column justify-content-between').slice(1, 13);
-    const results: SerpProductItem[] = [];
-
-    for (const c of cards) {
-      const titleM = c.match(/product__item__info-title[^>]*>([\s\S]*?)<\/span>/);
-      const rawTitle = (titleM ? titleM[1].replace(/<[^>]+>/g, '') : '').trim();
-      const title = rawTitle.replace(/&lsquo;|&rsquo;|&#039;/gi, '‘').replace(/&quot;/gi, '"').replace(/&amp;/gi, '&');
-      if (!title) continue;
-      if (!isRelevantDirectMatch(title, query, catKey)) continue;
-
-      const priceM = c.match(/product__item-price[^>]*>([\s\S]*?)<\/span>/);
-      const priceStr = priceM ? priceM[1].replace(/<[^>]+>/g, '').trim() : '';
-      const priceNum = parseInt(priceStr.replace(/\D/g, ''), 10);
-      if (!priceNum || priceNum < 1000) continue;
-
-      // Mahsulot rasmi nomzodlari (CDN yangi tovarlarda 404 berishi mumkin — brauzer navbat bilan sinaydi)
-      const imgCandidates = Array.from(
-        new Set(
-          [
-            c.match(/itemprop="image"[\s\S]*?src="(https?:\/\/[^"]+)"/)?.[1],
-            ...Array.from(c.matchAll(/(?:data-src|data-fallback|src)="(https?:\/\/(?:cdn|assets)\.asaxiy\.uz\/[^"]+\.(?:jpe?g|png|webp)[^"]*)"/g)).map((m) => m[1]),
-          ].filter((u): u is string => Boolean(u) && !/\.svg(\?|$)/i.test(u as string))
-        )
-      ).slice(0, 4);
-      const img = imgCandidates[0] || '';
-
-      const hrefM = c.match(/href="([^"]*\/product\/[^"]+)"/);
-      const productUrl = hrefM
-        ? (hrefM[1].startsWith('http') ? hrefM[1] : `https://asaxiy.uz${hrefM[1]}`)
-        : `https://asaxiy.uz/product?key=${encodeURIComponent(title)}`;
-
-      results.push({
-        id: generateUniqueId(),
-        title: title.slice(0, 95),
-        price: `${priceNum.toLocaleString('uz-UZ').replace(/,/g, ' ')} so‘m`,
-        priceNumber: priceNum,
-        source: 'Asaxiy',
-        storeBadge: 'Yetkazib berish',
-        link: productUrl,
-        directUrl: productUrl,
-        thumbnail: img,
-        images: imgCandidates,
-        snippet: `Asaxiy internet do‘konida mavjud.`,
-        region: targetRegion,
-        keySpecs: extractKeySpecs(title, '', catKey),
-        badges: [],
-      });
-    }
-    return results;
+    return parseAsaxiyHtml(html, query, catKey, targetRegion);
   } catch (e) {
     throw e; // circuit breaker hisoblashi uchun
   }
@@ -1634,6 +1671,11 @@ const UZ_RU_PRODUCT_WORDS: Array<[RegExp, string]> = [
 
 /** O'zbekcha tovar so'zlarini ruschaga o'giradi (brend va model lotinda qoladi). O'zgarmasa null. */
 export function toRussianQuery(query: string): string | null {
+  const parsed = parseQueryType(query);
+  if (parsed.type) {
+    if (/[а-яё]/i.test(query)) return null;
+    return [parsed.type.ru, ...parsed.rest].join(' ');
+  }
   const q = normalizeUzText(query);
   let out = q;
   for (const [re, ru] of UZ_RU_PRODUCT_WORDS) out = out.replace(re, ru);
@@ -1717,7 +1759,7 @@ export function parseGlotrHtml(html: string, query: string, catKey: string, targ
 async function searchGlotrDirect(query: string, catKey: string, targetRegion: string): Promise<SerpProductItem[]> {
   const term = toRussianQuery(query) || query;
   const html = await fetchStoreHtml(`https://glotr.uz/search/?term=${encodeURIComponent(term)}`, 5000);
-  return parseGlotrHtml(html, query, catKey, targetRegion).slice(0, 14);
+  return parseGlotrHtml(html, query, catKey, targetRegion);
 }
 
 /** Nuxt 3 "__NUXT_DATA__" (devalue) massividan qiymatni tiklaydi: sonlar — shu massivdagi indekslar */
@@ -1789,8 +1831,14 @@ export function parseAlifHtml(html: string, query: string, catKey: string, targe
 
 async function searchAlifDirect(query: string, catKey: string, targetRegion: string): Promise<SerpProductItem[]> {
   const term = toRussianQuery(query) || query;
-  const html = await fetchStoreHtml(`https://alifshop.uz/search?search_request=${encodeURIComponent(term)}`, 5000);
-  return parseAlifHtml(html, query, catKey, targetRegion).slice(0, 14);
+  const page = `https://alifshop.uz/search?search_request=${encodeURIComponent(term)}`;
+  const type = parseQueryType(query).type;
+  // Qidiruv sahifasida faqat 20 ta "ommabop" taklif bor, eng arzoni ular orasida bo'lmasligi mumkin: texnikada arzonidan boshlab ham so'raladi.
+  // Quyi narx — ehtiyot qismlar (shlang, tortma) sahifani to'ldirib qo'ymasligi uchun. Do'kon ikkala chegarani ham, tiyinda kutadi
+  const pages = [page, ...(type?.household ? [`${page}&price_order=cheap-first&min_price=${type.minPrice * 100}&max_price=${1e12}`] : [])];
+  const found = await Promise.all(pages.map((u) => fetchStoreHtml(u, u === page ? 5000 : 2800).then((html) => parseAlifHtml(html, query, catKey, targetRegion)).catch((e) => { if (u === page) throw e; return [] as SerpProductItem[]; })));
+  const seen = new Set<string>();
+  return found.flat().filter((it) => !seen.has(it.link) && Boolean(seen.add(it.link)));
 }
 
 /**

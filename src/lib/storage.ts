@@ -170,6 +170,7 @@ function toTgUser(r: any): TgUser {
     tgId: r.tg_id,
     phone: r.phone,
     region: r.region,
+    district: r.district,
     username: r.username,
     firstName: r.first_name,
     updatedAt: iso(r.updated_at),
@@ -463,13 +464,13 @@ export async function acceptOffer(offerId: string, dealCode: string): Promise<{ 
     if (!off || off.status === 'pending') return { ok: false, error: 'Taklif topilmadi' };
     const r = await c.query(`SELECT * FROM requests WHERE id=$1 FOR UPDATE`, [off.request_id]);
     const req = r.rows[0];
-    if (!req) return { ok: false, error: 'Talab topilmadi' };
+    if (!req) return { ok: false, error: 'So‘rov topilmadi' };
     if (off.status === 'accepted' && req.accepted_offer_id === off.id) {
       return { ok: true, already: true, offer: toOffer(off), request: toRequest(req) };
     }
     if (off.status === 'cancelled' || off.status === 'rejected') return { ok: false, error: 'Bu taklif bekor qilingan' };
     // 'fulfilled' + tasdiqsiz — eski admin takliflari shunday qolgan; ularni xaridor hali qabul qila oladi
-    if (req.status === 'fulfilled' && req.deal_confirmed_at) return { ok: false, error: 'Bu talab bo‘yicha savdo allaqachon tasdiqlangan' };
+    if (req.status === 'fulfilled' && req.deal_confirmed_at) return { ok: false, error: 'Bu so‘rov bo‘yicha savdo allaqachon tasdiqlangan' };
     if (req.accepted_offer_id && req.accepted_offer_id !== off.id) {
       return { ok: false, error: 'Siz boshqa taklifni qabul qilgansiz. Avval uni bekor qiling.' };
     }
@@ -494,7 +495,7 @@ export async function cancelAcceptedOffer(offerId: string, by: 'buyer' | 'seller
     if (!off || off.status !== 'accepted') return { ok: false, error: 'Qabul qilingan taklif topilmadi' };
     const r = await c.query(`SELECT * FROM requests WHERE id=$1 FOR UPDATE`, [off.request_id]);
     const req = r.rows[0];
-    if (!req) return { ok: false, error: 'Talab topilmadi' };
+    if (!req) return { ok: false, error: 'So‘rov topilmadi' };
     if (req.status === 'fulfilled') return { ok: false, error: 'Savdo tasdiqlangan, bekor qilib bo‘lmaydi' };
     const uo = await c.query(`UPDATE offers SET status='cancelled', cancelled_by=$2, cancelled_at=now() WHERE id=$1 RETURNING *`, [offerId, by]);
     const ur = await c.query(
@@ -880,18 +881,23 @@ export async function getTgUser(tgId: string): Promise<TgUser | null> {
 }
 
 export async function upsertTgUser(u: {
-  tgId: string; phone?: string | null; region?: string | null; username?: string; firstName?: string;
+  tgId: string; phone?: string | null; region?: string | null; district?: string | null; username?: string; firstName?: string;
 }): Promise<TgUser> {
   const rows = await query(
-    `INSERT INTO tg_users (tg_id,phone,region,username,first_name) VALUES ($1,$2,$3,COALESCE($4,''),COALESCE($5,''))
+    `INSERT INTO tg_users (tg_id,phone,region,username,first_name,district) VALUES ($1,$2,$3,COALESCE($4,''),COALESCE($5,''),$6)
      ON CONFLICT (tg_id) DO UPDATE SET
        phone = COALESCE(EXCLUDED.phone, tg_users.phone),
        region = COALESCE(EXCLUDED.region, tg_users.region),
+       -- Viloyat o'zgarsa eski tuman qolib ketmasin
+       district = CASE WHEN EXCLUDED.region IS NULL THEN tg_users.district
+                       WHEN EXCLUDED.district IS NOT NULL THEN EXCLUDED.district
+                       WHEN EXCLUDED.region = tg_users.region THEN tg_users.district
+                       ELSE NULL END,
        username = CASE WHEN $4 IS NULL OR $4 = '' THEN tg_users.username ELSE $4 END,
        first_name = CASE WHEN $5 IS NULL OR $5 = '' THEN tg_users.first_name ELSE $5 END,
        updated_at = now()
      RETURNING *`,
-    [String(u.tgId), u.phone || null, u.region || null, u.username ?? null, u.firstName ?? null]
+    [String(u.tgId), u.phone || null, u.region || null, u.username ?? null, u.firstName ?? null, u.region ? u.district || null : null]
   );
   return toTgUser(rows[0]);
 }

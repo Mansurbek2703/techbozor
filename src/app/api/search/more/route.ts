@@ -4,6 +4,9 @@ import { parseJsonLoose } from '@/lib/llm';
 import { withBreaker } from '@/lib/circuit-breaker';
 import { rateLimit } from '@/lib/rate-limit';
 import { generateUniqueId, type SerpProductItem } from '@/lib/serpapi';
+import { classifyTitle, correctQuery, getAppliance, isCarVersion, parseQueryType, typeAccepts } from '@/lib/appliances';
+import { extractBudget } from '@/lib/search-quality';
+import { badOfferLink } from '@/lib/offer-link';
 import { RELIABILITY_RULES } from '@/lib/uz-market';
 
 export const dynamic = 'force-dynamic';
@@ -54,12 +57,18 @@ function storeFor(url: string): { name: string; href: string } | null {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const query = String(body.query || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    // Byudjet do'konlarga yuborilmaydi: takliflar topilgandan keyin narx bo'yicha saralanadi
+    const budget = extractBudget(String(body.query || '').replace(/\s+/g, ' ').trim().slice(0, 120));
+    const query = correctQuery(budget.query).query;
+    const affordable = (list: SerpProductItem[]) => (budget.maxSom ? list.filter((i) => Number(i.priceNumber) <= budget.maxSom!) : list);
+    const asked = parseQueryType(query);
+    // Tur so'zi yozilmagan bo'lsa ("rb37a5200") asosiy qidiruv aniqlagan tur ishlatiladi
+    const wanted = asked.accessory ? null : asked.type || getAppliance(String(body.appliance || ''));
     const region = String(body.region || '').slice(0, 40);
     if (query.length < 2) return NextResponse.json({ success: false, items: [] }, { status: 400 });
     const key = query.toLowerCase();
     const hit = CACHE.get(key);
-    if (hit && Date.now() - hit.at < TTL) return NextResponse.json({ success: true, items: hit.items, cached: true });
+    if (hit && Date.now() - hit.at < TTL) return NextResponse.json({ success: true, items: affordable(hit.items), cached: true });
     if (!hasAnthropic()) return NextResponse.json({ success: false, items: [] }, { status: 503 });
     if (!rateLimit('search-more', request, 25, 60 * 60 * 1000)) return NextResponse.json({ success: false, items: [] }, { status: 429 });
 
@@ -87,9 +96,16 @@ export async function POST(request: Request) {
       const store = storeFor(String(raw?.url || ''));
       // Faqat ruxsat etilgan do'kon manzili, aniq narx va nomi bor takliflar qabul qilinadi
       if (!store || title.length < 4 || !Number.isFinite(priceNum) || priceNum < 10000 || priceNum > 2_000_000_000) continue;
+      // Asosiy qidiruvdagi qoida: faqat so'ralgan texnikaning o'zi (kimyo, ehtiyot qism va boshqa tur emas)
+      const cls = classifyTitle(title);
+      if (!asked.accessory && cls.kind === 'accessory') continue;
+      if (wanted && cls.type && !typeAccepts(wanted.key, cls.type.key)) continue;
+      if (wanted?.household && isCarVersion(title) && !isCarVersion(query)) continue;
+      if (wanted?.household && priceNum < wanted.minPrice) continue;
       const k = `${store.name}|${title.toLowerCase()}`;
       if (seen.has(k)) continue;
       seen.add(k);
+      if (badOfferLink({ url: store.href, title, aiFound: true })) continue; // turkum sahifasi yoki boshqa mahsulot
       items.push({
         id: generateUniqueId(),
         title,
@@ -109,6 +125,7 @@ export async function POST(request: Request) {
         keySpecs: [],
         badges: [],
         provider: 'claude-web',
+        ...(wanted ? { category: cls.type?.key || wanted.key } : {}),
       } as SerpProductItem);
       if (items.length >= 14) break;
     }
@@ -116,7 +133,7 @@ export async function POST(request: Request) {
       CACHE.set(key, { at: Date.now(), items });
       if (CACHE.size > 500) CACHE.delete(CACHE.keys().next().value as string);
     }
-    return NextResponse.json({ success: true, items });
+    return NextResponse.json({ success: true, items: affordable(items) });
   } catch (e) {
     console.error('[search-more]', e);
     return NextResponse.json({ success: false, items: [] }, { status: 500 });

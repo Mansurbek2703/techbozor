@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { BarChart3, ChevronDown } from 'lucide-react';
 import type { SerpProductItem } from '@/lib/serpapi';
-import { detectBrand } from './brand';
+import { filterBrand } from './brand';
 
 type Mode = 'brand' | 'store';
 interface Row { name: string; count: number; min: number; avg: number; max: number; cheapestStore: string; models: number }
@@ -14,7 +14,7 @@ function summarize(products: SerpProductItem[], mode: Mode): Row[] {
   const groups = new Map<string, SerpProductItem[]>();
   for (const p of products) {
     if (!p.priceNumber || p.priceNumber <= 0) continue;
-    const k = mode === 'brand' ? detectBrand(p.title) : p.source;
+    const k = mode === 'brand' ? filterBrand(p.title) : p.source;
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k)!.push(p);
   }
@@ -29,7 +29,7 @@ function summarize(products: SerpProductItem[], mode: Mode): Row[] {
         min,
         max: Math.max(...prices),
         avg: prices.reduce((a, b) => a + b, 0) / prices.length,
-        cheapestStore: mode === 'brand' ? cheapest.source : detectBrand(cheapest.title),
+        cheapestStore: mode === 'brand' ? cheapest.source : filterBrand(cheapest.title),
         models: new Set(list.map((p) => p.title.toLowerCase())).size,
       };
     })
@@ -56,7 +56,7 @@ export default function MarketSummary({
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<Mode>('brand');
   const rows = useMemo(() => summarize(products, mode), [products, mode]);
-  const brandCount = useMemo(() => new Set(products.map((p) => detectBrand(p.title))).size, [products]);
+  const brandCount = useMemo(() => new Set(products.map((p) => filterBrand(p.title))).size, [products]);
   const storeCount = useMemo(() => new Set(products.map((p) => p.source)).size, [products]);
   if (products.length < 2) return null;
   const overallMin = rows.length ? rows[0].min : 0;
@@ -75,7 +75,7 @@ export default function MarketSummary({
         </span>
         <span className="flex-1 min-w-0">
           <span className="block text-sm font-extrabold text-[#0F172A]">Brendlar va do‘konlar bo‘yicha taqqoslash</span>
-          <span className="block text-[11px] text-[#64748B] font-medium">
+          <span className="block text-xs text-[#64748B] font-medium">
             {brandCount} ta brend · {storeCount} ta do‘kon · {products.length} ta taklif
           </span>
         </span>
@@ -134,7 +134,7 @@ export default function MarketSummary({
               </tbody>
             </table>
           </div>
-          <p className="text-[11px] text-[#94A3B8] mt-2">Qatorni bosing: natijalar shu {mode === 'brand' ? 'brend' : 'do‘kon'} bo‘yicha filtrlanadi.</p>
+          <p className="text-xs text-[#94A3B8] mt-2">Qatorni bosing: natijalar shu {mode === 'brand' ? 'brend' : 'do‘kon'} bo‘yicha filtrlanadi.</p>
         </div>
       )}
     </div>

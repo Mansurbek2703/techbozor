@@ -6,6 +6,7 @@
  *   sweep  — do'kon parserlari: toifa (yoki brend + toifa) bo'yicha umumiy takliflar
  * Xarajat har AI chaqiruvidan keyin seansga yoziladi; byudjet yoki muddat tugasa AI vazifalari to'xtaydi.
  */
+import { filterBrand, OTHER_BRAND } from '@/components/product/brand';
 import Anthropic from '@anthropic-ai/sdk';
 import {
   claimTask, finishTask, enqueueTasks, upsertModel, upsertOffers, refreshModelStats, addRunUsage, getRun, normKey,
@@ -15,6 +16,7 @@ import { getMarketCategory, MARKET_CATEGORIES, type MarketCategory } from './spe
 import { parseJsonLoose } from './llm';
 import { normText, ruleIntent, assessResults } from './search-quality';
 import { searchLocalProducts, ALLOWED_ECOMMERCE_STORES, type SerpProductItem } from './serpapi';
+import { pageQuery, readStorePage } from './store-pages';
 import { UZ_STORE_DOMAINS } from './uz-market';
 import { getAnthropicModel } from './anthropic';
 
@@ -34,7 +36,7 @@ const WEB_SEARCH_USD = 0.01;
 const COLLECT_DOMAINS = [
   'texnomart.uz', 'mediapark.uz', 'uzum.uz', 'olcha.uz', 'asaxiy.uz', 'idea.uz', 'elmakon.uz', 'ishonch.uz', 'goodzone.uz',
   'alifshop.uz', 'beemarket.uz', 'market.yandex.uz', 'radius.uz', 'creditasia.uz', 'maxcom.uz', 'macbro.uz', 'glotr.uz',
-  'artel.uz', 'shivaki.uz', 'zoodmall.uz',
+  'artel.uz', 'shivaki.uz',
 ];
 const EXTRA_STORE_NAMES: Record<string, string> = {
   'market.beeline.uz': 'BeeMarket', 'maxcom.uz': 'Maxcom', 'shivaki.uz': 'Shivaki', 'allgood.uz': 'Allgood', 'openshop.uz': 'OpenShop',
@@ -230,7 +232,8 @@ async function saveStoreItems(items: SerpProductItem[], cat: MarketCategory, opt
   const brandOf = (title: string) => {
     if (opts.brand) return opts.brand;
     const t = ` ${normText(title)} `;
-    return ALL_BRANDS.find((b) => t.includes(` ${normText(b)} `)) || '';
+    const known = ALL_BRANDS.find((b) => t.includes(` ${normText(b)} `)) || filterBrand(title);
+    return known === OTHER_BRAND ? '' : known;
   };
   return upsertOffers(
     kept.map((i) => ({
@@ -257,6 +260,13 @@ async function doPrices(task: CatalogTask, cat: MarketCategory) {
 }
 
 async function doSweep(task: CatalogTask, cat: MarketCategory) {
+  // "sahifa:texnomart:duhovki" — do'konning toifa sahifasi
+  if (task.query.startsWith('sahifa:')) {
+    const page = task.query.slice(7);
+    const items = await readStorePage(page);
+    const saved = await saveStoreItems(items, cat, { query: pageQuery(page, cat.query) });
+    return { result: { found: items.length, saved } };
+  }
   const items = await searchLocalProducts(task.query, undefined, 'Toshkent', [], { webFallback: false });
   const saved = await saveStoreItems(items, cat, { brand: task.brand || undefined, query: task.query });
   return { result: { found: items.length, saved } };

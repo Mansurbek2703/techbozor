@@ -141,11 +141,96 @@ button, input, select, textarea, a {
 
 /* Telegram to‘liq ekran rejimida yuqoridagi boshqaruv tugmalari ostida qolmaslik uchun */
 :root {
-  --tg-top: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
+  /* Desktopda sahifa kattalashtiriladi. vh va Telegram bergan o'lchamlar buni bilmaydi, shuning uchun --zoom ga bo'linadi */
+  --zoom: 1;
+  --vh: 100dvh;
+  --tg-top: calc((var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)) / var(--zoom));
+  --tg-bottom: calc(var(--tg-safe-area-inset-bottom, 0px) / var(--zoom));
+  /* Telegram tugmalaridan tashqari ko'rinib turgan balandlik: vh o'rniga shu ishlatiladi */
+  --app-h: calc(var(--vh) / var(--zoom) - var(--tg-top) - var(--tg-bottom));
 }
+@supports not (height: 1dvh) {
+  :root { --vh: 100vh; }
+}
+html { zoom: var(--zoom); }
+html.overlay-open { overflow: hidden; }
 body {
+  min-height: calc(var(--vh) / var(--zoom));
   padding-top: var(--tg-top);
-  padding-bottom: var(--tg-safe-area-inset-bottom, 0px);
+  padding-bottom: var(--tg-bottom);
+}
+/* Telegram tugmalari turgan yo'lak: sahifa surilganda matn ular ostidan ko'rinmaydi */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: var(--tg-top);
+  background: #F7F8FC;
+  z-index: 41;
+}
+
+/* Oynalar: telefonda pastdan, kompyuterda markazda. Balandligi doim ekranga sig'adi, ichi suriladi */
+.app-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-top: calc(var(--tg-top) + 12px);
+  background: rgba(15, 23, 42, 0.55);
+}
+.app-panel {
+  width: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: #fff;
+  border-radius: 24px 24px 0 0;
+  border-bottom: var(--tg-bottom) solid #fff;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.28);
+}
+/* Sarlavhasi va tugmasi joyida turib, faqat o'rtasi suriladigan oyna */
+.app-panel-split {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.app-panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.app-overlay-side {
+  align-items: stretch;
+  justify-content: flex-end;
+  padding: var(--tg-top) 0 var(--tg-bottom);
+}
+@media (min-width: 640px) {
+  .app-overlay:not(.app-overlay-side) {
+    align-items: center;
+    padding: calc(var(--tg-top) + 16px) 16px calc(var(--tg-bottom) + 16px);
+  }
+  .app-panel {
+    border-radius: 24px;
+    border-bottom-width: 0;
+  }
+}
+
+/* Robot tugmasi: doim ko'rinadi. Sahifa oxirida shu joy bo'sh qoladi — oxirgi tugmalar uning ostida qolib ketmaydi */
+.adviser-button {
+  right: 12px;
+  bottom: calc(var(--tg-bottom) + 12px);
+}
+.adviser-space {
+  padding-bottom: calc(var(--tg-bottom) + 84px);
+}
+@media (min-width: 640px) {
+  .adviser-button {
+    right: 20px;
+    bottom: calc(var(--tg-bottom) + 20px);
+  }
 }
 
 /* MP Header */
@@ -168,7 +253,7 @@ body {
   padding: 0 16px;
 }
 
-@media (max-width: 767px) {
+@media (max-width: 1023px) {
   .mp-header .container {
     flex-direction: column;
     align-items: stretch;
@@ -213,7 +298,7 @@ body {
   border: 1px solid #DDE2FB;
   color: var(--mp-indigo-700);
   font-weight: 700;
-  font-size: 14px;
+  font-size: 15.5px;
   cursor: pointer;
   transition: all 0.15s;
   text-decoration: none;
@@ -234,7 +319,7 @@ body {
   border-radius: 13px;
   color: var(--mp-ink-2);
   font-weight: 700;
-  font-size: 14px;
+  font-size: 15.5px;
   text-decoration: none;
   transition: all 0.15s;
 }
@@ -270,7 +355,7 @@ body {
   border: none;
   background: transparent;
   outline: none;
-  font-size: 14.5px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--mp-ink);
   min-width: 0;
@@ -355,7 +440,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
+  font-size: 15.5px;
   box-shadow: 0 4px 12px rgba(245, 158, 11, 0.4);
 }
 
@@ -364,7 +449,7 @@ body {
   min-width: 0;
 }
 .best-info .t {
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -372,20 +457,22 @@ body {
   margin-bottom: 3px;
 }
 .best-info .n {
-  font-size: 16px;
+  font-size: 17.5px;
   font-weight: 700;
   color: var(--mp-ink);
   line-height: 1.35;
   margin-bottom: 6px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .best-store {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 700;
   color: var(--mp-ink-2);
   background: #fff;
@@ -398,10 +485,11 @@ body {
   flex: none;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: stretch;
   gap: 8px;
 }
 .best-right .p {
+  text-align: right;
   font-size: 24px;
   font-weight: 800;
   letter-spacing: -0.02em;
@@ -431,20 +519,20 @@ body {
   align-items: center;
   gap: 8px;
   font-weight: 800;
-  font-size: 15.5px;
+  font-size: 17px;
   color: var(--mp-ink);
 }
 .pi-sub {
   color: var(--mp-muted-2);
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: 14px;
 }
 .pi-level {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   font-weight: 700;
-  font-size: 12.5px;
+  font-size: 14px;
   padding: 5px 12px;
   border-radius: 999px;
   background: #FEF3F2;
@@ -482,7 +570,7 @@ body {
 .pi-x {
   display: flex;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--mp-muted-2);
   margin-top: 4px;
@@ -503,17 +591,17 @@ body {
   gap: 2px;
 }
 .pf span {
-  font-size: 11px;
+  font-size: 12.5px;
   color: var(--mp-muted);
   font-weight: 600;
 }
 .pf b {
-  font-size: 13.5px;
+  font-size: 15px;
   font-weight: 800;
   color: var(--mp-ink);
 }
 .pf small {
-  font-size: 10.5px;
+  font-size: 12.5px;
   color: var(--mp-muted-2);
 }
 
@@ -529,7 +617,7 @@ body {
 }
 .pi-note {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 14px;
   color: var(--mp-muted);
   flex: 1;
   min-width: 220px;
@@ -542,7 +630,7 @@ body {
   background: #EEF2FF;
   color: var(--mp-indigo-700);
   font-weight: 700;
-  font-size: 13px;
+  font-size: 14.5px;
   padding: 8px 14px;
   border-radius: 11px;
   cursor: pointer;
@@ -569,7 +657,7 @@ body {
   margin: 0 0 16px;
   box-shadow: var(--mp-shadow-sm);
   position: sticky;
-  top: 76px;
+  top: calc(var(--tg-top) + 76px);
   z-index: 20;
 }
 
@@ -586,7 +674,7 @@ body {
   background: #fff;
   color: var(--mp-muted);
   font-weight: 600;
-  font-size: 13px;
+  font-size: 14.5px;
   padding: 6px 12px;
   border-radius: 999px;
   cursor: pointer;
@@ -604,7 +692,7 @@ body {
 .fpill .n {
   background: var(--mp-chip);
   color: var(--mp-muted-2);
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 700;
   padding: 1px 6px;
   border-radius: 999px;
@@ -633,7 +721,7 @@ body {
   width: 75px;
   border: none;
   outline: none;
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 600;
   color: var(--mp-ink);
 }
@@ -641,7 +729,7 @@ body {
   color: var(--mp-muted-2);
 }
 .fprice span {
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--mp-muted);
 }
@@ -651,7 +739,7 @@ body {
   background: #fff;
   color: var(--mp-ink-2);
   font-weight: 700;
-  font-size: 13px;
+  font-size: 14.5px;
   padding: 6px 10px;
   border-radius: 10px;
   outline: none;
@@ -722,7 +810,7 @@ body {
   border: 1px solid var(--mp-line);
   border-radius: 999px;
   padding: 3px 9px;
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--mp-ink-2);
 }
@@ -734,7 +822,7 @@ body {
 }
 
 .rname {
-  font-size: 15px;
+  font-size: 16.5px;
   font-weight: 700;
   color: var(--mp-ink);
   line-height: 1.35;
@@ -750,7 +838,7 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  font-size: 12px;
+  font-size: 13.5px;
   color: var(--mp-muted);
 }
 .rnasiya {
@@ -761,12 +849,12 @@ body {
   margin-top: 6px;
 }
 .nas-ico {
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--mp-muted);
 }
 .nas-chip {
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 700;
   color: var(--mp-indigo-700);
   background: rgba(99, 102, 241, 0.08);
@@ -787,7 +875,7 @@ body {
   color: var(--mp-ink);
 }
 .rprice .price .cur {
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 600;
   color: var(--mp-muted);
   margin-left: 2px;
@@ -800,12 +888,12 @@ body {
   margin-top: 2px;
 }
 .pold .old {
-  font-size: 12.5px;
+  font-size: 14px;
   color: var(--mp-muted-2);
   text-decoration: line-through;
 }
 .pold .disc {
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 800;
   color: var(--mp-green);
   background: var(--mp-green-bg);
@@ -814,7 +902,7 @@ body {
 }
 .inst {
   margin-top: 5px;
-  font-size: 12px;
+  font-size: 13.5px;
   color: var(--mp-indigo-700);
   font-weight: 700;
 }
@@ -856,7 +944,7 @@ body {
   background: var(--mp-accent-grad);
   color: #fff;
   font-weight: 700;
-  font-size: 13.5px;
+  font-size: 15px;
   padding: 10px 16px;
   border-radius: 12px;
   box-shadow: 0 4px 14px rgba(99, 102, 241, 0.28);
@@ -882,6 +970,10 @@ body {
     padding-bottom: 4px;
     -webkit-overflow-scrolling: touch;
   }
+}
+
+/* Planshet va telefon: narx va tugmalar nom ostiga tushadi, aks holda nom siqilib o'qilmaydi */
+@media (max-width: 960px) {
   .rrow {
     flex-wrap: wrap;
     gap: 10px;
@@ -911,8 +1003,9 @@ body {
     gap: 8px;
   }
   .btn-fav {
-    width: 32px;
-    height: 32px;
+    flex: none;
+    width: 40px;
+    height: 40px;
     border-radius: 10px;
   }
   .btn-open {
@@ -921,7 +1014,7 @@ body {
   }
   .best-banner {
     flex-wrap: wrap;
-    padding: 14px;
+    padding: 12px;
     gap: 12px;
   }
   .best-right {
@@ -930,16 +1023,19 @@ body {
     align-items: stretch;
     gap: 8px;
   }
+  .best-right .p {
+    text-align: left;
+  }
 }
 
 
 /* Noutbuk va katta ekranlar: elementlar kattaroq, yon bo‘shliqlar kamroq */
 @media (min-width: 1280px) {
-  html { zoom: 1.1; }
+  :root { --zoom: 1.1; }
 }
 @media (min-width: 1536px) {
-  html { zoom: 1.2; }
+  :root { --zoom: 1.2; }
 }
 @media (min-width: 1920px) {
-  html { zoom: 1.3; }
+  :root { --zoom: 1.3; }
 }

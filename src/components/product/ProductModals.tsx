@@ -6,28 +6,36 @@ import type { SerpProductItem } from '@/lib/serpapi';
 import ProductImage from './ProductImage';
 import { useSpecs, SpecRow } from './useSpecs';
 import { productUrl } from './model-key';
+import CheaperButton from './CheaperButton';
+import Overlay from '../Overlay';
 import { UZBEKISTAN_REGIONS } from '@/types';
 import { REGION_DISTRICTS } from '@/lib/districts';
 import { telegramHeaders } from '@/lib/seller-client';
 import { fetchMyTelegramPhone, requestTelegramPhone, isInsideTelegram, requestLocation } from '@/lib/tg-client';
 
-const overlay = 'fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4';
-const panel = 'bg-white w-full rounded-t-3xl sm:rounded-3xl shadow-2xl border border-[#E7E9F2] max-h-[92vh] overflow-y-auto';
-
-function Header({ icon, title, sub, onClose }: { icon: React.ReactNode; title: string; sub?: string; onClose: () => void }) {
+/** Sarlavha va pastdagi tugma doim ko'rinadi, faqat o'rtasi suriladi */
+function Dialog({ icon, title, sub, onClose, width, footer, children }: {
+  icon: React.ReactNode; title: string; sub?: string; onClose: () => void;
+  /** Kompyuterdagi eng katta kengligi (Tailwind sinfi) */
+  width: string; footer?: React.ReactNode; children: React.ReactNode;
+}) {
   return (
-    <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#E7E9F2]">
-      <div className="flex items-center gap-2 min-w-0">
-        <div className="w-9 h-9 rounded-xl bg-[#EEF0FF] text-[#4338CA] flex items-center justify-center shrink-0">{icon}</div>
-        <div className="min-w-0">
-          <h3 className="font-extrabold text-base text-[#0F172A]">{title}</h3>
-          {sub && <p className="text-xs text-[#64748B] line-clamp-2">{sub}</p>}
+    <Overlay onClose={onClose}>
+      <div className={`app-panel app-panel-split ${width}`}>
+        <div className="shrink-0 flex items-center gap-3 px-4 sm:px-6 py-3 sm:py-4 border-b border-[#E7E9F2]">
+          <div className="hidden min-[360px]:flex w-10 h-10 rounded-xl bg-[#EEF0FF] text-[#4338CA] items-center justify-center shrink-0">{icon}</div>
+          <div className="flex-1 min-w-0">
+            <h3 className="font-extrabold text-lg leading-tight text-[#0F172A]">{title}</h3>
+            {sub && <p className="text-sm text-[#64748B] line-clamp-2">{sub}</p>}
+          </div>
+          <button type="button" onClick={onClose} className="w-11 h-11 -mr-2 rounded-xl text-[#475569] hover:text-[#0F172A] hover:bg-[#F1F3FB] flex items-center justify-center shrink-0 cursor-pointer" aria-label="Yopish">
+            <X className="w-5 h-5" />
+          </button>
         </div>
+        <div className="app-panel-body px-4 sm:px-6 py-4 space-y-4">{children}</div>
+        {footer && <div className="shrink-0 px-4 sm:px-6 py-3 border-t border-[#E7E9F2] bg-white">{footer}</div>}
       </div>
-      <button type="button" onClick={onClose} className="w-8 h-8 rounded-lg text-[#94A3B8] hover:text-[#0F172A] flex items-center justify-center hover:bg-[#F1F3FB] shrink-0" aria-label="Yopish">
-        <X className="w-4 h-4" />
-      </button>
-    </div>
+    </Overlay>
   );
 }
 
@@ -62,39 +70,52 @@ export function SpecsModal({
   onClose: () => void;
   onCheaper: (p: SerpProductItem) => void;
 }) {
-  const { data, loading, error } = useSpecs(item.title, productUrl(item));
+  const { data, loading, error, retry } = useSpecs(item.title, productUrl(item), item.category);
   const rows = data?.specs?.length ? data.specs : fallback;
+  const sources = (data?.sources?.length ? data.sources : data?.source ? [{ url: data.source, official: data.sourceIsOfficial }] : []).filter((s) => URL.canParse(s.url));
   return (
-    <div className={overlay} onClick={onClose}>
-      <div className={`${panel} sm:max-w-lg p-5 space-y-4`} onClick={(e) => e.stopPropagation()}>
-        <Header icon={<SlidersHorizontal className="w-4 h-4" />} title="To‘liq parametrlar" sub={item.title} onClose={onClose} />
+    <Dialog
+      icon={<SlidersHorizontal className="w-5 h-5" />}
+      title="To‘liq parametrlar"
+      sub={item.title}
+      onClose={onClose}
+      width="sm:max-w-2xl"
+      footer={
+        <div className="flex gap-2">
+          <StoreLink item={item} className="flex-1 min-h-[48px] rounded-xl border border-[#DDE2FB] text-[#4338CA] text-sm font-bold justify-center" />
+          <CheaperButton item={item} onClick={onCheaper} className="shrink-0 px-4 min-h-[48px] text-sm" />
+        </div>
+      }
+    >
         {loading && (
           <p className="text-xs text-[#4338CA] font-bold flex items-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin" /> Parametrlar olinmoqda…
+            <Loader2 className="w-4 h-4 animate-spin" /> To‘liq parametrlar do‘kon va rasmiy sahifalardan yig‘ilmoqda. Bu bir-ikki daqiqa olishi mumkin.
           </p>
         )}
-        {data?.source && (
-          <a href={data.source} target="_blank" rel="noopener noreferrer" className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1 inline-flex items-center gap-1">
-            <ShieldCheck className="w-3.5 h-3.5" /> Manba: {data.sourceIsOfficial ? 'rasmiy brend sayti' : 'do‘kon sahifasi'} ({new URL(data.source).hostname})
-          </a>
+        {sources.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {sources.map((src) => (
+              <a key={src.url} href={src.url} target="_blank" rel="noopener noreferrer" className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1 inline-flex items-center gap-1">
+                <ShieldCheck className="w-3.5 h-3.5" /> {src.official ? 'Rasmiy sayt' : 'Manba'}: {new URL(src.url).hostname.replace(/^www\./, '')}
+              </a>
+            ))}
+          </div>
         )}
-        {!loading && !data && error && <p className="text-[11px] text-[#64748B]">To‘liq parametrlar topilmadi — do‘kon bergan ma’lumot ko‘rsatilmoqda.</p>}
-        <div className="divide-y divide-[#F1F3F9] text-xs">
+        {!loading && error && (
+          <div className="text-xs text-[#475569] bg-[#F7F8FC] border border-[#E7E9F2] rounded-xl p-3 space-y-2">
+            <p>Bu modelning to‘liq parametrlari ochiq sahifalarda topilmadi. Quyida aniq ma’lum bo‘lganlari turibdi.</p>
+            <button type="button" onClick={retry} className="font-bold text-[#4338CA] underline cursor-pointer">Qayta qidirish</button>
+          </div>
+        )}
+        <div className="divide-y divide-[#EEF0F7] text-sm sm:text-base !mt-2">
           {rows.map((s, i) => (
-            <div key={i} className="py-2.5 flex items-start justify-between gap-3">
-              <span className="text-[#64748B] font-medium">{s.label}</span>
-              <span className="font-bold text-[#0F172A] text-right">{s.value}</span>
+            <div key={i} className="py-2.5 grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-4">
+              <span className="text-[#64748B] font-medium break-words">{s.label}</span>
+              <span className="font-semibold text-[#0F172A] text-right sm:text-left break-words">{s.value}</span>
             </div>
           ))}
         </div>
-        <div className="flex gap-2">
-          <StoreLink item={item} className="flex-1 py-2.5 rounded-xl border border-[#DDE2FB] text-[#4338CA] text-xs font-extrabold justify-center" />
-          <button type="button" onClick={() => onCheaper(item)} className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-[#6366F1] to-[#4F46E5] text-white text-xs font-black">
-            ⚡ Yanada arzonroq olish
-          </button>
-        </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -103,16 +124,20 @@ function CompareColumnSpecs({
   item,
   onLoaded,
   onFailed,
+  onDone,
 }: {
   item: SerpProductItem;
   onLoaded: (id: string, rows: SpecRow[]) => void;
   onFailed: (id: string) => void;
+  onDone: (id: string) => void;
 }) {
-  const { data, loading, error } = useSpecs(item.title, productUrl(item));
+  const { data, loading, error } = useSpecs(item.title, productUrl(item), item.category);
   useEffect(() => {
     if (data?.specs?.length) onLoaded(item.id, data.specs);
-    else if (!loading && error) onFailed(item.id);
-  }, [data, loading, error, item.id, onLoaded, onFailed]);
+    
+    if (!loading && error) onFailed(item.id);
+    else if (!loading && data) onDone(item.id);
+  }, [data, loading, error, item.id, onLoaded, onFailed, onDone]);
   return null;
 }
 
@@ -134,8 +159,10 @@ export function CompareModal({
   const rowsFor = (p: SerpProductItem) => specMap[p.id] || fallbackSpecs(p);
   const [failedIds, setFailedIds] = useState<Record<string, true>>({});
   const onFailed = React.useCallback((id: string) => setFailedIds((m) => (m[id] ? m : { ...m, [id]: true })), []);
-  const loadingCount = items.filter((p) => !specMap[p.id] && !failedIds[p.id]).length;
-  const failedCount = items.filter((p) => !specMap[p.id] && failedIds[p.id]).length;
+  const [doneIds, setDoneIds] = useState<Record<string, true>>({});
+  const onDone = React.useCallback((id: string) => setDoneIds((m) => (m[id] ? m : { ...m, [id]: true })), []);
+  const loadingCount = items.filter((p) => !doneIds[p.id] && !failedIds[p.id]).length;
+  const failedCount = items.filter((p) => failedIds[p.id]).length;
 
   // Barcha modellardagi parametr nomlari birlashmasi (tartib birinchi uchragani bo'yicha)
   const labels = useMemo(() => {
@@ -152,29 +179,28 @@ export function CompareModal({
   const minPrice = Math.min(...prices);
 
   return (
-    <div className={overlay} onClick={onClose}>
+    <Dialog
+      icon={<Scale className="w-5 h-5" />}
+      title={`Modellarni solishtirish (${items.length} ta)`}
+      sub="Narx va texnik xususiyatlar bo‘yicha"
+      onClose={onClose}
+      width="sm:max-w-5xl"
+    >
       {items.map((p) => (
-        <CompareColumnSpecs key={p.id} item={p} onLoaded={onLoaded} onFailed={onFailed} />
+        <CompareColumnSpecs key={p.id} item={p} onLoaded={onLoaded} onFailed={onFailed} onDone={onDone} />
       ))}
-      <div className={`${panel} sm:max-w-5xl p-4 sm:p-6 space-y-4`} onClick={(e) => e.stopPropagation()}>
-        <Header
-          icon={<Scale className="w-4 h-4" />}
-          title={`Modellarni yonma-yon solishtirish (${items.length} ta)`}
-          sub="Narx va texnik xususiyatlar bo‘yicha"
-          onClose={onClose}
-        />
         {loadingCount > 0 && (
           <p className="text-xs text-[#4338CA] font-bold flex items-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin" /> {loadingCount} ta model parametrlari olinmoqda…
           </p>
         )}
         {loadingCount === 0 && failedCount > 0 && (
-          <p className="text-[11px] text-[#64748B]">
+          <p className="text-xs text-[#64748B]">
             {failedCount} ta model uchun to‘liq parametrlar topilmadi — ular uchun do‘kon bergan ma’lumot ko‘rsatilmoqda.
           </p>
         )}
         <div className="overflow-x-auto -mx-4 sm:mx-0">
-          <table className="min-w-full text-xs border-separate border-spacing-0">
+          <table className="min-w-full text-sm border-separate border-spacing-0">
             <thead>
               <tr>
                 <th className="sticky left-0 bg-white z-10 text-left p-2 w-32 min-w-[8rem]" />
@@ -221,10 +247,8 @@ export function CompareModal({
                 <td className="sticky left-0 bg-white p-2" />
                 {items.map((p) => (
                   <td key={p.id} className="p-2 space-y-1.5">
-                    <button type="button" onClick={() => onCheaper(p)} className="w-full py-2 bg-gradient-to-r from-[#6366F1] to-[#4F46E5] text-white text-[11px] font-black rounded-xl">
-                      ⚡ Yanada arzonroq olish
-                    </button>
-                    <button type="button" onClick={() => onRemove(p)} className="w-full py-1 text-[11px] text-red-600 font-bold hover:bg-red-50 rounded-lg">
+                    <CheaperButton item={p} onClick={onCheaper} className="w-full py-2 text-xs" />
+                    <button type="button" onClick={() => onRemove(p)} className="w-full py-1 text-xs text-red-600 font-bold hover:bg-red-50 rounded-lg">
                       Olib tashlash
                     </button>
                   </td>
@@ -233,9 +257,8 @@ export function CompareModal({
             </tbody>
           </table>
         </div>
-        <p className="text-[11px] text-[#94A3B8]">Farq qiladigan parametrlar qalin harf bilan ko‘rsatilgan.</p>
-      </div>
-    </div>
+        <p className="text-xs text-[#94A3B8]">Farq qiladigan parametrlar qalin harf bilan ko‘rsatilgan.</p>
+    </Dialog>
   );
 }
 
@@ -252,42 +275,40 @@ export function SameModelModal({
   const sorted = [...items].sort((a, b) => (a.priceNumber || Infinity) - (b.priceNumber || Infinity));
   const min = sorted[0]?.priceNumber || 0;
   return (
-    <div className={overlay} onClick={onClose}>
-      <div className={`${panel} sm:max-w-3xl p-4 sm:p-6 space-y-4`} onClick={(e) => e.stopPropagation()}>
-        <Header icon={<Store className="w-4 h-4" />} title={`Bu model ${new Set(items.map((i) => i.source)).size} ta do‘konda`} sub={sorted[0]?.title} onClose={onClose} />
+    <Dialog icon={<Store className="w-5 h-5" />} title={`Bu model ${new Set(items.map((i) => i.source)).size} ta do‘konda`} sub={sorted[0]?.title} onClose={onClose} width="sm:max-w-4xl">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {sorted.map((p, i) => (
             <div key={p.id} className={`rounded-2xl border p-3 space-y-2 ${i === 0 ? 'border-emerald-300 bg-emerald-50/50' : 'border-[#E7E9F2] bg-white'}`}>
               <div className="flex items-center justify-between gap-2">
                 <StoreLink item={p} className="text-xs font-extrabold text-[#0F172A]" />
-                {i === 0 && <span className="text-[10px] font-black text-emerald-800 bg-emerald-100 rounded px-1.5 py-0.5">👑 Eng arzon</span>}
+                {i === 0 && <span className="text-xs font-black text-emerald-800 bg-emerald-100 rounded px-1.5 py-0.5">👑 Eng arzon</span>}
               </div>
-              <p className="text-[11px] text-[#475569] line-clamp-2 min-h-[30px]">{p.title}</p>
+              <p className="text-xs text-[#475569] line-clamp-2 min-h-[30px]">{p.title}</p>
               <p className="text-lg font-black text-[#4338CA]">{p.price}</p>
               {i > 0 && min > 0 && p.priceNumber ? (
-                <p className="text-[11px] text-red-600 font-bold">+{(p.priceNumber - min).toLocaleString('uz-UZ').replace(/,/g, ' ')} so‘m qimmatroq</p>
+                <p className="text-xs text-red-600 font-bold">+{(p.priceNumber - min).toLocaleString('uz-UZ').replace(/,/g, ' ')} so‘m qimmatroq</p>
               ) : null}
-              {p.installment && <p className="text-[11px] text-[#64748B]">💳 {p.installment}</p>}
-              <button type="button" onClick={() => onCheaper(p)} className="w-full py-2 bg-gradient-to-r from-[#6366F1] to-[#4F46E5] text-white text-[11px] font-black rounded-xl">
-                ⚡ Yanada arzonroq olish
-              </button>
+              {p.installment && <p className="text-xs text-[#64748B]">💳 {p.installment}</p>}
+              <CheaperButton item={p} onClick={onCheaper} className="w-full py-2 text-xs" />
             </div>
           ))}
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }
 
-/* ---------------------------------------------------------------- YANADA ARZONROQ OLISH (TALAB) */
+/* ---------------------------------------------------------------- YANADA ARZONROQ OLISH (SO'ROV) */
 export function CheaperRequestModal({
   item,
   defaultRegion,
+  defaultDistrict = '',
   onClose,
   onSuccess,
 }: {
   item: SerpProductItem;
   defaultRegion: string;
+  /** Foydalanuvchi profilida tanlangan tuman yoki shahar */
+  defaultDistrict?: string;
   onClose: () => void;
   onSuccess: (message: string) => void;
 }) {
@@ -306,11 +327,10 @@ export function CheaperRequestModal({
 
   useEffect(() => {
     try {
-      const d = localStorage.getItem(`arzon_district_${region}`);
-      if (d && (REGION_DISTRICTS[region] || []).includes(d)) setDistrict(d);
-      else setDistrict('');
+      const saved = region === defaultRegion && defaultDistrict ? defaultDistrict : localStorage.getItem(`arzon_district_${region}`);
+      setDistrict(saved && (REGION_DISTRICTS[region] || []).includes(saved) ? saved : '');
     } catch {}
-  }, [region]);
+  }, [region, defaultRegion, defaultDistrict]);
 
   useEffect(() => {
     if (inTg) fetchMyTelegramPhone().then(setPhone);
@@ -338,7 +358,7 @@ export function CheaperRequestModal({
     e.preventDefault();
     setError(null);
     if (!region) return setError('Viloyatni tanlang');
-    if (!district) return setError('Tumanni tanlang');
+    if (!district) return setError('Tuman yoki shaharni tanlang');
     if (!geo && address.trim().length < 5) return setError('Yetkazish joyini belgilang: joylashuvni yuboring yoki manzilni yozing');
     if (!phone) return setError('Telegram raqamingizni ulang');
     setSending(true);
@@ -364,7 +384,7 @@ export function CheaperRequestModal({
       });
       const data = await res.json();
       if (data.success) {
-        onSuccess(data.message || 'Talabingiz yuborildi!');
+        onSuccess(data.message || 'So‘rovingiz yuborildi!');
       } else {
         if (data.code === 'PHONE_REQUIRED') setPhone(null);
         setError(data.error || 'Xatolik yuz berdi');
@@ -377,29 +397,40 @@ export function CheaperRequestModal({
   };
 
   return (
-    <div className={overlay} onClick={onClose}>
-      <div className={`${panel} sm:max-w-md p-5 space-y-4`} onClick={(e) => e.stopPropagation()}>
-        <Header icon={<Zap className="w-4 h-4 text-amber-500 fill-amber-500" />} title="Yanada arzonroq olish" sub="Sotuvchilar sizga bundan arzon narx taklif qiladi" onClose={onClose} />
-
+    <Dialog
+      icon={<Zap className="w-5 h-5 text-amber-500 fill-amber-500" />}
+      title="Yanada arzonroq olish"
+      sub="Sotuvchilar sizga bundan arzon narx taklif qiladi"
+      onClose={onClose}
+      width="sm:max-w-2xl"
+      footer={inTg && (
+        <div className="space-y-2">
+          {error && <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">{error}</p>}
+          <button type="submit" form="cheaper-form" disabled={sending} className="w-full h-[52px] rounded-2xl bg-[#4F46E5] hover:bg-[#4338CA] text-white font-bold text-lg disabled:opacity-60 cursor-pointer">
+            {sending ? 'Yuborilmoqda…' : 'So‘rov yuborish'}
+          </button>
+        </div>
+      )}
+    >
         <div className="p-3 rounded-2xl bg-[#F7F8FC] border border-[#E7E9F2]">
-          <div className="text-xs font-extrabold text-[#0F172A] line-clamp-2">{item.title}</div>
-          <div className="text-[11px] text-[#64748B] mt-1 flex items-center gap-1 flex-wrap">
+          <div className="text-base font-bold text-[#0F172A] line-clamp-3">{item.title}</div>
+          <div className="text-sm text-[#64748B] mt-1 flex items-center gap-1 flex-wrap">
             <StoreLink item={item} className="font-bold text-[#4338CA]" /> · <span className="font-bold text-[#0F172A]">{item.price}</span>
           </div>
         </div>
 
         {!inTg ? (
-          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
-            <p className="font-bold">Talab faqat Telegram orqali yuboriladi</p>
+          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-sm text-amber-900 space-y-2">
+            <p className="font-bold">So‘rov faqat Telegram orqali yuboriladi</p>
             <p>Telefon raqamingiz Telegram akkauntingizdan avtomatik olinadi. Ilovani @arzonoling_bot orqali oching.</p>
             <a href="https://t.me/arzonoling_bot" className="inline-block px-3 py-2 rounded-xl bg-[#2AABEE] text-white font-bold">@arzonoling_bot ni ochish</a>
           </div>
         ) : (
-          <form onSubmit={submit} className="space-y-3">
-            <div className="grid grid-cols-2 gap-2">
+          <form id="cheaper-form" onSubmit={submit} className="space-y-4">
+            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-3">
               <label className="space-y-1">
-                <span className="text-[11px] font-bold text-[#334155] flex items-center gap-1"><MapPin className="w-3 h-3" /> Viloyat</span>
-                <select value={region} onChange={(e) => setRegion(e.target.value)} className="w-full px-2.5 py-2.5 rounded-xl bg-white border border-[#DDE2FB] text-xs font-bold">
+                <span className="text-sm font-bold text-[#334155] block">Viloyat</span>
+                <select value={region} onChange={(e) => setRegion(e.target.value)} className="w-full px-3 h-[52px] rounded-2xl bg-white border border-[#CDD3EA] text-base font-semibold">
                   <option value="">Tanlang</option>
                   {(UZBEKISTAN_REGIONS as string[]).map((r) => (
                     <option key={r} value={r}>{r}</option>
@@ -407,8 +438,8 @@ export function CheaperRequestModal({
                 </select>
               </label>
               <label className="space-y-1">
-                <span className="text-[11px] font-bold text-[#334155]">Tuman</span>
-                <select value={district} onChange={(e) => setDistrict(e.target.value)} disabled={!region} className="w-full px-2.5 py-2.5 rounded-xl bg-white border border-[#DDE2FB] text-xs font-bold disabled:opacity-50">
+                <span className="text-sm font-bold text-[#334155] block">Tuman yoki shahar</span>
+                <select value={district} onChange={(e) => setDistrict(e.target.value)} disabled={!region} className="w-full px-3 h-[52px] rounded-2xl bg-white border border-[#CDD3EA] text-base font-semibold disabled:opacity-50">
                   <option value="">Tanlang</option>
                   {(REGION_DISTRICTS[region] || []).map((d) => (
                     <option key={d} value={d}>{d}</option>
@@ -418,39 +449,39 @@ export function CheaperRequestModal({
             </div>
 
             <div className="space-y-1">
-              <span className="text-[11px] font-bold text-[#334155] flex items-center gap-1"><Phone className="w-3 h-3" /> Telefon raqamingiz</span>
+              <span className="text-sm font-bold text-[#334155] flex items-center gap-1"><Phone className="w-4 h-4" /> Telefon raqamingiz</span>
               {phone ? (
                 <div className="px-3 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-sm font-black text-emerald-800">✅ {phone}</div>
               ) : (
-                <button type="button" onClick={connectPhone} disabled={phoneBusy} className="w-full py-2.5 rounded-xl bg-[#2AABEE] text-white text-xs font-extrabold flex items-center justify-center gap-2">
+                <button type="button" onClick={connectPhone} disabled={phoneBusy} className="w-full h-[52px] rounded-2xl bg-[#1E8FCC] text-white text-base font-bold flex items-center justify-center gap-2">
                   {phoneBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Phone className="w-4 h-4" />} Telegram raqamimni ulash
                 </button>
               )}
-              <p className="text-[10px] text-[#94A3B8]">Raqam faqat siz ishlayotgan Telegram akkauntdan olinadi va dastlab sotuvchilarga ko‘rinmaydi.</p>
+              <p className="text-xs text-[#64748B]">Raqam faqat siz ishlayotgan Telegram akkauntdan olinadi va dastlab sotuvchilarga ko‘rinmaydi.</p>
             </div>
 
             <div className="space-y-1.5">
-              <span className="text-[11px] font-bold text-[#334155] flex items-center gap-1"><MapPin className="w-3 h-3" /> Yetkazish joyi</span>
+              <span className="text-sm font-bold text-[#334155] flex items-center gap-1"><MapPin className="w-4 h-4" /> Yetkazish joyi</span>
               {geo ? (
-                <div className="px-3 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 flex items-center justify-between gap-2">
+                <div className="px-3 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-base font-bold text-emerald-800 flex items-center justify-between gap-2">
                   <span>✅ Joylashuv belgilandi</span>
-                  <button type="button" onClick={() => setGeo(null)} className="text-[11px] underline text-emerald-700">O‘chirish</button>
+                  <button type="button" onClick={() => setGeo(null)} className="text-sm underline text-emerald-700">O‘chirish</button>
                 </div>
               ) : (
-                <button type="button" onClick={pickLocation} disabled={geoBusy} className="w-full py-2.5 rounded-xl bg-white border border-[#C7CEFA] text-[#4338CA] text-xs font-extrabold flex items-center justify-center gap-2 disabled:opacity-60">
+                <button type="button" onClick={pickLocation} disabled={geoBusy} className="w-full h-[52px] rounded-2xl bg-white border border-[#C7CEFA] text-[#4338CA] text-base font-bold flex items-center justify-center gap-2 disabled:opacity-60">
                   {geoBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <MapPin className="w-4 h-4" />} Joylashuvimni yuborish
                 </button>
               )}
-              {geoNote && <p className="text-[10px] text-amber-700">{geoNote}</p>}
+              {geoNote && <p className="text-xs text-amber-700">{geoNote}</p>}
               <input
                 type="text"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 maxLength={200}
                 placeholder={geo ? 'Manzil (ixtiyoriy): mahalla, ko‘cha, uy' : 'Yoki manzilni yozing: mahalla, ko‘cha, uy'}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#DDE2FB] text-xs"
+                className="w-full px-4 h-[52px] rounded-2xl bg-white border border-[#CDD3EA] text-base placeholder:text-[#7C879C]"
               />
-              <p className="text-[10px] text-[#94A3B8]">Manzil faqat siz taklifini qabul qilgan sotuvchiga ko‘rsatiladi.</p>
+              <p className="text-xs text-[#64748B]">Manzil faqat siz taklifini qabul qilgan sotuvchiga ko‘rsatiladi.</p>
             </div>
 
             <input
@@ -459,21 +490,14 @@ export function CheaperRequestModal({
               onChange={(e) => setNote(e.target.value)}
               maxLength={300}
               placeholder="Qo‘shimcha istak (ixtiyoriy): rangi, yetkazish muddati…"
-              className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#DDE2FB] text-xs"
+              className="w-full px-4 h-[52px] rounded-2xl bg-white border border-[#CDD3EA] text-base placeholder:text-[#7C879C]"
             />
 
-            <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-900">
-              ⏳ Talab 14 soat amal qiladi. Mos sotuvchilar takliflarini Telegram botga yuboradi.
+            <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-sm font-bold text-amber-900">
+              So‘rov 14 soat ochiq turadi. Takliflar kelganda Telegram bot xabar beradi.
             </div>
-
-            {error && <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-2">{error}</p>}
-
-            <button type="submit" disabled={sending} className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#6366F1] to-[#4F46E5] text-white font-extrabold text-sm disabled:opacity-60">
-              {sending ? 'Yuborilmoqda…' : '🚀 Talab yuborish'}
-            </button>
           </form>
         )}
-      </div>
-    </div>
+    </Dialog>
   );
 }

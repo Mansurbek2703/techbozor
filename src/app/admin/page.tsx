@@ -1,5 +1,6 @@
 'use client';
 
+import Overlay from '@/components/Overlay';
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
@@ -412,7 +413,7 @@ export default function AdminPage() {
     <div className="min-h-screen bg-[#F7F8FC] pb-12">
       {/* Toast */}
       {toastMsg && (
-        <div className="fixed top-4 right-4 left-4 sm:left-auto sm:max-w-sm z-50 bg-[#0F172A] text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2 text-xs font-bold">
+        <div className="fixed top-[calc(var(--tg-top)+1rem)] right-4 left-4 sm:left-auto sm:max-w-sm z-[60] bg-[#0F172A] text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2 text-xs font-bold">
           <Check className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toastMsg}</span>
         </div>
@@ -870,8 +871,8 @@ export default function AdminPage() {
 
       {/* ADMIN TAKLIF YUBORISH MODALI */}
       {offerModalReq && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 border border-[#E7E9F2] shadow-2xl space-y-4">
+        <Overlay form onClose={() => setOfferModalReq(null)}>
+          <div className="app-panel sm:max-w-md p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-[#EEF0FF] pb-3">
               <h3 className="text-base font-black text-[#0F172A]">Mijozga taklif yuborish</h3>
               <button onClick={() => setOfferModalReq(null)} className="p-1.5 rounded-xl text-[#64748B] hover:bg-[#EEF0FF]">
@@ -929,13 +930,13 @@ export default function AdminPage() {
               </button>
             </form>
           </div>
-        </div>
+        </Overlay>
       )}
 
       {/* SOTUVCHIGA BIRIKTIRISH MODALI */}
       {assignModalReq && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 border border-[#E7E9F2] shadow-2xl space-y-4">
+        <Overlay form onClose={() => setAssignModalReq(null)}>
+          <div className="app-panel sm:max-w-md p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-[#EEF0FF] pb-3">
               <h3 className="text-base font-black text-[#0F172A]">Talabni sotuvchiga biriktirish</h3>
               <button onClick={() => setAssignModalReq(null)} className="p-1.5 rounded-xl text-[#64748B] hover:bg-[#EEF0FF]">
@@ -987,13 +988,13 @@ export default function AdminPage() {
               </form>
             )}
           </div>
-        </div>
+        </Overlay>
       )}
 
       {/* YANGI TOIFA QO'SHISH MODALI */}
       {isNewCatModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 border border-[#E7E9F2] shadow-2xl space-y-4">
+        <Overlay form onClose={() => setIsNewCatModal(false)}>
+          <div className="app-panel sm:max-w-md p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-[#EEF0FF] pb-3">
               <h3 className="text-base font-black text-[#0F172A]">Yangi toifa qo‘shish</h3>
               <button onClick={() => setIsNewCatModal(false)} className="p-1.5 rounded-xl text-[#64748B]">
@@ -1032,7 +1033,7 @@ export default function AdminPage() {
               </button>
             </form>
           </div>
-        </div>
+        </Overlay>
       )}
     </div>
   );
