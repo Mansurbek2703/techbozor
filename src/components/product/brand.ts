@@ -70,7 +70,7 @@ export function detectBrand(title: string): string {
  * Tartib muhim: rang yoki oddiy so'z bo'lishi mumkin bo'lgan nomlar (Emerald, Aurora, Leader) oxirida.
  */
 const MORE_BRANDS: Array<[string, RegExp]> = [
-  'Karcher Dreame Trouver Moulinex Panasonic Thermex Gorenje Kenwood Siemens Janome Bernina Bernette Necchi Veritas Chayka Jack Gefest Hansa Sonifer Hyundai Candy Whirlpool Ariston Navien Welkin Vitek Redmond Rowenta Remington Babyliss DeLonghi Krups Nutribullet Ardesto Deerma Roborock Ecovacs Baseus Vaillant Baxi Toshiba Sharp Skyworth Loretto 7Tech Ecopower Minix Rulls Volto Aiwa Mitsubishi Daikin AUX EPA BQ Delfa Liberty Saturn Scarlett Zanussi AEG Miele Teka Franke Cata Elica Simfer Volna Sirius Rapan Tuya Hoover Arnica Bissell Tineco Viomi Smartmi Levoit Boneco Dauken Casarte Kentatsu Lessar Ballu Timberk Nikura Warmhaus Casela Immergas Ferroli Beretta Bona',
+  'Karcher Dreame Trouver Moulinex Panasonic Thermex Gorenje Kenwood Siemens Janome Bernina Bernette Necchi Veritas Chayka Jack Gefest Hansa Sonifer Hyundai Candy Whirlpool Ariston Navien Welkin Vitek Redmond Rowenta Remington Babyliss DeLonghi Krups Nutribullet Ardesto Deerma Roborock Ecovacs Baseus Vaillant Baxi Toshiba Sharp Skyworth Loretto 7Tech Ecopower Minix Rulls Volto Aiwa Mitsubishi Daikin EPA BQ Delfa Liberty Saturn Scarlett Zanussi AEG Miele Teka Franke Cata Elica Simfer Volna Sirius Rapan Tuya Hoover Arnica Bissell Tineco Viomi Smartmi Levoit Boneco Dauken Casarte Kentatsu Lessar Ballu Timberk Nikura Warmhaus Casela Immergas Ferroli Beretta Bona',
   'Sonor Zermo Arizton Haizer Pollwon Kettler Solardevice WBT Daesung Beston Protherm Fitzman Buderus Viessmann',
   'Sitronic Arctic Aufit ARG AeroCool AVA Alonsa Lamo Resanta Hoco Proda Remax Yesido 2E Joybox Arshia EKF Potop',
   'Vitech Kleo Konnen Huamei Itimat Wincler Roffer Krona Vicalina Vestel Vestfrost Smeg Winia Atlant Rosso Becker Beltop Neoflam Snowcap',
@@ -79,6 +79,9 @@ const MORE_BRANDS: Array<[string, RegExp]> = [
 ].join(' ').split(' ').map((n) => [n, new RegExp(`(^|[^a-z0-9])${n.toLowerCase()}($|[^a-z0-9])`)]);
 /** Boshqacha yoziladigan nomlar: kirillcha, ikki so'zli va faqat model kodining boshidan bilinadiganlar */
 const SPELLED: Array<[string, RegExp]> = [
+  // Model yoki kirish nomi boshqa brendga o'xshaydi: "Soundcore Liberty 4", "AORUS Elite", quloqchindagi "AUX"
+  ['Anker', /(^|[^a-z])(anker|soundcore)($|[^a-z])/], ['Gigabyte', /(^|[^a-z])(gigabyte|aorus)($|[^a-z])/],
+  ['AUX', /^(?!.*(quloq|naush|науш|колонк|гарнит|bluetooth|kabel|кабел|adapter|адаптер)).*(^|[^a-z0-9])aux($|[^a-z0-9])/],
   ['Karcher', /k[aä]rcher|керхер/], ['DeLonghi', /de.?longhi/], ['Gefest', /гефест/], ['Chayka', /чайка|shayka|chajka/], ['Jack', /(^|\s)jk-/],
   ['Russell Hobbs', /russell?\s?hobbs/], ['Number One', /number\s?one/], ['Green Lion', /green\s?lion/],
   ['Aksion', /аксион/], ['Konnen', /können/], ['Premier', /(^|\s)prm[a-z]*-?\d/], ['Resanta', /ресанта/], ['Atlant', /атлант/],

@@ -111,7 +111,8 @@ export default function Adviser({ open, onClose, query, type, shown, search, onO
   const [busy, setBusy] = useState(false);
   /** Suhbatdagi oxirgi qidiruv; ekranda yangi qidiruv bo'lsa — o'sha */
   const [last, setLast] = useState<{ query: string; type: string | null; items: SerpProductItem[]; facets?: Selected } | null>(null);
-  useEffect(() => { setLast(null); }, [query]);
+  // «Hammasini ko'rish» maslahatchining o'z qidiruvini ochadi: tavsiya qilingan o'lcham unutilmaydi
+  useEffect(() => { setLast((l) => (l && l.query === query ? l : null)); }, [query]);
   const nextId = useRef(1);
   const scroll = useRef<HTMLDivElement>(null);
   const answerRef = useRef<HTMLDivElement>(null);

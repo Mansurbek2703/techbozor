@@ -402,7 +402,8 @@ export default function ArzonOlingSearchPage() {
   // Boshlang'ich yuklash: manzildagi qidiruv, saqlangan hudud, Telegram profili
   useEffect(() => {
     // Boshqa sahifadagi robot tugmasi shu manzil bilan ochadi
-    if (new URLSearchParams(window.location.search).has('maslahat')) {
+    const forAdviser = new URLSearchParams(window.location.search).has('maslahat');
+    if (forAdviser) {
       window.history.replaceState(window.history.state, '', '/');
       setIsAiDrawerOpen(true);
     }
@@ -457,7 +458,8 @@ export default function ArzonOlingSearchPage() {
         }
       }
       // Hudud yoki tuman hali tanlanmagan bo'lsa so'raymiz (avval faqat viloyat tanlaganlardan ham)
-      if (!region || !district) setIsRegionModalOpen(true);
+      // Maslahatchi ochilgan bo'lsa, ustidan hudud oynasi chiqmaydi: qidiruvga hudud shart emas
+      if ((!region || !district) && !forAdviser) setIsRegionModalOpen(true);
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps

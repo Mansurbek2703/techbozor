@@ -1020,6 +1020,12 @@ test('kir yuvish mashinasi: nomida yozilgan kg saqlangan parametrdan ustun', () 
   assert.deepStrictEqual([load('Yarim avtomatik kir yuvish mashinasi Artel-TG70P 7kg Nature01', '8 kg'), load('Стиральная машина LG F2Y1HS6W', '7 kg')], [['7 kg'], ['7 kg']]);
 });
 
+test('brend: model yoki kirish nomi brend deb olinmaydi', () => {
+  const b = require(path.join(out, 'js', 'components', 'product', 'brand.js'));
+  assert.deepStrictEqual(['Quloqchin Anker Soundcore Liberty 4', 'Soundcore Liberty 4 NC', 'Monitor Gigabyte AORUS Elite 27', 'Наушники Guess Bluetooth, AUX', 'Кондиционер AUX ASW-H09A4', 'AUX konditsioner 12', 'Стиральная машина Elite WM-4088', 'Televizor Samsung 43"'].map(b.filterBrand),
+    ['Anker', 'Anker', 'Gigabyte', 'Boshqa', 'AUX', 'AUX', 'Elite', 'Samsung']);
+});
+
 (async () => {
 let ok = 0;
 for (const [n, f] of tests) { try { await f(); ok++; console.log('  ✓', n); } catch (e) { console.log('  ✗', n, '\n     ', e.message); } }
