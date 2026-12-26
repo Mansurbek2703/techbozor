@@ -85,6 +85,8 @@ test('parametrlar: havola va jadval sarlavhasi parametr emas, sutkalik sarf quvv
   const rows = (list, title, type) => cleanRows(list.map(([label, value]) => ({ label, value })), title, type).map((r) => `${r.label}=${r.value}`);
   assert.deepStrictEqual(rows([['https', '//youtu.be/2QItdhE8U3w'], ['Характеристика', 'Параметр'], ['Примерные габариты', '600×645×1800 мм']]).map((x) => x.split('=')[0]), ['O‘lchamlari']);
   assert(rows([['Потребляемая мощность', '4.17 кВт·ч / 24 часа']])[0].startsWith('Energiya sarfi='));
+  assert.deepStrictEqual(rows([['Потребляемая мощность, кВт/ч', '2'], ['Напряжение сети, В', '230']], 'Духовой шкаф Hansa BOEW64111', 'oven'), ['Quvvat=2 kVt', 'Kuchlanish=230 V']);
+  assert.deepStrictEqual(rows([['Потребляемая мощность, кВт/ч', '0.9']], 'Холодильник Hansa FK3356', 'fridge'), ['Energiya sarfi=0.9 kVt·soat']);
   const t = 'Стиральная машина Toshiba 9кг TW-BL100A4UZ(WK)';
   assert.deepStrictEqual(rows([['Yuklash hajmi', '7 kg']], t, 'washing'), []); assert.deepStrictEqual(rows([['Yuklash hajmi', '9 kg']], t, 'washing'), ['Yuklash hajmi=9 kg']);
 });

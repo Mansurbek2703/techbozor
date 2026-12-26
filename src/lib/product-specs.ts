@@ -326,6 +326,8 @@ const NOT_PRODUCT = /^(tovar nomi|mahsulot nomi|naimenovanie)|yetkaz|dostavk|oli
 const DELIVERY_VALUE = /\d\s*(ish )?(kun|kuni) ichida|\d\s*(rabochi\S* )?(dney|dnya)( |$)|^v techenie/;
 const AMBIGUOUS = /^(muzlatgich kamerasining hajmi|muzlatkich kamerasining hajmi|muzlatgichi hajmi|sovutgichi hajmi)$/;
 
+const USES_ENERGY = new Set(['fridge', 'freezer', 'washing', 'dryer', 'dishwasher', 'tv', 'ac', 'water_dispenser', 'boiler']);
+
 /** title va type berilsa, konditsioner nomiga zid qatorlar takror va ziddiyat tekshiruvidan oldin tashlanadi: xato son to'g'risini o'chirib yubormasin */
 export function cleanRows(list: unknown, title = '', type: string | null = null): SpecRow[] {
   if (!Array.isArray(list)) return [];
@@ -337,6 +339,14 @@ export function cleanRows(list: unknown, title = '', type: string | null = null)
     String(s?.value ?? '').replace(/\s+/g, ' ').trim().slice(0, 160)
   ));
   named.forEach((r, i) => { if (list[i]?.official === true) r.official = true; });
+  // Do'konlar quvvatni "Потребляемая мощность, кВт/ч: 2" deb ham yozadi. Doim ishlaydigan va siklli texnikada bu elektr sarfi,
+  // qizdirgich va motorlarda esa quvvat; turi noma'lum bo'lsa, qator o'zgarmaydi
+  const kind = type || (title && classifyTitle(title).type?.key) || null;
+  if (kind) for (const r of named) {
+    const kw = r.label === 'Quvvat' ? r.value.match(/^(\d+(?:[.,]\d+)?)\s*kVt·soat$/) : null;
+    if (kw && USES_ENERGY.has(kind)) r.label = 'Energiya sarfi';
+    else if (kw && parseFloat(kw[1].replace(',', '.')) <= 50) r.value = `${kw[1]} kVt`;
+  }
   // Eng yuqori quvvat oddiysi bilan bir xil parametr emas. "Eng yuqori" qiymat oddiysidan kichik bo'lsa, u boshqa narsaniki — tashlanadi
   const isMax = list.map((s) => /максимальн|макс\.|maksimal|peak|пиков/i.test(String(s?.label ?? '')));
   const usual = named.find((r, i) => r.label === 'Quvvat' && !isMax[i] && watts(r.value) !== null);
