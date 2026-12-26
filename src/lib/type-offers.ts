@@ -51,6 +51,9 @@ const everything: { get(stale?: boolean): Promise<Typed> } = (g.__type_offers__ 
   return out;
 }, 15 * 60e3));
 
+/** Server ishga tushganda oldindan hisoblab qo'yiladi: birinchi mijoz filtrlarni 13 soniya kutmasin */
+export const warmTypeOffers = () => everything.get(true).then(() => undefined);
+
 const MAX = 1200;
 const ready = new Map<string, { from: Typed; offers: TypeOffer[] }>();
 

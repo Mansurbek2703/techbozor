@@ -12,6 +12,8 @@ export interface FilterableItem { title: string; source: string; category?: stri
 
 interface Ctx { title: string; specs: Array<{ l: string; v: string }>; all: string }
 export interface FacetDef {
+  /** Faqat filtr uchun: qiymat taxminiy, shuning uchun mahsulot kartasidagi parametrlarga yozilmaydi */
+  filterOnly?: boolean;
   id: string;
   label: string;
   /** Tartib uchun: ro'yxat berilsa shu tartibda, bo'lmasa soni bo'yicha */
@@ -234,12 +236,12 @@ FACETS.dishwasher = [
   inverter, energy, color,
 ];
 const kinds = (label: string, list: Array<[string, RegExp]>): FacetDef => ({
-  id: 'kind', label, get: (c) => { const hit = list.find(([, re]) => re.test(c.title)) || list.find(([, re]) => re.test(c.all)); return hit ? [hit[0]] : []; },
+  id: 'kind', label, filterOnly: true, get: (c) => { const hit = list.find(([, re]) => re.test(c.title)) || list.find(([, re]) => re.test(c.all)); return hit ? [hit[0]] : []; },
 });
 FACETS.hood = [
-  { id: 'width', label: 'O‘lcham (eni)', order: ['50 sm', '60 sm', '90 sm'],
+  { id: 'width', label: 'O‘lcham (eni)', filterOnly: true, order: ['50 sm', '60 sm', '90 sm'],
     get: (c) => { let n = num(c, /^(eni|kengligi|shirina)/, /(?:^|\D)(50|60|90)\s?(?:sm|x)/, 45, 1000); if (n !== null && n > 200) n /= 10; return n === null ? [] : [n < 55 ? '50 sm' : n < 75 ? '60 sm' : '90 sm']; } },
-  { id: 'flow', label: 'Unumdorligi', order: ['500 m³/soat gacha', '500–799 m³/soat', '800 m³/soat va kuchli'],
+  { id: 'flow', label: 'Unumdorligi', filterOnly: true, order: ['500 m³/soat gacha', '500–799 m³/soat', '800 m³/soat va kuchli'],
     get: (c) => buckets(num(c, /(unumdor|proizvoditel|havo sarfi)/, /(\d{3,4})\s?(?:m3|kub)/, 100, 2500), [[500, '500 m³/soat gacha'], [800, '500–799 m³/soat']], '800 m³/soat va kuchli') },
   color,
 ];
@@ -256,12 +258,12 @@ FACETS.heater = [
   watts('Quvvati', [[1100, '1000 Vt gacha'], [1600, '1100–1500 Vt'], [2100, '1600–2000 Vt']], '2000 Vt dan kuchli'), color,
 ];
 FACETS.iron = [
-  kinds('Turi', [['Bug‘ generatorli', /parogenerator|bug.? generator/], ['Bug‘lagich', /(otparivatel|buglagich|bug.?lagich)/], ['Simsiz', /(simsiz|besprovod)/], ['Oddiy dazmol', /(dazmol|utyug)/]]),
+  kinds('Turi', [['Bug‘ generatorli', /parogenerator|bug.? generator/], ['Bug‘lagich', /(otparivatel|buglagich|bug.?lagich)/], ['Simsiz', /(simsiz|besprovod)/], ['Oddiy dazmol', /^(?!.*\b(?:taxta|doska|soch|volos)).*(dazmol|utyug)/]]),
   watts('Quvvati', [[1800, '1800 Vt gacha'], [2400, '1800–2399 Vt'], [2800, '2400–2799 Vt']], '2800 Vt va kuchli'), color,
 ];
 FACETS.boiler = [watts('Quvvati', [[18001, '18 kVt gacha'], [25000, '18–24 kVt'], [32000, '25–31 kVt']], '32 kVt va kuchli'), color];
 FACETS.sewing = [
-  { id: 'ops', label: 'Tikuv turlari soni', order: ['15 tagacha', '15–29 ta', '30–99 ta', '100 ta va ko‘p'],
+  { id: 'ops', label: 'Tikuv turlari soni', filterOnly: true, order: ['15 tagacha', '15–29 ta', '30–99 ta', '100 ta va ko‘p'],
     get: (c) => buckets(num(c, /(operats|operasiya|chok turlari|strochk)/, /(\d{1,4})\s?(?:operats|operasiya|strochek|ta chok)/, 1, 3000), [[15, '15 tagacha'], [30, '15–29 ta'], [100, '30–99 ta']], '100 ta va ko‘p') },
   kinds('Turi', [['Overlok', /(overlok|serger)/], ['Kashta tikadigan', /(kashta|vishival)/], ['Sanoat', /(sanoat|promishlen|jack)/]]), color,
 ];

@@ -947,6 +947,14 @@ test('"16:9" ikki nuqtadan bo‘linib qolsa ham bitta qiymat; xaridor sharhi par
     [{ label: 'Ekran formati', value: '16:9' }, { label: 'Ekran ruxsati', value: 'Full HD (1920 × 1080)' }]);
 });
 
+test('dazmol turi: taxta va soch to‘g‘rilagich "Oddiy dazmol" emas; taxminiy filtr turi mahsulot parametrlariga yozilmaydi', () => {
+  const f = lib('smart-filters');
+  const kind = (title) => f.attributesOf({ title, source: '' }, f.facetsFor('iron')).kind;
+  assert.deepStrictEqual(['Dazmol taxtasi Millenium MM 450', 'Philips BHH880/00 soch uchun dazmol', 'Утюг Philips DST5020/26', 'Отпариватель Philips STE3180'].map(kind), [[], [], ['Oddiy dazmol'], ['Bug‘lagich']]);
+  const { factsFromTitle } = lib('title-facts');
+  for (const t of ['Dazmol taxtasi Millenium MM 450', 'Утюг Philips DST5020/26', 'Конвектор Ballu 1500 Вт', 'Погружной блендер Braun 600 Вт']) assert.ok(!factsFromTitle(t).some((r) => r.label === 'Turi'), t);
+});
+
 (async () => {
 let ok = 0;
 for (const [n, f] of tests) { try { await f(); ok++; console.log('  ✓', n); } catch (e) { console.log('  ✗', n, '\n     ', e.message); } }

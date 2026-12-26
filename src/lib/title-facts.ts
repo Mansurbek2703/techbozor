@@ -26,7 +26,7 @@ export function factsFromTitle(title: string, category?: string | null): SpecRow
   if (brand !== OTHER_BRAND) rows.push({ label: 'Brend', value: brand });
   const model = title.match(/\b(?=[A-Z0-9/-]*\d)(?=[A-Z0-9/-]*[A-Z])[A-Z0-9][A-Z0-9/-]{4,}\b/)?.[0];
   if (model && !/^\d+(GB|BTU|HZ|KG|VT|W|L)$/i.test(model)) rows.push({ label: 'Model', value: model });
-  const facets = facetsFor(type?.key);
+  const facets = facetsFor(type?.key).filter((f) => !f.filterOnly);
   const attrs = attributesOf({ title, source: '' }, facets);
   const exact: Array<[RegExp, string, (m: RegExpMatchArray) => string]> = [
     [/(?:^|[^\d.])(\d{1,4}(?:\.\d+)?)\s?(?:l|litr\w*)\b/, 'Hajmi', (m) => `${m[1]} litr`],
