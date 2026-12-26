@@ -7,28 +7,35 @@ import ProductImage from './ProductImage';
 import { useSpecs, SpecRow } from './useSpecs';
 import { productUrl } from './model-key';
 import CheaperButton from './CheaperButton';
+import Overlay from '../Overlay';
 import { UZBEKISTAN_REGIONS } from '@/types';
 import { REGION_DISTRICTS } from '@/lib/districts';
 import { telegramHeaders } from '@/lib/seller-client';
 import { fetchMyTelegramPhone, requestTelegramPhone, isInsideTelegram, requestLocation } from '@/lib/tg-client';
 
-const overlay = 'fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4';
-const panel = 'bg-white w-full rounded-t-3xl sm:rounded-3xl shadow-2xl border border-[#E7E9F2] max-h-[92vh] overflow-y-auto';
-
-function Header({ icon, title, sub, onClose }: { icon: React.ReactNode; title: string; sub?: string; onClose: () => void }) {
+/** Sarlavha va pastdagi tugma doim ko'rinadi, faqat o'rtasi suriladi */
+function Dialog({ icon, title, sub, onClose, width, footer, children }: {
+  icon: React.ReactNode; title: string; sub?: string; onClose: () => void;
+  /** Kompyuterdagi eng katta kengligi (Tailwind sinfi) */
+  width: string; footer?: React.ReactNode; children: React.ReactNode;
+}) {
   return (
-    <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#E7E9F2]">
-      <div className="flex items-center gap-2 min-w-0">
-        <div className="w-9 h-9 rounded-xl bg-[#EEF0FF] text-[#4338CA] flex items-center justify-center shrink-0">{icon}</div>
-        <div className="min-w-0">
-          <h3 className="font-extrabold text-base text-[#0F172A]">{title}</h3>
-          {sub && <p className="text-xs text-[#64748B] line-clamp-2">{sub}</p>}
+    <Overlay onClose={onClose}>
+      <div className={`app-panel app-panel-split ${width}`}>
+        <div className="shrink-0 flex items-center gap-3 px-4 sm:px-6 py-3 sm:py-4 border-b border-[#E7E9F2]">
+          <div className="hidden min-[360px]:flex w-10 h-10 rounded-xl bg-[#EEF0FF] text-[#4338CA] items-center justify-center shrink-0">{icon}</div>
+          <div className="flex-1 min-w-0">
+            <h3 className="font-extrabold text-lg leading-tight text-[#0F172A]">{title}</h3>
+            {sub && <p className="text-sm text-[#64748B] line-clamp-2">{sub}</p>}
+          </div>
+          <button type="button" onClick={onClose} className="w-11 h-11 -mr-2 rounded-xl text-[#475569] hover:text-[#0F172A] hover:bg-[#F1F3FB] flex items-center justify-center shrink-0 cursor-pointer" aria-label="Yopish">
+            <X className="w-5 h-5" />
+          </button>
         </div>
+        <div className="app-panel-body px-4 sm:px-6 py-4 space-y-4">{children}</div>
+        {footer && <div className="shrink-0 px-4 sm:px-6 py-3 border-t border-[#E7E9F2] bg-white">{footer}</div>}
       </div>
-      <button type="button" onClick={onClose} className="w-8 h-8 rounded-lg text-[#94A3B8] hover:text-[#0F172A] flex items-center justify-center hover:bg-[#F1F3FB] shrink-0" aria-label="Yopish">
-        <X className="w-4 h-4" />
-      </button>
-    </div>
+    </Overlay>
   );
 }
 
@@ -67,9 +74,19 @@ export function SpecsModal({
   const rows = data?.specs?.length ? data.specs : fallback;
   const sources = (data?.sources?.length ? data.sources : data?.source ? [{ url: data.source, official: data.sourceIsOfficial }] : []).filter((s) => URL.canParse(s.url));
   return (
-    <div className={overlay} onClick={onClose}>
-      <div className={`${panel} sm:max-w-lg p-5 space-y-4`} onClick={(e) => e.stopPropagation()}>
-        <Header icon={<SlidersHorizontal className="w-4 h-4" />} title="To‘liq parametrlar" sub={item.title} onClose={onClose} />
+    <Dialog
+      icon={<SlidersHorizontal className="w-5 h-5" />}
+      title="To‘liq parametrlar"
+      sub={item.title}
+      onClose={onClose}
+      width="sm:max-w-2xl"
+      footer={
+        <div className="flex gap-2">
+          <StoreLink item={item} className="flex-1 min-h-[48px] rounded-xl border border-[#DDE2FB] text-[#4338CA] text-sm font-bold justify-center" />
+          <CheaperButton item={item} onClick={onCheaper} className="shrink-0 px-4 min-h-[48px] text-sm" />
+        </div>
+      }
+    >
         {loading && (
           <p className="text-xs text-[#4338CA] font-bold flex items-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin" /> To‘liq parametrlar do‘kon va rasmiy sahifalardan yig‘ilmoqda. Bu bir-ikki daqiqa olishi mumkin.
@@ -90,20 +107,15 @@ export function SpecsModal({
             <button type="button" onClick={retry} className="font-bold text-[#4338CA] underline cursor-pointer">Qayta qidirish</button>
           </div>
         )}
-        <div className="divide-y divide-[#F1F3F9] text-xs">
+        <div className="divide-y divide-[#EEF0F7] text-sm sm:text-base !mt-2">
           {rows.map((s, i) => (
-            <div key={i} className="py-2.5 flex items-start justify-between gap-3">
-              <span className="text-[#64748B] font-medium">{s.label}</span>
-              <span className="font-bold text-[#0F172A] text-right">{s.value}</span>
+            <div key={i} className="py-2.5 grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-4">
+              <span className="text-[#64748B] font-medium break-words">{s.label}</span>
+              <span className="font-semibold text-[#0F172A] text-right sm:text-left break-words">{s.value}</span>
             </div>
           ))}
         </div>
-        <div className="flex gap-2">
-          <StoreLink item={item} className="flex-1 py-2.5 rounded-xl border border-[#DDE2FB] text-[#4338CA] text-xs font-extrabold justify-center" />
-          <CheaperButton item={item} onClick={onCheaper} className="flex-1 py-2.5 text-xs" />
-        </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -167,17 +179,16 @@ export function CompareModal({
   const minPrice = Math.min(...prices);
 
   return (
-    <div className={overlay} onClick={onClose}>
+    <Dialog
+      icon={<Scale className="w-5 h-5" />}
+      title={`Modellarni solishtirish (${items.length} ta)`}
+      sub="Narx va texnik xususiyatlar bo‘yicha"
+      onClose={onClose}
+      width="sm:max-w-5xl"
+    >
       {items.map((p) => (
         <CompareColumnSpecs key={p.id} item={p} onLoaded={onLoaded} onFailed={onFailed} onDone={onDone} />
       ))}
-      <div className={`${panel} sm:max-w-5xl p-4 sm:p-6 space-y-4`} onClick={(e) => e.stopPropagation()}>
-        <Header
-          icon={<Scale className="w-4 h-4" />}
-          title={`Modellarni yonma-yon solishtirish (${items.length} ta)`}
-          sub="Narx va texnik xususiyatlar bo‘yicha"
-          onClose={onClose}
-        />
         {loadingCount > 0 && (
           <p className="text-xs text-[#4338CA] font-bold flex items-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin" /> {loadingCount} ta model parametrlari olinmoqda…
@@ -189,7 +200,7 @@ export function CompareModal({
           </p>
         )}
         <div className="overflow-x-auto -mx-4 sm:mx-0">
-          <table className="min-w-full text-xs border-separate border-spacing-0">
+          <table className="min-w-full text-sm border-separate border-spacing-0">
             <thead>
               <tr>
                 <th className="sticky left-0 bg-white z-10 text-left p-2 w-32 min-w-[8rem]" />
@@ -247,8 +258,7 @@ export function CompareModal({
           </table>
         </div>
         <p className="text-xs text-[#94A3B8]">Farq qiladigan parametrlar qalin harf bilan ko‘rsatilgan.</p>
-      </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -265,9 +275,7 @@ export function SameModelModal({
   const sorted = [...items].sort((a, b) => (a.priceNumber || Infinity) - (b.priceNumber || Infinity));
   const min = sorted[0]?.priceNumber || 0;
   return (
-    <div className={overlay} onClick={onClose}>
-      <div className={`${panel} sm:max-w-3xl p-4 sm:p-6 space-y-4`} onClick={(e) => e.stopPropagation()}>
-        <Header icon={<Store className="w-4 h-4" />} title={`Bu model ${new Set(items.map((i) => i.source)).size} ta do‘konda`} sub={sorted[0]?.title} onClose={onClose} />
+    <Dialog icon={<Store className="w-5 h-5" />} title={`Bu model ${new Set(items.map((i) => i.source)).size} ta do‘konda`} sub={sorted[0]?.title} onClose={onClose} width="sm:max-w-4xl">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {sorted.map((p, i) => (
             <div key={p.id} className={`rounded-2xl border p-3 space-y-2 ${i === 0 ? 'border-emerald-300 bg-emerald-50/50' : 'border-[#E7E9F2] bg-white'}`}>
@@ -285,8 +293,7 @@ export function SameModelModal({
             </div>
           ))}
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -390,10 +397,21 @@ export function CheaperRequestModal({
   };
 
   return (
-    <div className={overlay} onClick={onClose}>
-      <div className={`${panel} sm:max-w-lg p-5 space-y-4`} onClick={(e) => e.stopPropagation()}>
-        <Header icon={<Zap className="w-4 h-4 text-amber-500 fill-amber-500" />} title="Yanada arzonroq olish" sub="Sotuvchilar sizga bundan arzon narx taklif qiladi" onClose={onClose} />
-
+    <Dialog
+      icon={<Zap className="w-5 h-5 text-amber-500 fill-amber-500" />}
+      title="Yanada arzonroq olish"
+      sub="Sotuvchilar sizga bundan arzon narx taklif qiladi"
+      onClose={onClose}
+      width="sm:max-w-2xl"
+      footer={inTg && (
+        <div className="space-y-2">
+          {error && <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">{error}</p>}
+          <button type="submit" form="cheaper-form" disabled={sending} className="w-full h-[52px] rounded-2xl bg-[#4F46E5] hover:bg-[#4338CA] text-white font-bold text-lg disabled:opacity-60 cursor-pointer">
+            {sending ? 'Yuborilmoqda…' : 'So‘rov yuborish'}
+          </button>
+        </div>
+      )}
+    >
         <div className="p-3 rounded-2xl bg-[#F7F8FC] border border-[#E7E9F2]">
           <div className="text-base font-bold text-[#0F172A] line-clamp-3">{item.title}</div>
           <div className="text-sm text-[#64748B] mt-1 flex items-center gap-1 flex-wrap">
@@ -408,10 +426,10 @@ export function CheaperRequestModal({
             <a href="https://t.me/arzonoling_bot" className="inline-block px-3 py-2 rounded-xl bg-[#2AABEE] text-white font-bold">@arzonoling_bot ni ochish</a>
           </div>
         ) : (
-          <form onSubmit={submit} className="space-y-4">
+          <form id="cheaper-form" onSubmit={submit} className="space-y-4">
             <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-3">
               <label className="space-y-1">
-                <span className="text-sm font-bold text-[#334155] flex items-center gap-1"><MapPin className="w-4 h-4" /> Viloyat</span>
+                <span className="text-sm font-bold text-[#334155] block">Viloyat</span>
                 <select value={region} onChange={(e) => setRegion(e.target.value)} className="w-full px-3 h-[52px] rounded-2xl bg-white border border-[#CDD3EA] text-base font-semibold">
                   <option value="">Tanlang</option>
                   {(UZBEKISTAN_REGIONS as string[]).map((r) => (
@@ -420,7 +438,7 @@ export function CheaperRequestModal({
                 </select>
               </label>
               <label className="space-y-1">
-                <span className="text-sm font-bold text-[#334155]">Tuman yoki shahar</span>
+                <span className="text-sm font-bold text-[#334155] block">Tuman yoki shahar</span>
                 <select value={district} onChange={(e) => setDistrict(e.target.value)} disabled={!region} className="w-full px-3 h-[52px] rounded-2xl bg-white border border-[#CDD3EA] text-base font-semibold disabled:opacity-50">
                   <option value="">Tanlang</option>
                   {(REGION_DISTRICTS[region] || []).map((d) => (
@@ -478,15 +496,8 @@ export function CheaperRequestModal({
             <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-sm font-bold text-amber-900">
               So‘rov 14 soat ochiq turadi. Takliflar kelganda Telegram bot xabar beradi.
             </div>
-
-            {error && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl p-2">{error}</p>}
-
-            <button type="submit" disabled={sending} className="w-full h-14 rounded-2xl bg-[#4F46E5] text-white font-bold text-lg disabled:opacity-60">
-              {sending ? 'Yuborilmoqda…' : 'So‘rov yuborish'}
-            </button>
           </form>
         )}
-      </div>
-    </div>
+    </Dialog>
   );
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import Overlay from '@/components/Overlay';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Store, Send, MapPin, LogOut, RefreshCw, X, Loader2, Phone, KeyRound, Settings, Inbox, CheckCircle2, Clock, BadgeCheck, PackageX, Star } from 'lucide-react';
@@ -20,7 +21,7 @@ type Accepted = {
 type MyOffer = Offer & { requestStatus?: string | null; takenByOther?: boolean };
 
 const EMPTY_FORM = {
-  productName: '', brand: '', model: '', price: '', condition: 'new', description: '',
+  productName: '', brand: '', model: '', price: '', description: '',
   warrantyMonths: '12', deliveryDays: '1', deliveryPrice: '0', installmentMonths: '', installmentMonthly: '', exactModel: false,
 };
 const digits = (v: string) => v.replace(/\D/g, '');
@@ -177,7 +178,7 @@ export default function SellerDashboardPage() {
         method: 'POST',
         body: JSON.stringify({
           requestId: target.id,
-          productName: form.productName, brand: form.brand, model: form.model, condition: form.condition, description: form.description,
+          productName: form.productName, brand: form.brand, model: form.model, condition: 'new', description: form.description,
           price: digits(form.price),
           warrantyMonths: digits(form.warrantyMonths), deliveryDays: digits(form.deliveryDays), deliveryPrice: digits(form.deliveryPrice) || '0',
           ...(hasInst ? { installmentMonths: digits(form.installmentMonths), installmentMonthly: digits(form.installmentMonthly) } : {}),
@@ -518,8 +519,8 @@ export default function SellerDashboardPage() {
       </div>
 
       {target && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl p-5 space-y-5 max-h-[94dvh] overflow-y-auto overscroll-contain">
+        <Overlay form onClose={() => setTarget(null)}>
+          <div className="app-panel sm:max-w-xl p-5 sm:p-6 space-y-5">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-sm text-slate-500">Taklif yuborish, {target.id}</p>
@@ -574,14 +575,9 @@ export default function SellerDashboardPage() {
                   <p className="col-span-2 text-sm text-slate-500 -mt-1">Bugun yetkazsangiz 0 kun, bepul bo‘lsa 0 so‘m yozing.</p>
                 </div>
 
-                <fieldset>
-                  <legend className={label}>Holati</legend>
-                  <div className="mt-1.5 grid grid-cols-3 gap-2">
-                    {[['new', 'Yangi'], ['ideal', 'Ideal'], ['used', 'B/U']].map(([v, l]) => (
-                      <button type="button" key={v} aria-pressed={form.condition === v} onClick={() => setForm({ ...form, condition: v })} className={`h-[52px] rounded-2xl text-base font-bold border ${form.condition === v ? 'border-brand-600 bg-brand-50 text-brand-700' : 'border-slate-300 text-slate-700'}`}>{l}</button>
-                    ))}
-                  </div>
-                </fieldset>
+                <p className="flex items-center gap-2 rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-base text-emerald-900">
+                  <BadgeCheck className="w-5 h-5 shrink-0" /> Faqat yangi mahsulot taklif qilinadi
+                </p>
 
                 <div className="grid grid-cols-2 gap-3">
                   <label className={label}>Bo‘lib to‘lash, oy
@@ -639,10 +635,10 @@ export default function SellerDashboardPage() {
               </form>
             )}
           </div>
-        </div>
+        </Overlay>
       )}
 
-      {toast && <div className="fixed bottom-4 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-base font-bold px-4 py-2.5 rounded-xl shadow-lg z-50 max-w-[90vw] text-center">{toast}</div>}
+      {toast && <div className="fixed bottom-[calc(var(--tg-bottom)+1rem)] left-1/2 -translate-x-1/2 bg-slate-900 text-white text-base font-bold px-4 py-2.5 rounded-xl shadow-lg z-[60] max-w-[90vw] text-center">{toast}</div>}
     </div>
   );
 }

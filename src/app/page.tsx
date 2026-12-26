@@ -52,6 +52,7 @@ import SmartFilters from '@/components/product/SmartFilters';
 import { useSmartFilters } from '@/components/product/useSmartFilters';
 import CheaperButton from '@/components/product/CheaperButton';
 import { factsFromTitle } from '@/lib/title-facts';
+import Overlay from '@/components/Overlay';
 import { canAskCheaper } from '@/lib/appliances';
 import { groupSameModel, modelKey } from '@/components/product/model-key';
 import { getTelegramInitData, telegramHeaders } from '@/lib/seller-client';
@@ -728,7 +729,7 @@ export default function ArzonOlingSearchPage() {
                 <span className="font-extrabold text-[19px] tracking-tight text-[#0F172A] leading-none">
                   Arzon <span className="text-[#0EA5E9]">oling</span>
                 </span>
-                <span className="hidden 2xl:block text-xs uppercase tracking-wider font-bold text-[#64748B]">
+                <span className="hidden min-[1800px]:block text-xs uppercase tracking-wider font-bold text-[#64748B]">
                   arzon narxda xarid qiling
                 </span>
               </div>
@@ -750,7 +751,7 @@ export default function ArzonOlingSearchPage() {
             </button>
 
             {/* Desktop Search Form (ASOSIY KATTA KOMPONENT) */}
-            <form className="mp-header-search flex-1 min-w-0 max-w-[560px] flex items-center gap-2" onSubmit={handleSearchSubmit}>
+            <form className="mp-header-search flex-1 min-w-0 max-w-[680px] flex items-center gap-2" onSubmit={handleSearchSubmit}>
               <div className="search-box flex-1 min-w-0 shadow-sm hover:shadow-md transition">
                 <span className="text-[#64748B]">
                   <Search className="w-4 h-4 text-[#6366F1]" />
@@ -760,7 +761,7 @@ export default function ArzonOlingSearchPage() {
                   name="q" 
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Mahsulot qidirish... (masalan: iPhone 15, televizor, muzlatgich)" 
+                  placeholder="Televizor, muzlatgich, konditsioner…" 
                   autoComplete="off"
                 />
                 {searchQuery && (
@@ -815,7 +816,7 @@ export default function ArzonOlingSearchPage() {
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-[#6366F1] to-[#8B5CF6] text-white text-xs font-bold shadow-md shadow-indigo-500/25 hover:shadow-indigo-500/40 transition active:scale-95 cursor-pointer"
               >
                 <Sparkles className="w-3.5 h-3.5 animate-pulse" />
-                <span className="hidden 2xl:inline">AI Maslahatchi</span>
+                <span className="hidden xl:inline">AI<span className="hidden 2xl:inline"> Maslahatchi</span></span>
               </button>
 
               <Link
@@ -934,24 +935,24 @@ export default function ArzonOlingSearchPage() {
                 <Search className="w-5 h-5" />
               </button>
             </form>
-
-            {/* Hudud: viloyat va tuman to'liq ko'rinadi */}
-            <button
-              type="button"
-              onClick={() => setIsRegionModalOpen(true)}
-              className="flex items-center gap-1.5 min-h-[36px] w-full text-left text-sm font-semibold text-[#334155]"
-            >
-              <MapPin className="w-4 h-4 text-[#4F46E5] shrink-0" />
-              <span className="truncate">{hasSavedRegion ? [selectedRegion, selectedDistrict].filter(Boolean).join(', ') : 'Hududingizni tanlang'}</span>
-              <ChevronDown className="w-4 h-4 text-[#64748B] shrink-0" />
-            </button>
           </div>
         </div>
       </header>
 
+      {/* Telefonda hudud: sahifa bilan birga suriladi, joy olmaydi */}
+      <button
+        type="button"
+        onClick={() => setIsRegionModalOpen(true)}
+        className="lg:hidden flex items-center gap-1.5 min-h-[44px] w-full px-4 border-b border-[#EEF0F7] bg-white text-left text-sm font-semibold text-[#334155]"
+      >
+        <MapPin className="w-4 h-4 text-[#4F46E5] shrink-0" />
+        <span className="truncate">{hasSavedRegion ? [selectedRegion, selectedDistrict].filter(Boolean).join(', ') : 'Hududingizni tanlang'}</span>
+        <ChevronDown className="w-4 h-4 text-[#64748B] shrink-0" />
+      </button>
+
       {/* Alert toast notification */}
       {alertSuccessToast && (
-        <div className="fixed top-20 right-6 z-50 bg-[#16A34A] text-white px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2 text-sm font-bold animate-fade-in">
+        <div className="fixed top-[calc(var(--tg-top)+5rem)] right-6 z-[60] bg-[#16A34A] text-white px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2 text-sm font-bold animate-fade-in">
           <Check className="w-5 h-5" />
           <span>Telegram orqali narx tushishi bildirishnomasi yoqildi!</span>
         </div>
@@ -965,89 +966,25 @@ export default function ArzonOlingSearchPage() {
             A. KATALOG VIEW (MaxProfit 1:1 ko'rinishi) - activeQuery bo'lmaganda
             ===================================================================== */}
         {!activeQuery && (
-          <div className="max-w-[1320px] mx-auto px-4 py-8">
-            {/* Breadcrumb */}
-            <div className="text-xs font-semibold text-[#64748B] mb-2 flex items-center gap-1.5">
-              <span>Arzon oling</span>
-              <ChevronRight className="w-3 h-3 text-[#94A3B8]" />
-              <span className="text-[#0F172A] font-bold">Katalog</span>
-            </div>
-
+          <div className="max-w-[1320px] mx-auto px-4 py-5 sm:py-8">
             {/* Title & Description */}
-            <h1 className="text-3xl font-extrabold text-[#0F172A] tracking-tight">Katalog</h1>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0F172A] tracking-tight">Katalog</h1>
             <p className="text-sm text-[#64748B] mt-1.5 font-medium">
-              Toifani tanlang yoki mahsulot nomini yozing: O‘zbekiston do‘konlaridagi narxlar, xususiyatlar va solishtirish bir joyda.
+              Toifani tanlang yoki yuqoridagi qidiruvga mahsulot nomini yozing.
             </p>
 
-            {/* Asosiy Qidiruv Markazi (Hero Search Engine - Asosiy Katta Komponent) */}
-            <div className="mt-5 mb-8 bg-gradient-to-br from-white via-[#F8F9FE] to-[#EFF2FE] border-2 border-[#6366F1]/25 rounded-3xl p-4 sm:p-7 shadow-lg shadow-indigo-500/5">
-              <div className="max-w-5xl mx-auto">
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-100 text-[#4338CA] text-xs font-bold">
-                    <Sparkles className="w-3.5 h-3.5 text-[#6366F1]" />
-                    <span>Aqlli Qidiruv va Rasmiy Do‘konlar Tahlili</span>
-                  </div>
-                  <span className="text-xs font-semibold text-[#64748B]">
-                    📍 {hasSavedRegion ? selectedRegion : 'Hudud tanlanmagan'}{selectedDistrict ? `, ${selectedDistrict}` : ''}
-                  </span>
-                </div>
-                
-                {/* Big Search Bar */}
-                <form onSubmit={handleSearchSubmit} className="flex flex-col sm:flex-row items-center gap-2">
-                  <div className="relative flex-1 w-full flex items-center bg-white rounded-2xl border-2 border-[#DDE2FB] focus-within:border-[#6366F1] focus-within:ring-4 focus-within:ring-[#6366F1]/15 transition-all shadow-sm px-3.5 py-3">
-                    <Search className="w-5 h-5 text-[#6366F1] shrink-0 mr-2.5" />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Qanday mahsulot qidiryapsiz? (iPhone 15, inverter konditsioner, 55 TV...)"
-                      className="w-full bg-transparent border-0 outline-none text-sm sm:text-base text-[#0F172A] placeholder:text-[#94A3B8] font-medium"
-                    />
-                    {searchQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setSearchQuery('')}
-                        className="p-1 text-[#94A3B8] hover:text-[#0F172A] mr-1"
-                        title="Tozalash"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setIsPhotoModalOpen(true)}
-                      className="p-1.5 text-[#6366F1] hover:bg-indigo-50 rounded-xl transition"
-                      title="Foto orqali qidirish"
-                    >
-                      <Camera className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <button
-                    type="submit"
-                    className="w-full sm:w-auto px-6 py-3.5 rounded-2xl bg-gradient-to-r from-[#6366F1] to-[#4F46E5] text-white font-extrabold text-sm sm:text-base shadow-md shadow-indigo-500/25 hover:shadow-indigo-500/40 hover:scale-[1.01] active:scale-95 transition-all cursor-pointer shrink-0"
-                  >
-                    Qidirish
-                  </button>
-                </form>
-
-                {/* Popular Search Suggestions */}
-                <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
-                  <span className="text-xs font-bold text-[#94A3B8] uppercase tracking-wider mr-1">Tavsiya:</span>
-                  {['iPhone 15 128GB', 'Inverter konditsioner', 'Samsung 55" UHD', 'MacBook Air M2', 'PlayStation 5', 'Shivaki muzlatgich'].map((tag) => (
-                    <button
-                      key={tag}
-                      type="button"
-                      onClick={() => {
-                        setSearchQuery(tag);
-                        executeSearch(tag);
-                      }}
-                      className="px-2.5 py-1 rounded-xl bg-white hover:bg-indigo-50 border border-[#E7E9F2] hover:border-[#6366F1] text-xs font-semibold text-[#475569] hover:text-[#4338CA] transition cursor-pointer shadow-2xs"
-                    >
-                      {tag}
-                    </button>
-                  ))}
-                </div>
-              </div>
+            {/* Qidiruv maydoni yuqorida doim ko'rinib turadi, shu yerda faqat tayyor misollar */}
+            <div className="mt-4 -mx-4 px-4 flex sm:flex-wrap items-center gap-2 overflow-x-auto [scrollbar-width:none]">
+              {['Inverter konditsioner', 'Muzlatgich 300 litr', 'Televizor 55 dyuym', 'Kir yuvish mashinasi 7 kg', 'Robot changyutgich', 'Suv isitgich 80 litr'].map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => { setSearchQuery(tag); executeSearch(tag); }}
+                  className="shrink-0 min-h-[40px] px-3.5 rounded-xl bg-white border border-[#DDE2FB] hover:border-[#6366F1] hover:bg-indigo-50 text-sm font-semibold text-[#334155] hover:text-[#4338CA] transition cursor-pointer"
+                >
+                  {tag}
+                </button>
+              ))}
             </div>
 
             {/* Xaridor kabineti: yuborilgan so'rovlar va ularga kelgan takliflar */}
@@ -1398,30 +1335,24 @@ export default function ArzonOlingSearchPage() {
                             )}
                           </div>
                         )}
-
-                        {prod.installment && (
-                          <div className="inst">
-                            {prod.installment}
-                          </div>
-                        )}
                       </div>
 
                       {/* 4. Action (Yanada arzonroq olish, Alternativlari, Texnik tasnifi, Solishtirish) */}
-                      <div className="ract flex flex-wrap sm:flex-col items-end gap-2" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center gap-1 sm:gap-1.5 flex-wrap justify-between sm:justify-end w-full sm:w-auto">
+                      <div className="ract flex-col !items-stretch" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center gap-1.5">
                           {/* Solishtirish toggle */}
                           <button
                             type="button"
                             onClick={(e) => toggleCompare(prod, e)}
-                            className={`px-1.5 sm:px-2.5 py-1.5 rounded-xl border text-xs font-bold transition flex items-center gap-1 cursor-pointer ${
+                            className={`flex-1 sm:flex-none justify-center min-h-[40px] px-1.5 sm:px-2.5 rounded-xl border text-xs font-bold transition flex items-center gap-1 cursor-pointer ${
                               isCompared 
                                 ? 'bg-amber-500 text-white border-amber-600 shadow-sm' 
                                 : 'bg-white border-[#E7E9F2] text-[#64748B] hover:text-[#0F172A] hover:bg-[#F1F3FB]'
                             }`}
                             title={isCompared ? "Solishtirishdan olib tashlash" : "Modellarni solishtirishga qo‘shish"}
                           >
-                            <Scale className="w-3.5 h-3.5" />
-                            <span>{isCompared ? 'Tanlandi ⚖️' : 'Solishtirish'}</span>
+                            <Scale className="hidden sm:block w-3.5 h-3.5" />
+                            <span>{isCompared ? 'Tanlandi' : 'Solishtirish'}</span>
                           </button>
 
                           {/* Alternativlari */}
@@ -1432,10 +1363,10 @@ export default function ArzonOlingSearchPage() {
                               setAlternativesProduct(prod);
                               setIsAlternativesModalOpen(true);
                             }}
-                            className="px-1.5 sm:px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-[#4338CA] text-xs font-bold flex items-center gap-1 transition cursor-pointer"
+                            className="flex-1 sm:flex-none justify-center min-h-[40px] px-1.5 sm:px-2.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-[#4338CA] text-xs font-bold flex items-center gap-1 transition cursor-pointer"
                             title="Ushbu modelning arzonroq yoki sifatli muqobillari"
                           >
-                            <RefreshCw className="w-3.5 h-3.5 text-[#6366F1]" />
+                            <RefreshCw className="hidden sm:block w-3.5 h-3.5 text-[#6366F1]" />
                             <span>Muqobillar</span>
                           </button>
 
@@ -1447,10 +1378,10 @@ export default function ArzonOlingSearchPage() {
                               setSpecsProduct(prod);
                               setIsSpecsModalOpen(true);
                             }}
-                            className="px-1.5 sm:px-2.5 py-1.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-[#475569] text-xs font-bold flex items-center gap-1 transition cursor-pointer"
+                            className="flex-1 sm:flex-none justify-center min-h-[40px] px-1.5 sm:px-2.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-[#475569] text-xs font-bold flex items-center gap-1 transition cursor-pointer"
                             title="Mahsulotning texnik parametrlari"
                           >
-                            <SlidersHorizontal className="w-3.5 h-3.5 text-stone-500" />
+                            <SlidersHorizontal className="hidden sm:block w-3.5 h-3.5 text-stone-500" />
                             <span>Parametrlar</span>
                           </button>
 
@@ -1466,9 +1397,9 @@ export default function ArzonOlingSearchPage() {
                         </div>
 
                         {/* Maishiy texnikada — arzonroq taklif so'rash; boshqa tovarda faqat do'konga havola */}
-                        <CheaperButton item={prod} onClick={setCheaperModalProduct} className="px-4 py-2.5 text-xs" />
+                        <CheaperButton item={prod} onClick={setCheaperModalProduct} className="px-4 min-h-[44px] text-sm" />
                         {!canAskCheaper(prod) && (
-                          <StoreLink item={prod} className="justify-center px-4 py-2.5 rounded-xl border border-[#DDE2FB] text-[#4338CA] text-xs font-bold">Do‘konda ko‘rish</StoreLink>
+                          <StoreLink item={prod} className="justify-center px-4 min-h-[44px] rounded-xl border border-[#DDE2FB] text-[#4338CA] text-sm font-bold">Do‘konda ko‘rish</StoreLink>
                         )}
                       </div>
                     </article>
@@ -1481,27 +1412,11 @@ export default function ArzonOlingSearchPage() {
       </main>
 
       {/* =========================================================================
-          3. FLOATING COGNITIVE AI ADVISOR TRIGGER (Desktop; mobilda headerda bor)
-          ========================================================================= */}
-      <button
-        type="button"
-        onClick={() => setIsAiDrawerOpen(true)}
-        className="hidden md:flex fixed bottom-6 right-6 z-40 items-center gap-2.5 px-4 py-3 rounded-2xl bg-gradient-to-r from-[#6366F1] to-[#8B5CF6] text-white font-extrabold text-sm shadow-2xl shadow-indigo-500/40 hover:scale-105 active:scale-95 transition-all cursor-pointer"
-      >
-        <span className="relative flex h-3 w-3">
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75"></span>
-          <span className="relative inline-flex rounded-full h-3 w-3 bg-white"></span>
-        </span>
-        <Bot className="w-5 h-5" />
-        <span>AI Maslahatchi</span>
-      </button>
-
-      {/* =========================================================================
           4. AI COGNITIVE DRAWER ("ONGLI TIZIM" & BOSH MASLAHATCHI)
           ========================================================================= */}
       {isAiDrawerOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-xs animate-fade-in">
-          <div className="w-full max-w-md bg-white h-full shadow-2xl flex flex-col justify-between border-l border-[#E7E9F2]">
+        <Overlay side onClose={() => setIsAiDrawerOpen(false)}>
+          <div className="w-full max-w-md bg-white h-full shadow-2xl flex flex-col justify-between">
             {/* Drawer Header */}
             <div className="p-4 border-b border-[#E7E9F2] flex items-center justify-between bg-[#F7F8FC]">
               <div className="flex items-center gap-2.5">
@@ -1511,9 +1426,6 @@ export default function ArzonOlingSearchPage() {
                 <div>
                   <h3 className="font-extrabold text-sm text-[#0F172A] flex items-center gap-1.5">
                     <span>AI Maslahatchi</span>
-                    <span className="px-1.5 py-0.5 rounded-full bg-indigo-100 text-[#4338CA] text-xs font-black">
-                      GPT-4o-mini
-                    </span>
                   </h3>
                   <p className="text-xs text-[#64748B]">
                     Iqtisodiy tahlil va xarid yordamchisi
@@ -1523,9 +1435,9 @@ export default function ArzonOlingSearchPage() {
               <button
                 type="button"
                 onClick={() => setIsAiDrawerOpen(false)}
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-[#64748B] hover:bg-[#EEF0FF] hover:text-[#0F172A] transition"
+                className="w-11 h-11 shrink-0 rounded-xl cursor-pointer flex items-center justify-center text-[#475569] hover:bg-[#EEF0FF] hover:text-[#0F172A] transition"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
@@ -1630,15 +1542,15 @@ export default function ArzonOlingSearchPage() {
               </button>
             </div>
           </div>
-        </div>
+        </Overlay>
       )}
 
       {/* =========================================================================
           5. TELEGRAM PRICE ALERT MODAL
           ========================================================================= */}
       {isAlertModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-fade-in">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-[#E7E9F2] space-y-4">
+        <Overlay onClose={() => setIsAlertModalOpen(false)}>
+          <div className="app-panel sm:max-w-sm p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <div className="w-10 h-10 rounded-2xl bg-[#EEF2FF] text-[#6366F1] flex items-center justify-center">
                 <Bell className="w-5 h-5" />
@@ -1646,9 +1558,9 @@ export default function ArzonOlingSearchPage() {
               <button
                 type="button"
                 onClick={() => setIsAlertModalOpen(false)}
-                className="w-8 h-8 rounded-lg text-[#94A3B8] hover:text-[#0F172A] hover:bg-[#F1F3FB] flex items-center justify-center"
+                className="w-11 h-11 shrink-0 rounded-xl cursor-pointer text-[#475569] hover:text-[#0F172A] hover:bg-[#F1F3FB] flex items-center justify-center"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
@@ -1678,15 +1590,15 @@ export default function ArzonOlingSearchPage() {
               </button>
             </form>
           </div>
-        </div>
+        </Overlay>
       )}
 
       {/* =========================================================================
           6. PHOTO SEARCH MODAL (Rasm orqali qidirish)
           ========================================================================= */}
       {isPhotoModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-fade-in">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-[#E7E9F2] space-y-4">
+        <Overlay onClose={() => setIsPhotoModalOpen(false)}>
+          <div className="app-panel sm:max-w-md p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="w-9 h-9 rounded-xl bg-[#EEF2FF] text-[#6366F1] flex items-center justify-center">
@@ -1699,9 +1611,9 @@ export default function ArzonOlingSearchPage() {
               <button
                 type="button"
                 onClick={() => setIsPhotoModalOpen(false)}
-                className="w-8 h-8 rounded-lg text-[#94A3B8] hover:text-[#0F172A] flex items-center justify-center"
+                className="w-11 h-11 shrink-0 rounded-xl cursor-pointer text-[#475569] hover:text-[#0F172A] flex items-center justify-center"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
@@ -1735,15 +1647,15 @@ export default function ArzonOlingSearchPage() {
               </div>
             </div>
           </div>
-        </div>
+        </Overlay>
       )}
 
       {/* =========================================================================
           7. FAVORITES DRAWER
           ========================================================================= */}
       {isFavoritesOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-xs animate-fade-in">
-          <div className="w-full max-w-sm bg-white h-full shadow-2xl flex flex-col justify-between border-l border-[#E7E9F2]">
+        <Overlay side onClose={() => setIsFavoritesOpen(false)}>
+          <div className="w-full max-w-sm bg-white h-full shadow-2xl flex flex-col justify-between">
             <div className="p-4 border-b border-[#E7E9F2] flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Heart className="w-5 h-5 text-rose-500 fill-rose-500" />
@@ -1754,9 +1666,9 @@ export default function ArzonOlingSearchPage() {
               <button
                 type="button"
                 onClick={() => setIsFavoritesOpen(false)}
-                className="w-8 h-8 rounded-lg text-[#64748B] hover:bg-[#F1F3FB] flex items-center justify-center"
+                className="w-11 h-11 shrink-0 rounded-xl cursor-pointer text-[#475569] hover:bg-[#F1F3FB] flex items-center justify-center"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
@@ -1799,15 +1711,15 @@ export default function ArzonOlingSearchPage() {
               </div>
             )}
           </div>
-        </div>
+        </Overlay>
       )}
 
       {/* =========================================================================
           8. PRODUCT DETAIL MODAL
           ========================================================================= */}
       {selectedProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-fade-in">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-[#E7E9F2] space-y-4 max-h-[90vh] overflow-y-auto">
+        <Overlay onClose={() => setSelectedProduct(null)}>
+          <div className="app-panel sm:max-w-lg p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <span className="badge-store">
                 {selectedProduct.source}
@@ -1815,9 +1727,9 @@ export default function ArzonOlingSearchPage() {
               <button
                 type="button"
                 onClick={() => setSelectedProduct(null)}
-                className="w-8 h-8 rounded-lg text-[#94A3B8] hover:text-[#0F172A] flex items-center justify-center"
+                className="w-11 h-11 shrink-0 rounded-xl cursor-pointer text-[#475569] hover:text-[#0F172A] flex items-center justify-center"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
@@ -1874,14 +1786,14 @@ export default function ArzonOlingSearchPage() {
               Do‘konning o‘zidan olish: <StoreLink item={selectedProduct} className="font-extrabold text-[#4338CA]" />
             </p>
           </div>
-        </div>
+        </Overlay>
       )}
 
       {/* =========================================================================
           MODELLARNI SOLISHTIRISH (FLOATING COMPARISON DOCK)
           ========================================================================= */}
       {compareItems.length > 0 && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-[#0F172A] text-white px-5 py-3 rounded-2xl shadow-2xl flex items-center gap-3 animate-fade-in border border-slate-700">
+        <div className="fixed bottom-[calc(var(--tg-bottom)+1.5rem)] left-1/2 -translate-x-1/2 z-40 bg-[#0F172A] text-white px-5 py-3 rounded-2xl shadow-2xl flex items-center gap-3 animate-fade-in border border-slate-700">
           <div className="flex items-center gap-2">
             <Scale className="w-4 h-4 text-amber-400" />
             <span className="text-xs font-black">{compareItems.length} ta model tanlandi</span>
@@ -1925,28 +1837,28 @@ export default function ArzonOlingSearchPage() {
           ALTERNATIBLARI MODALI (SMART ALTERNATIVES)
           ========================================================================= */}
       {isAlternativesModalOpen && alternativesProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 animate-fade-in">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-[#E7E9F2] space-y-4 max-h-[90vh] overflow-y-auto">
+        <Overlay onClose={() => setIsAlternativesModalOpen(false)}>
+          <div className="app-panel sm:max-w-2xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-[#E7E9F2]">
               <div className="flex items-center gap-2">
-                <div className="w-9 h-9 rounded-xl bg-indigo-50 text-[#6366F1] flex items-center justify-center">
+                <div className="w-9 h-9 shrink-0 rounded-xl bg-indigo-50 text-[#6366F1] flex items-center justify-center">
                   <RefreshCw className="w-4 h-4" />
                 </div>
                 <div>
                   <h3 className="font-extrabold text-base text-[#0F172A]">
-                    Muqobil (Alternativ) variantlar
+                    Muqobil modellar
                   </h3>
                   <p className="text-xs text-[#64748B]">
-                    &ldquo;{alternativesProduct.title}&rdquo; o‘rniga tavsiya etiladigan arzon va sifatli modellar
+                    &ldquo;{alternativesProduct.title}&rdquo; o‘rniga ko‘rish mumkin bo‘lgan modellar
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setIsAlternativesModalOpen(false)}
-                className="w-8 h-8 rounded-lg text-[#94A3B8] hover:text-[#0F172A] flex items-center justify-center hover:bg-[#F1F3FB]"
+                className="w-11 h-11 shrink-0 rounded-xl cursor-pointer text-[#475569] hover:text-[#0F172A] flex items-center justify-center hover:bg-[#F1F3FB]"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
@@ -1961,17 +1873,16 @@ export default function ArzonOlingSearchPage() {
                   <div className="flex items-center gap-3">
                     <ProductImage src={alt.thumbnail} alts={alt.images} alt={alt.title} className="w-14 h-14 object-contain bg-white rounded-xl p-1 border border-[#E7E9F2] shrink-0" />
                     <div>
-                      <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-xs font-black uppercase">
-                        {alt.storeBadge || 'Arzonroq muqobil'}
-                      </span>
-                      <h4 className="font-bold text-xs text-[#0F172A] mt-1">{alt.title}</h4>
+                      <h4 className="font-bold text-sm text-[#0F172A]">{alt.title}</h4>
                       <p className="text-xs text-[#64748B]">{alt.source}{alt.warranty ? ` · ${alt.warranty}` : ''}</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-3 self-end sm:self-center">
                     <div className="text-right">
-                      <div className="text-sm font-black text-[#6366F1]">{alt.price}</div>
-                      <div className="text-xs text-emerald-600 font-bold">🚚 {selectedRegion}da mavjud</div>
+                      <div className="text-base font-black text-[#4338CA] whitespace-nowrap">{alt.price}</div>
+                      {Number(alt.priceNumber) > 0 && Number(alt.priceNumber) < Number(alternativesProduct.priceNumber) && (
+                        <div className="text-xs text-emerald-700 font-bold">{(Number(alternativesProduct.priceNumber) - Number(alt.priceNumber)).toLocaleString('ru-RU').replace(/\u00a0/g, ' ')} so‘m arzon</div>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -1989,7 +1900,7 @@ export default function ArzonOlingSearchPage() {
               ))}
             </div>
           </div>
-        </div>
+        </Overlay>
       )}
 
       {/* =========================================================================
@@ -2019,7 +1930,7 @@ export default function ArzonOlingSearchPage() {
 
       {/* Request Success Toast */}
       {requestSuccessToast && (
-        <div className="fixed top-20 right-4 left-4 sm:left-auto sm:max-w-md z-50 bg-[#16A34A] text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs sm:text-sm font-bold animate-fade-in">
+        <div className="fixed top-[calc(var(--tg-top)+5rem)] right-4 left-4 sm:left-auto sm:max-w-md z-[60] bg-[#16A34A] text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs sm:text-sm font-bold animate-fade-in">
           <Check className="w-5 h-5 shrink-0" />
           <span>{requestSuccessToast}</span>
         </div>

@@ -1,5 +1,6 @@
 'use client';
 
+import Overlay from './Overlay';
 import { useMemo, useState } from 'react';
 import { ArrowLeft, Check, ChevronRight, MapPin, Search, X } from 'lucide-react';
 import { UZBEKISTAN_REGIONS } from '@/types';
@@ -44,14 +45,8 @@ export default function RegionModal({
     }`;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 sm:p-4" onClick={onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Hududni tanlash"
-        className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl h-[88dvh] sm:h-auto sm:max-h-[85vh] flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <Overlay onClose={onClose}>
+      <div aria-label="Hududni tanlash" className="app-panel app-panel-split sm:max-w-xl h-full sm:h-auto">
         <div className="p-5 pb-4 border-b border-[#E7E9F2] space-y-4">
           <div className="flex items-start gap-3">
             {picked ? (
@@ -77,7 +72,7 @@ export default function RegionModal({
           )}
         </div>
 
-        <div className="flex-1 overflow-y-auto overscroll-contain p-5 pt-4">
+        <div className="app-panel-body p-5 pt-4">
           {!picked ? (
             <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2.5">
               {(UZBEKISTAN_REGIONS as string[]).map((r) => (
@@ -114,6 +109,6 @@ export default function RegionModal({
           )}
         </div>
       </div>
-    </div>
+    </Overlay>
   );
 }

@@ -125,6 +125,10 @@ export async function POST(request: Request) {
     if (await sellerHasConfirmedOffer(reqItem.id, seller.id)) {
       return NextResponse.json({ success: false, error: 'Siz bu talabga allaqachon taklif yuborgansiz' }, { status: 409 });
     }
+    // Platformada faqat yangi mahsulot sotiladi. Eski sahifadan "Ideal" yoki "B/U" yuborilsa, u yangi deb yozib qo'yilmaydi
+    if (body.condition && body.condition !== 'new') {
+      return NextResponse.json({ success: false, error: 'Faqat yangi mahsulot taklif qilish mumkin' }, { status: 400 });
+    }
     // Xaridor aniq tovarni tanlab bo'lgan: sotuvchi aynan shu modelni taklif qilayotganini tasdiqlashi shart
     if (reqItem.productTitle && body.exactModel !== true) {
       return NextResponse.json(
@@ -153,7 +157,7 @@ export async function POST(request: Request) {
       brand: String(body.brand || '').slice(0, 80),
       model: String(body.model || '').slice(0, 120),
       price,
-      condition: ['new', 'ideal', 'used'].includes(body.condition) ? body.condition : 'new',
+      condition: 'new',
       description: String(body.description || '').slice(0, 2000),
       ...(/^https:\/\//.test(img) ? { imageUrl: img.slice(0, 1000) } : {}),
       warrantyMonths,

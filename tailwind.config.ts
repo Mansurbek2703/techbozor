@@ -45,6 +45,8 @@ const config: Config = {
           700: '#047857',
         }
       },
+      // vh desktopdagi kattalashtirishni bilmaydi (globals.css, --app-h)
+      minHeight: { screen: 'var(--app-h)' },
       // Umumiy shrift o'lchamlari standartdan bir pog'ona katta: telefonda o'qish oson bo'lsin
       fontSize: {
         xs: ['0.8125rem', { lineHeight: '1.15rem' }],
