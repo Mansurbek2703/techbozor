@@ -1,10 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { ChevronDown, Search } from 'lucide-react';
-import { CATALOG_TREE, normalizeText } from '@/lib/specialties';
-
-const norm = (v: string) => normalizeText(v).trim();
+import { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { CATALOG_TREE } from '@/lib/specialties';
 
 /**
  * Tartibli katalog: guruh → toifa → brend. Har qanday tanlov qidiruvni ishga tushiradi.
@@ -13,43 +11,14 @@ export default function CatalogTree({ onSearch }: { onSearch: (query: string) =>
   const [open, setOpen] = useState<string | null>(null);
   // Guruhlar yig‘ilgan holda turadi, bosilganda toifalari ochiladi. Qidirilganda mos kelganlarning hammasi ochiq
   const [openGroup, setOpenGroup] = useState<string | null>(null);
-  const [filter, setFilter] = useState('');
-
-  const groups = useMemo(() => {
-    const f = norm(filter);
-    if (!f) return CATALOG_TREE;
-    return CATALOG_TREE.map((g) => ({
-      ...g,
-      items: g.items.filter(
-        (it) => norm(it.label).includes(f) || norm(it.query).includes(f) || it.brands.some((b) => norm(b).includes(f))
-      ),
-    })).filter((g) => g.items.length > 0);
-  }, [filter]);
 
   return (
     <div className="mt-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
-        <h2 className="text-lg font-extrabold text-[#0F172A] tracking-tight">Toifalar bo‘yicha tanlang</h2>
-        <div className="flex items-center bg-white border border-[#E7E9F2] rounded-xl px-3 py-3 sm:w-80 focus-within:border-[#2563EB]">
-          <Search className="w-4 h-4 text-[#94A3B8] mr-2 shrink-0" />
-          <input
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            placeholder="Toifa yoki brendni yozing…"
-            className="w-full bg-transparent outline-none text-sm text-[#0F172A] placeholder:text-[#94A3B8]"
-          />
-        </div>
-      </div>
-
-      {groups.length === 0 && (
-        <p className="text-sm text-[#64748B] bg-white border border-[#E7E9F2] rounded-2xl p-4">
-          Bunday toifa topilmadi. Yuqoridagi qidiruvga mahsulot nomini yozib ko‘ring.
-        </p>
-      )}
+      <h2 className="text-lg font-extrabold text-[#0F172A] tracking-tight mb-4">Toifalar bo‘yicha tanlang</h2>
 
       <div className="space-y-2.5">
-        {groups.map((g) => {
-          const shown = openGroup === g.id || Boolean(filter.trim());
+        {CATALOG_TREE.map((g) => {
+          const shown = openGroup === g.id;
           return (
           <section key={g.id} className={`rounded-2xl border bg-white overflow-hidden transition-colors ${shown ? 'border-[#C7CEFA]' : 'border-[#E7E9F2] hover:border-[#C7CEFA]'}`}>
             <button
@@ -71,7 +40,7 @@ export default function CatalogTree({ onSearch }: { onSearch: (query: string) =>
             <div id={`cat-${g.id}`} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 items-start px-3 sm:px-5 pb-4 pt-1">
               {g.items.map((it) => {
                 const id = `${g.id}:${it.key}`;
-                const isOpen = open === id || Boolean(filter.trim());
+                const isOpen = open === id;
                 return (
                   <div key={id} className="bg-white rounded-2xl border border-[#E7E9F2] hover:border-[#2563EB]/40 transition-colors">
                     <div className="flex items-center">

@@ -1,5 +1,6 @@
 'use client';
 
+import AdviserButton from '@/components/AdviserButton';
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ChevronRight, ClipboardList, Clock, MapPin, RefreshCw } from 'lucide-react';
@@ -83,7 +84,8 @@ export default function MyRequestsPage() {
   const past = items.filter((r) => !open.includes(r));
 
   return (
-    <div className="max-w-2xl mx-auto px-4 py-5 space-y-5">
+    <div className="max-w-2xl mx-auto px-4 py-5 space-y-5 adviser-space">
+      <AdviserButton />
       <div className="flex items-center justify-between gap-3">
         <BackButton />
         {state === 'ready' && (

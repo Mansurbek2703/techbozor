@@ -218,6 +218,21 @@ body::before {
   }
 }
 
+/* Robot tugmasi: doim ko'rinadi. Sahifa oxirida shu joy bo'sh qoladi — oxirgi tugmalar uning ostida qolib ketmaydi */
+.adviser-button {
+  right: 12px;
+  bottom: calc(var(--tg-bottom) + 12px);
+}
+.adviser-space {
+  padding-bottom: calc(var(--tg-bottom) + 84px);
+}
+@media (min-width: 640px) {
+  .adviser-button {
+    right: 20px;
+    bottom: calc(var(--tg-bottom) + 20px);
+  }
+}
+
 /* MP Header */
 .mp-header {
   position: sticky;
