@@ -155,7 +155,8 @@ export function catalogTokens(raw: string): string[] {
 
 const like = (t: string) => `%${t.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
-function rowToItem(r: any, region?: string): SerpProductItem {
+/** Baza qatori → natijalar ro'yxatidagi taklif */
+export function rowToItem(r: any, region?: string): SerpProductItem {
   const seen = r.last_seen instanceof Date ? r.last_seen : new Date(r.last_seen);
   const day = `${String(seen.getDate()).padStart(2, '0')}.${String(seen.getMonth() + 1).padStart(2, '0')}`;
   const price = Number(r.price);

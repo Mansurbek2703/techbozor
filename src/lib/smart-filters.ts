@@ -233,6 +233,38 @@ FACETS.dishwasher = [
   { id: 'width', label: 'Eni', get: (c) => { let n = num(c, /^(eni|kengligi|shirina)/, /\b(45|55|60)\s?sm\b/, 40, 650); if (n !== null && n > 200) n /= 10; return n === null ? [] : [n < 50 ? '45 sm' : '60 sm']; } },
   inverter, energy, color,
 ];
+const kinds = (label: string, list: Array<[string, RegExp]>): FacetDef => ({
+  id: 'kind', label, get: (c) => { const hit = list.find(([, re]) => re.test(c.title)) || list.find(([, re]) => re.test(c.all)); return hit ? [hit[0]] : []; },
+});
+FACETS.hood = [
+  { id: 'width', label: 'O‘lcham (eni)', order: ['50 sm', '60 sm', '90 sm'],
+    get: (c) => { let n = num(c, /^(eni|kengligi|shirina)/, /(?:^|\D)(50|60|90)\s?(?:sm|x)/, 45, 1000); if (n !== null && n > 200) n /= 10; return n === null ? [] : [n < 55 ? '50 sm' : n < 75 ? '60 sm' : '90 sm']; } },
+  { id: 'flow', label: 'Unumdorligi', order: ['500 m³/soat gacha', '500–799 m³/soat', '800 m³/soat va kuchli'],
+    get: (c) => buckets(num(c, /(unumdor|proizvoditel|havo sarfi)/, /(\d{3,4})\s?(?:m3|kub)/, 100, 2500), [[500, '500 m³/soat gacha'], [800, '500–799 m³/soat']], '800 m³/soat va kuchli') },
+  color,
+];
+FACETS.coffee = [
+  kinds('Turi', [['Kapsulali', /kaps[uo]l/], ['Avtomat', /(avtomatich\w* kofe|kofemashin\w* avtomat|avtomat qahva)/], ['Shoxli (espresso)', /(rojkov|shoxli|espresso)/], ['Tomchili', /(kapeln|tomchi)/], ['Geyzer / turka', /(geyzer|turka)/]]),
+  watts('Quvvati', [[1000, '1000 Vt gacha'], [1450, '1000–1449 Vt']], '1450 Vt va kuchli'), color,
+];
+FACETS.blender = [
+  kinds('Turi', [['Portativ', /portativ/], ['Qo‘l blenderi', /(pogrujn|pogrujnoy|qol blender|hand blender)/], ['Mikser', /mi(ks|x)er/], ['Stol ustida', /(stasionar|statsionar|nastoln|stol usti)/]]),
+  watts('Quvvati', [[500, '500 Vt gacha'], [1000, '500–999 Vt']], '1000 Vt va kuchli'), color,
+];
+FACETS.heater = [
+  kinds('Turi', [['Konvektor', /konvektor/], ['Moyli radiator', /(maslyan|moyli)/], ['Issiq havo purkagich', /(teploventil|issiq havo|pushka)/], ['Infraqizil', /(infrak|infraq|karbon|kvars)/], ['Elektrokamin', /kamin/]]),
+  watts('Quvvati', [[1100, '1000 Vt gacha'], [1600, '1100–1500 Vt'], [2100, '1600–2000 Vt']], '2000 Vt dan kuchli'), color,
+];
+FACETS.iron = [
+  kinds('Turi', [['Bug‘ generatorli', /parogenerator|bug.? generator/], ['Bug‘lagich', /(otparivatel|buglagich|bug.?lagich)/], ['Simsiz', /(simsiz|besprovod)/], ['Oddiy dazmol', /(dazmol|utyug)/]]),
+  watts('Quvvati', [[1800, '1800 Vt gacha'], [2400, '1800–2399 Vt'], [2800, '2400–2799 Vt']], '2800 Vt va kuchli'), color,
+];
+FACETS.boiler = [watts('Quvvati', [[18001, '18 kVt gacha'], [25000, '18–24 kVt'], [32000, '25–31 kVt']], '32 kVt va kuchli'), color];
+FACETS.sewing = [
+  { id: 'ops', label: 'Tikuv turlari soni', order: ['15 tagacha', '15–29 ta', '30–99 ta', '100 ta va ko‘p'],
+    get: (c) => buckets(num(c, /(operats|operasiya|chok turlari|strochk)/, /(\d{1,4})\s?(?:operats|operasiya|strochek|ta chok)/, 1, 3000), [[15, '15 tagacha'], [30, '15–29 ta'], [100, '30–99 ta']], '100 ta va ko‘p') },
+  kinds('Turi', [['Overlok', /(overlok|serger)/], ['Kashta tikadigan', /(kashta|vishival)/], ['Sanoat', /(sanoat|promishlen|jack)/]]), color,
+];
 const DEFAULT_FACETS: FacetDef[] = [watts('Quvvati', [[500, '500 Vt gacha'], [1000, '500–999 Vt'], [2000, '1000–1999 Vt']], '2000 Vt va kuchli'), color];
 
 /** Qidiruvdagi texnika turi uchun filtrlar. Tur noma'lum bo'lsa — faqat rang */
@@ -279,21 +311,32 @@ export function matches(attrs: Attrs, selected: Selected, skip?: string): 'yes' 
   return unknown ? 'unknown' : 'yes';
 }
 
+/**
+ * Qidiruvdan tashqari, bazadagi shu turdagi takliflar. `base` — so'rovning o'zida yozilgan shartlar (brend, o'lcham): foydalanuvchi
+ * o'sha filtrda boshqa qiymat tanlamaguncha amal qiladi.
+ */
+export interface Extra { all: Attrs[]; base: Selected }
+
 export interface FacetView { id: string; label: string; options: Array<{ value: string; count: number }>; }
 /** Har qiymat yonidagi son boshqa tanlangan filtrlarni hisobga oladi */
-export function facetViews(all: Attrs[], facets: Array<Pick<FacetDef, 'id' | 'label' | 'order'>>, selected: Selected): FacetView[] {
+export function facetViews(all: Attrs[], facets: Array<Pick<FacetDef, 'id' | 'label' | 'order'>>, selected: Selected, extra?: Extra): FacetView[] {
+  const total = all.length + (extra?.all.length || 0);
   return facets
     .map((f) => {
       const n = new Map<string, number>();
-      for (const a of all) {
-        const ok = matches(a, selected, f.id) === 'yes';
-        for (const v of a[f.id] || []) n.set(v, (n.get(v) || 0) + (ok ? 1 : 0));
-      }
+      const add = (list: Attrs[], sel: Selected) => {
+        for (const a of list) {
+          const ok = matches(a, sel, f.id) === 'yes';
+          for (const v of a[f.id] || []) n.set(v, (n.get(v) || 0) + (ok ? 1 : 0));
+        }
+      };
+      add(all, selected);
+      if (extra) add(extra.all, { ...extra.base, ...selected });
       for (const v of selected[f.id] || []) if (!n.has(v)) n.set(v, 0);
       const options = Array.from(n.entries()).map(([value, count]) => ({ value, count }));
       options.sort((a, b) => (f.order ? f.order.indexOf(a.value) - f.order.indexOf(b.value) : b.count - a.count || a.value.localeCompare(b.value, 'uz', { numeric: true })));
       return { id: f.id, label: f.label, options };
     })
     // Hamma mahsulotda bir xil bo'lgan yagona qiymat tanlov bermaydi
-    .filter((f) => f.options.length > 1 || (selected[f.id] || []).length > 0 || (f.options.length === 1 && f.options[0].count < all.length));
+    .filter((f) => f.options.length > 1 || (selected[f.id] || []).length > 0 || (f.options.length === 1 && f.options[0].count < total));
 }

@@ -63,3 +63,13 @@ export function detectBrand(title: string): string {
   for (const [name, re] of BRANDS) if (re.test(t)) return name;
   return OTHER_BRAND;
 }
+
+/** Faqat filtr uchun: saqlash kalitlari (detectBrand) o'zgarmasin deb alohida turadi */
+const MORE_BRANDS: Array<[string, RegExp]> = 'Karcher Dreame Moulinex Panasonic Thermex Gorenje Kenwood Siemens Janome Bernina Bernette Necchi Veritas Chayka Jack Gefest Hansa Sonifer Hyundai Candy Whirlpool Ariston Navien Welkin Vitek Redmond Rowenta Remington Babyliss DeLonghi Krups Nutribullet Ardesto Deerma Roborock Ecovacs Baseus Vaillant Baxi Toshiba Sharp Skyworth Loretto 7Tech Ecopower Minix Rulls Volto Aiwa Mitsubishi Daikin AUX EPA BQ Delfa Liberty Saturn Scarlett Zanussi AEG Miele Teka Franke Cata Elica Simfer Volna Elite Sirius Rapan Tuya Hoover Arnica Bissell Tineco Viomi Smartmi Levoit Boneco Dauken Casarte Kentatsu Lessar Ballu Timberk Nikura Warmhaus Casela Immergas Ferroli Beretta Bona'.split(' ').map((n) => [n, new RegExp(`(^|[^a-z0-9])${n.toLowerCase()}($|[^a-z0-9])`)]);
+const CYRILLIC: Array<[string, RegExp]> = [['Karcher', /k[aä]rcher|керхер/], ['DeLonghi', /de.?longhi/], ['Gefest', /гефест/], ['Chayka', /чайка|shayka/], ['Jack', /(^|\s)jk-/]];
+export function filterBrand(title: string): string {
+  const known = detectBrand(title);
+  if (known !== OTHER_BRAND) return known;
+  const t = String(title || '').toLowerCase();
+  return [...CYRILLIC, ...MORE_BRANDS].find(([, re]) => re.test(t))?.[0] || OTHER_BRAND;
+}

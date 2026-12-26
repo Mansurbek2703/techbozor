@@ -76,6 +76,8 @@ interface ChatMessage {
 /** Qidiruv natijalari xotirasi: boshqa sahifadan orqaga qaytilganda natijalar qayta qidirilmasdan darhol chiqadi */
 const searchCache: Record<string, any> = {};
 
+const ROWS_STEP = 40;
+
 export default function ArzonOlingSearchPage() {
   // 1. Search Query State (Boshlang'ich holatda televizor qidirmaydi, foydalanuvchi yozganini qidiradi)
   const [searchQuery, setSearchQuery] = useState('');
@@ -96,8 +98,8 @@ export default function ArzonOlingSearchPage() {
   const [maxPrice, setMaxPrice] = useState<string>('');
   const [sortBy, setSortBy] = useState<'cheap' | 'exp' | 'disc' | 'brand' | 'store'>('cheap');
   const priceOf = (v: string) => parseInt(v.replace(/\D/g, ''), 10) || 0;
-  const smart = useSmartFilters(products, priceOf(minPrice), priceOf(maxPrice));
   const [correctedQuery, setCorrectedQuery] = useState<string | null>(null);
+  const smart = useSmartFilters(products, priceOf(minPrice), priceOf(maxPrice), correctedQuery || activeQuery, budgetNote && !budgetNote.over ? budgetNote.max : 0);
   const [searchFailed, setSearchFailed] = useState(false);
   const [refining, setRefining] = useState(false);
   const [refinedFor, setRefinedFor] = useState('');
@@ -676,6 +678,10 @@ export default function ArzonOlingSearchPage() {
     return list;
   }, [smart.filtered, sortBy]);
 
+  // Filtr butun bazadan yuzlab taklif topishi mumkin: ro'yxat bo'lib-bo'lib ko'rsatiladi
+  const [rowLimit, setRowLimit] = useState(ROWS_STEP);
+  useEffect(() => { setRowLimit(ROWS_STEP); }, [activeQuery, smart.selected, sortBy, minPrice, maxPrice]);
+
   // Eng arzon taklif joriy filtrlar ichidan olinadi
   const cheapest = useMemo(
     () => {
@@ -1234,6 +1240,7 @@ export default function ArzonOlingSearchPage() {
               selected={smart.selected}
               onChange={smart.setSelected}
               shown={smart.filtered.length}
+              fromQuery={smart.fromQuery}
               unknown={smart.unknown}
               showUnknown={smart.showUnknown}
               onShowUnknown={smart.setShowUnknown}
@@ -1310,7 +1317,7 @@ export default function ArzonOlingSearchPage() {
                   </button>
                 </div>
               ) : (
-                displayedProducts.map((prod, index) => {
+                displayedProducts.slice(0, rowLimit).map((prod, index) => {
                   const brand = getStoreBrandConfig(prod.source);
                   const isFav = !!favorites[prod.id];
                   const isCompared = compareItems.some(c => c.id === prod.id);
@@ -1476,6 +1483,11 @@ export default function ArzonOlingSearchPage() {
                 })
               )}
             </div>
+            {displayedProducts.length > rowLimit && !isLoading && (
+              <button type="button" onClick={() => setRowLimit((n) => n + ROWS_STEP)} className="w-full min-h-[48px] mt-3 rounded-xl bg-white border border-[#DDE2FB] hover:border-[#6366F1] text-sm font-bold text-[#4338CA] cursor-pointer">
+                Yana {Math.min(ROWS_STEP, displayedProducts.length - rowLimit)} ta ko‘rsatish ({displayedProducts.length - rowLimit} ta qoldi)
+              </button>
+            )}
           </div>
         )}
       </main>

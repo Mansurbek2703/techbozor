@@ -27,7 +27,9 @@ const LABELS: Array<[RegExp, string]> = [
   [/^olcham(lari)?$/, 'O‘lchamlari'],
   [/^(muzlatgichni )?shovqin darajasi/, 'Shovqin darajasi'],
   [/^smart tv(-ni qabul qilishi)?$/, 'Smart TV'],
-  [/^ekran dioganali|^ekran diagonali/, 'Ekran diagonali'],
+  [/^ekran dioganali|^ekran diagonali|^diagonali?$/, 'Ekran diagonali'],
+  [/^ekran aniqligi$/, 'Ekran ruxsati'],
+  [/^(televizor|ekran) formati$/, 'Ekran formati'],
   [/^ekranning yangilanish tezligi/, 'Yangilanish chastotasi'],
   [/^tokchalarni? materiali/, 'Tokchalar materiali'],
   [/^qobiq materiali/, 'Korpus materiali'],
@@ -396,6 +398,9 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   // "3 года гарантии: есть" — qiymat nomning o'zida
   const years = label.match(/^(\d{1,2})\s*(год|года|лет|yil|мес\S*|oy)\S*\s+(гаранти|kafolat)/i);
   if (years && /^(да|есть|bor|ha|\+)$/i.test(value.trim())) return { label: 'Kafolat', value: `${years[1]} ${/^(мес|oy)/i.test(years[2]) ? 'oy' : 'yil'}` };
+  // "Televizor formati 16:9" ikki nuqtadan bo'linib qolgan: "… formati 16" = "9"
+  const ratio = label.match(/^(.*(?:format|формат|nisbat|соотношен|proporsiya|пропорц).*?)[\s:]+(\d{1,2})$/i);
+  if (ratio && /^\d{1,2}$/.test(value.trim())) return normalizeSpec(ratio[1], `${ratio[2]}:${value.trim()}`);
   const joinUnits = (s: string) => s.replace(/квт\s*[/·*]?\s*ч(?:ас)?(?![а-яё])/gi, 'кВт·ч').replace(/^расположение\s+(?=сверху|снизу|сбоку)/i, '');
   let l = joinUnits(label).replace(/\s*\([^)]*не (?:более|менее)[^)]*\)/i, '').replace(/[ВB]\s*[ТT]\s*[UУ](?![a-zа-я])/gi, 'BTU').trim();
   let v = joinUnits(value.replace(/[\u2600-\u27BF\uD83C-\uDBFF\uDC00-\uDFFF\uFE0F]/g, '').trim()).replace(/\s+,/g, ',').replace(/(\d\s*)(?:БТЕ|[ВB][ТT][UУ])(?![a-zа-яё])(\s*\/\s*(?:ч|час)(?![а-яё]))?/gi, (_, n, h) => `${n}BTU${h ? '/soat' : ''}`).trim();

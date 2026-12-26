@@ -926,6 +926,27 @@ test('modellarni guruhlash: bo‘laklab hisoblanganda ham natija bir xil, bir va
   assert.strictEqual(await shared.get(), 2);
 });
 
+test('bir vaqtda bir nechta filtr: bazadagi takliflar ham sanaladi, so‘rovdagi shart faqat o‘sha filtrda boshqa qiymat tanlanmaguncha amal qiladi', () => {
+  const f = lib('smart-filters');
+  const facets = f.facetsFor('tv');
+  const brands = require(path.join(out, 'js', 'components', 'product', 'brand.js'));
+  const attrs = (title) => ({ ...f.attributesOf({ title, source: '' }, facets), brand: [brands.filterBrand(title)], store: ['x'] });
+  const local = [attrs('Samsung UE43T5300AU FHD Smart TV televizori')];
+  const all = ['Телевизор Samsung 43" 4K UHD Smart TV', 'Televizor LG 43" 4K UHD Smart TV', 'Televizor LG 55" 4K UHD Smart TV', 'Televizor Artel 43" Full HD LED'].map(attrs);
+  const base = { brand: ['Samsung'], size: ['40–43"'] };
+  const count = (sel, id, v) => f.facetViews(local, [...facets, { id: 'brand', label: 'Brend' }], sel, { all, base }).find((x) => x.id === id)?.options.find((o) => o.value === v)?.count;
+  assert.deepStrictEqual([count({}, 'brand', 'Samsung'), count({}, 'brand', 'LG'), count({}, 'brand', 'Artel')], [2, 1, 1]);
+  assert.deepStrictEqual([count({ brand: ['LG', 'Artel'] }, 'res', '4K UHD'), count({ brand: ['LG', 'Artel'] }, 'res', 'Full HD'), count({ brand: ['LG'], res: ['4K UHD'] }, 'size', '55–58"')], [1, 1, 1]);
+  assert.deepStrictEqual(['Пылесос Karcher WD 3', 'Blender Moulinex LM15F127', 'Televizor Qandaydir'].map(brands.filterBrand), ['Karcher', 'Moulinex', 'Boshqa']);
+  assert.strictEqual(brands.detectBrand('Пылесос Karcher WD 3'), 'Boshqa'); // saqlash kalitlari o'zgarmaydi
+});
+
+test('"16:9" ikki nuqtadan bo‘linib qolsa ham bitta qiymat; xaridor sharhi parametr emas', () => {
+  const { cleanRows } = lib('product-specs');
+  assert.deepStrictEqual(cleanRows([{ label: 'Televizor formati 16', value: '9' }, { label: 'Izoh', value: 'assalamualekum hamaga zor ekan' }, { label: 'Ekran aniqligi', value: 'Full HD (1920 × 1080)' }]),
+    [{ label: 'Ekran formati', value: '16:9' }, { label: 'Ekran ruxsati', value: 'Full HD (1920 × 1080)' }]);
+});
+
 (async () => {
 let ok = 0;
 for (const [n, f] of tests) { try { await f(); ok++; console.log('  ✓', n); } catch (e) { console.log('  ✗', n, '\n     ', e.message); } }
