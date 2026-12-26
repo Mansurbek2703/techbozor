@@ -360,6 +360,9 @@ export function cleanRows(list: unknown, title = '', type: string | null = null)
   };
   for (const row of title ? agreesWithTitle(title, type, named) : named) {
     if (tooWeak(row)) continue;
+    // Tavsifdagi havola, jadval sarlavhasi ("Характеристика: Параметр") va e'lon nomi ("Бытовой холодильник: электромеханический") parametr emas
+    if (/^(https?|www)$/i.test(row.label) || /^\/\/|^https?:/i.test(row.value) || /^(характеристика|бытов(ой|ая) |модель:)/i.test(row.label)) continue;
+    if (/^1 dona$/i.test(row.value) && classifyTitle(row.label).type) continue;
     // Belgi (emoji) bilan boshlangan qatorlar — reklama matni
     if (!/^[a-zа-яёўқғҳ\d]/i.test(row.label) || EMPTY_VALUE.test(row.value)) continue;
     // Tavsifdagi bo'lim sarlavhasi qiymat bo'lib qolmasin; sarf har doim son bilan yoziladi
@@ -985,6 +988,12 @@ export function agreesWithTitle(title: string, type: string | null, rows: SpecRo
     const inch = titleInch(title, type);
     const fits = (v: string) => !/^\D*\d{2}\D{0,3}[-–—]\s*\d{2}\D*$/.test(v) && (v.replace(/,/g, '.').match(/\d+(?:\.\d+)?/g) || []).some((x) => [1, 2.54, 25.4].some((k) => Math.abs(Number(x) / k - inch!) <= 1.5));
     return inch ? rows.filter((r) => r.label !== 'Ekran diagonali' || fits(r.value)) : rows;
+  }
+  // "9кг" deb nomlangan kir mashinasida "7 kg": do'kon kartochkasi boshqa o'lchamdagisidan ko'chirilgan
+  if (type === 'washing' || type === 'dryer') {
+    const kg = Array.from(latin(title).matchAll(/(?:^|[^\d.])(\d{1,2}(?:\.\d)?)\s?(?:\/\s?\d{1,2}\s?)?kg/g)).map((m) => Number(m[1]));
+    if (kg.length !== 1) return rows;
+    return rows.filter((r) => !/^(yuklash hajmi|sigimi|maksimal yuk\S*)$/.test(latin(r.label)) || !/\d/.test(r.value) || (r.value.replace(/,/g, '.').match(/\d+(?:\.\d+)?/g) || []).some((x) => Math.abs(Number(x) - kg[0]) < 0.01));
   }
   if (type !== 'ac') return rows;
   const inverter = /(^|[^a-z])inv([ei][rn]?t[eo]r|[^a-z]|$)/.test(latin(names)) && !/invertersiz|bez invert|ne invert/.test(latin(names));

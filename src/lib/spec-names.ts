@@ -437,6 +437,8 @@ export function normalizeSpec(label: string, value: string): { label: string; va
   // Ro'yxat va "охлаждение / обогрев" ko'rinishidagi qiymatlar bo'laklab tarjima qilinadi
   v = v.replace(/[.;]\s*$/, '').split(/(\s*[,;]\s+|\s+\/\s+)/).map((part, i) => (i % 2 ? part.replace(';', ',') : VALUES[lower(part)] || VALUE_WORDS[lower(part)] || part)).join('');
   for (const [re, to] of UNITS) v = v.replace(re, to);
+  // "Потребляемая мощность: 4.17 кВт·ч / 24 часа" — quvvat emas, sutkalik sarf
+  if (l === 'Quvvat' && /\d\s*kVt·soat/.test(v)) l = 'Energiya sarfi';
   // Kafolat va xizmat muddatida "1 г" — gramm emas, yil
   if (/^(kafolat|xizmat muddati)/i.test(l)) v = v.replace(/(\d) g(?![a-z])/g, '$1 yil');
   // "Sovutish rejimidagi quvvati: 3520 W" — berilayotgan sovuq (1,8 kVt dan boshlab), "1040 W" — elektr sarfi

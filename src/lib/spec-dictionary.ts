@@ -3,6 +3,8 @@ const table = (text: string): Record<string, string> =>
   Object.fromEntries(text.trim().split('\n').map((l) => l.split('=').map((x) => x.trim()) as [string, string]));
 
 export const LABEL_WORDS = table(`
+ориентировочные габариты=O‘lchamlari
+примерные габариты=O‘lchamlari
 количество контуров=Konturlar soni
 количество теплообменников=Issiqlik almashtirgichlar soni
 назначение котла=Vazifasi

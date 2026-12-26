@@ -71,6 +71,24 @@ test('tur nomi bo‘laklab majburiy qilinsa ham ruscha sarlavhali takliflar tush
   assert.strictEqual(s.items[0].priceNumber, 5900000);
 });
 
+test('dazmol taxtasi chexoli, choynak-zavarnik, kompyuter ventilyatori va suv sovutgichi o‘z o‘rnida', () => {
+  const { classifyTitle } = lib('appliances');
+  const is = (t, type) => { const c = classifyTitle(t); assert.strictEqual(c.kind === 'product' ? c.type.key : null, type, t); };
+  for (const t of ['Dazmol doskasining chexoli Nika ЧП1', 'Чайник для заварки 0.6 л Vicalina VL-167', 'Kukmara Steklyanniy chaynik French Press 1l (136)', 'VL-089 VICALINA PORSHIN CHAYNIK 800ML', 'Чайник без крышки Vecchio Vienna', 'Чайник Vicalina VL-9258 3 л Нержавеющая сталь',
+    'Чайник Ardesto AR3012GB (1.2 л), прозрачный', '2E Gaming Air Cool Infinity ACF120IW-ARGB G‘ilofli ventilyator, 120 mm', 'Go`sht maydalagich qismlari Gorenje MMC-GA4']) is(t, null);
+  for (const t of ['Электрочайник Vicalina VL-1130', 'Чайник Philips HD9318/00 Viva Collection', 'Chaynik Bosch TWK8611P', 'Чайник Braun Multiquick 3 WK300 cream', 'Термопот Shivaki SH-TE-5.0P']) is(t, 'kettle');
+  is('Suv sovutgichi LORETTO LD-105S freon bilan sovitish', 'water_dispenser'); is('Muzlatgich LG GC-B257', 'fridge'); is('Ventilyator 2E PowerWind 30A, black', 'fan'); is('HEPA filtrli changyutgich Bosch', 'vacuum');
+});
+
+test('parametrlar: havola va jadval sarlavhasi parametr emas, sutkalik sarf quvvat emas, nomdagi kg ustun', () => {
+  const { cleanRows } = lib('product-specs');
+  const rows = (list, title, type) => cleanRows(list.map(([label, value]) => ({ label, value })), title, type).map((r) => `${r.label}=${r.value}`);
+  assert.deepStrictEqual(rows([['https', '//youtu.be/2QItdhE8U3w'], ['Характеристика', 'Параметр'], ['Примерные габариты', '600×645×1800 мм']]).map((x) => x.split('=')[0]), ['O‘lchamlari']);
+  assert(rows([['Потребляемая мощность', '4.17 кВт·ч / 24 часа']])[0].startsWith('Energiya sarfi='));
+  const t = 'Стиральная машина Toshiba 9кг TW-BL100A4UZ(WK)';
+  assert.deepStrictEqual(rows([['Yuklash hajmi', '7 kg']], t, 'washing'), []); assert.deepStrictEqual(rows([['Yuklash hajmi', '9 kg']], t, 'washing'), ['Yuklash hajmi=9 kg']);
+});
+
 test('do‘kon toifa sahifalari: Texnomart va Idea kartochkalaridan nomi, narxi va manzili o‘qiladi', () => {
   const { readTexnomart, readIdea, storePagesOf } = lib('store-pages');
   const item = (n, name, price, stock) => `{"@type":"ListItem","position":${n},"item":{"@type":"Product","name":"${name}","category":"Духовки","sku":${n},"url":"https://texnomart.uz/ru/product/detail/${n}","offers":{"@type":"Offer","availability":"https://schema.org/${stock}","priceCurrency":"UZS","price":${price}},"image":"https://mini-io-api.texnomart.uz/${n}.webp"}}`;

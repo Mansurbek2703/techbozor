@@ -50,7 +50,7 @@ export const APPLIANCES: ApplianceType[] = [
     // "suv isitish qozoni" — kotyol; undan qisqa "suv isitish" suv isitgichga tegishli, shuning uchun uzun yozilishlari shu yerda
     ['kotyol', 'kotel', 'katyol', 'katel', 'isitish qozon', 'isitish qazon', 'suv isitish qozon', 'suv isitish qazon', 'suv isitish kot', 'suv isitish kat', 'suv qozon', 'suv isitadigan qozon',
       'isitadigan qozon', 'isitgich qozon', 'suv isitgich qozon', 'gaz qozon', 'gazli qozon', 'gazoviy kotel']),
-  T('fan', 'Ventilyator', 'ventilyator', 'вентилятор', 40_000, ['ventilyator', 'ventilator', 'fan$'], /\b(pro(ts|s)essor|korpus|cpu|avto|rgb)/),
+  T('fan', 'Ventilyator', 'ventilyator', 'вентилятор', 40_000, ['ventilyator', 'ventilator', 'fan$'], /\b(pro(ts|s)essor|korpus|cpu|avto|rgb)|gilofli|argb|geympad|2e gaming/),
   T('air_purifier', 'Havo tozalagich va namlagich', 'havo tozalagich', 'очиститель воздуха', 80_000,
     ['havo tozalagich', 'havo namlagich', 'namlagich', 'ochistitel vozdux', 'vozduxoochistitel', 'uvlajnitel', 'osushitel vozdux', 'moyka vozdux', 'air purifier', 'humidifier']),
   T('gas_stove', 'Gaz plita', 'gaz plita', 'газовая плита', 200_000,
@@ -67,7 +67,7 @@ export const APPLIANCES: ApplianceType[] = [
   T('hood', 'Oshxona so‘rg‘ichi', 'oshxona vytyajka', 'вытяжка кухонная', 250_000,
     ['vityajka', 'vytyajka', 'vityajk', 'oshxona sorgich', 'havo sorgich', 'oshxona vit', 'oshxona vyt', 'kuxonnaya vityajk', 'hood$']),
   T('kettle', 'Elektr choynak', 'elektr choynak', 'электрочайник', 50_000,
-    ['elektr choynak', 'elektrochaynik', 'elektricheskiy chaynik', 'termopot', 'choynak', 'chaynik', 'kettle'], /\b(chinni|farfor|zavaroch|emal|svist|piyola|serviz|damlash|gaz uchun)/),
+    ['elektr choynak', 'elektrochaynik', 'elektricheskiy chaynik', 'termopot', 'choynak', 'chaynik', 'kettle'], /\b(chinni|farfor|zavaroch|emal|svist|piyola|serviz|damlash|gaz uchun)|^(?!.*(elektr|termopot)).*\b(zavark|french press|porsh|bez krishk|obemom \d+ ml|\d+ ?ml$|kukmara|vicalina|ardesto ar\d)/),
   T('multicooker', 'Multivarka', 'multivarka', 'мультиварка', 150_000, ['multivark', 'multicooker', 'risovark', 'guruch pishirgich', 'elektr skorovark']),
   T('blender', 'Blender va mikser', 'blender', 'блендер', 50_000, ['blender', 'mikser', 'mixer', 'kuxonniy kombayn', 'oshxona kombayn'], /\b(stroitel|qurilish|vann)/),
   T('meat_grinder', 'Go‘sht maydalagich', 'go‘sht maydalagich', 'мясорубка', 100_000,
@@ -77,7 +77,7 @@ export const APPLIANCES: ApplianceType[] = [
   T('air_fryer', 'Aerogril', 'aerogril', 'аэрогриль', 200_000, ['aerogril', 'aerofrit', 'air fryer', 'airfryer', 'fritur', 'frityur']),
   T('toaster', 'Toster va sendvichnitsa', 'toster', 'тостер', 60_000, ['toster', 'sendvich', 'buterbrodnits', 'vafelnits', 'elektrogril', 'elektr gril']),
   T('water_dispenser', 'Suv kuleri', 'kuler suv dispenser', 'кулер для воды', 150_000,
-    ['kuler', 'suv dispenser', 'dispenser dlya vodi', 'suv kuler'], /\b(pro(ts|s)essor|cpu|am[45]|lga|korpus|kompyuter|rgb|argb|videokart)/),
+    ['kuler', 'kuller suv', 'suv sovutgich', 'suv sovutkich', 'suv dispenser', 'dispenser dlya vodi', 'suv kuler'], /\b(pro(ts|s)essor|cpu|am[45]|lga|korpus|kompyuter|rgb|argb|videokart)/),
   T('vacuum', 'Changyutgich', 'changyutgich', 'пылесос', 150_000,
     ['changyutgich', 'changyutkich', 'chang yutgich', 'chang yutkich', 'chang tozalagich', 'pilesos', 'vacuum cleaner'],
     /karcher.{0,20}\b2[ .]?\d{3}[ -]\d{3}/), // Karcher: 2.xxx-xxx — ehtiyot qism raqami, texnikaning o'zi 1.xxx bilan boshlanadi
@@ -145,15 +145,16 @@ function findHits(tk: string[]): Hit[] {
 /** Texnikaning o'zi emas: kimyo, ehtiyot qism, aksessuar, xizmat, o'yinchoq (so'z boshlari) */
 const PART_STEMS = [
   'ochistitel', 'chistyash', 'chistk', 'tozalash', 'tozalovchi', 'tozalagich', 'sredstv', 'vosita', 'kukun', 'poroshok', 'sprey', 'spray', 'antinakip', 'nakip', 'kapsul', 'tabletk',
-  'zapchast', 'ehtiyot', 'detal', 'polka', 'rezin', 'uplotnitel', 'remont', 'tamir', 'kompressor', 'termostat', 'freon', 'xladagent',
+  'zapchast', 'qism', 'ehtiyot', 'detal', 'polka', 'rezin', 'uplotnitel', 'remont', 'tamir', 'kompressor', 'termostat', 'freon', 'xladagent',
   'podstavk', 'taglik', 'stabilizator', 'nakleyk', 'stiker', 'magnit', 'chexol', 'chehol', 'gilof', 'nakidk', 'yopqich', 'yopinchiq', 'qopqo', 'shlang', 'meshok', 'meshk', 'qopcha',
   'shetk', 'chotka', 'nasadk', 'filtr', 'poglotitel', 'aromatizator', 'organayzer', 'lotok', 'savat', 'ruchk', 'dverts', 'eshik', 'motor', 'dvigatel', 'nasos', 'pomp', 'rele', 'datchik',
   'plata', 'modul', 'remen', 'tasma', 'podshipnik', 'manjet', 'baraban', 'amortizator', 'kronshteyn', 'krepl', 'derjatel', 'kabel', 'shnur', 'provod', 'pult', 'pristavk', 'tyuner', 'antenn',
   'igrush', 'oyinchoq', 'konstruktor', 'kukol', 'arenda', 'ijara', 'ustanovk', 'ornatish', 'montaj', 'uslug', 'xizmat', 'dask', 'doska', 'taxta', 'komplektuyush', 'steklo', 'plyonk', 'plenk', 'knopk', 'zaglushk', 'forma', 'reshetk', 'konforka', 'kley', 'moyka',
 ];
-const isPart = (w: string) => PART_STEMS.some((s) => w.startsWith(s)) && !/(li|lik)$/.test(w);
+/** "filtrli" — filtri bor texnika, qism emas; "chexoli", "moduli" esa -i qo'shimchali qismning o'zi */
+const isPart = (w: string) => PART_STEMS.some((s) => w.startsWith(s)) && (!/(li|lik)$/.test(w) || PART_STEMS.some((s) => s.endsWith('l') && w === `${s}i`));
 /** O'zbekcha izofa: "muzlatgich polkasi", "changyutgich filtri" */
-const isOwnedPart = (w: string) => isPart(w) && /(i|si|lari)$/.test(w);
+const isOwnedPart = (w: string) => isPart(w) && /(i|si|lari|i?ning)$/.test(w);
 /** Qisqa so'zlarda eng ko'p uchraydigan xatolar (umumiy qoida 5 harfdan boshlab ishlaydi) */
 const SHORT_FIX: Record<string, string> = { istish: 'isitish', isitsh: 'isitish', isitsih: 'isitish', plta: 'plita', artl: 'artel', atrel: 'artel', arte: 'artel', samsng: 'samsung', tilvizor: 'televizor' };
 const FOR_BEFORE = new Set(['dlya', 'na', 'nad', 'k', 'ot', 'pod', 'iz', 'for']);
