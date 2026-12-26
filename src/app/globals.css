@@ -141,11 +141,81 @@ button, input, select, textarea, a {
 
 /* Telegram to‘liq ekran rejimida yuqoridagi boshqaruv tugmalari ostida qolmaslik uchun */
 :root {
-  --tg-top: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
+  /* Desktopda sahifa kattalashtiriladi. vh va Telegram bergan o'lchamlar buni bilmaydi, shuning uchun --zoom ga bo'linadi */
+  --zoom: 1;
+  --vh: 100dvh;
+  --tg-top: calc((var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)) / var(--zoom));
+  --tg-bottom: calc(var(--tg-safe-area-inset-bottom, 0px) / var(--zoom));
+  /* Telegram tugmalaridan tashqari ko'rinib turgan balandlik: vh o'rniga shu ishlatiladi */
+  --app-h: calc(var(--vh) / var(--zoom) - var(--tg-top) - var(--tg-bottom));
 }
+@supports not (height: 1dvh) {
+  :root { --vh: 100vh; }
+}
+html { zoom: var(--zoom); }
+html.overlay-open { overflow: hidden; }
 body {
+  min-height: calc(var(--vh) / var(--zoom));
   padding-top: var(--tg-top);
-  padding-bottom: var(--tg-safe-area-inset-bottom, 0px);
+  padding-bottom: var(--tg-bottom);
+}
+/* Telegram tugmalari turgan yo'lak: sahifa surilganda matn ular ostidan ko'rinmaydi */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: var(--tg-top);
+  background: #F7F8FC;
+  z-index: 41;
+}
+
+/* Oynalar: telefonda pastdan, kompyuterda markazda. Balandligi doim ekranga sig'adi, ichi suriladi */
+.app-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-top: calc(var(--tg-top) + 12px);
+  background: rgba(15, 23, 42, 0.55);
+}
+.app-panel {
+  width: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: #fff;
+  border-radius: 24px 24px 0 0;
+  border-bottom: var(--tg-bottom) solid #fff;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.28);
+}
+/* Sarlavhasi va tugmasi joyida turib, faqat o'rtasi suriladigan oyna */
+.app-panel-split {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.app-panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.app-overlay-side {
+  align-items: stretch;
+  justify-content: flex-end;
+  padding: var(--tg-top) 0 var(--tg-bottom);
+}
+@media (min-width: 640px) {
+  .app-overlay:not(.app-overlay-side) {
+    align-items: center;
+    padding: calc(var(--tg-top) + 16px) 16px calc(var(--tg-bottom) + 16px);
+  }
+  .app-panel {
+    border-radius: 24px;
+    border-bottom-width: 0;
+  }
 }
 
 /* MP Header */
@@ -377,9 +447,11 @@ body {
   color: var(--mp-ink);
   line-height: 1.35;
   margin-bottom: 6px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .best-store {
   display: inline-flex;
@@ -569,7 +641,7 @@ body {
   margin: 0 0 16px;
   box-shadow: var(--mp-shadow-sm);
   position: sticky;
-  top: 76px;
+  top: calc(var(--tg-top) + 76px);
   z-index: 20;
 }
 
@@ -911,8 +983,9 @@ body {
     gap: 8px;
   }
   .btn-fav {
-    width: 32px;
-    height: 32px;
+    flex: none;
+    width: 40px;
+    height: 40px;
     border-radius: 10px;
   }
   .btn-open {
@@ -935,11 +1008,11 @@ body {
 
 /* Noutbuk va katta ekranlar: elementlar kattaroq, yon bo‘shliqlar kamroq */
 @media (min-width: 1280px) {
-  html { zoom: 1.1; }
+  :root { --zoom: 1.1; }
 }
 @media (min-width: 1536px) {
-  html { zoom: 1.2; }
+  :root { --zoom: 1.2; }
 }
 @media (min-width: 1920px) {
-  html { zoom: 1.3; }
+  :root { --zoom: 1.3; }
 }
