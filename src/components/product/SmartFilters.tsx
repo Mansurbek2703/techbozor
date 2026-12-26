@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Loader2, SlidersHorizontal, X } from 'lucide-react';
 import type { FacetView, Selected } from '@/lib/smart-filters';
 import { useBackClose } from '@/lib/back-stack';
+import Overlay from '@/components/Overlay';
 
 /** Kompyuterda darhol ko'rinadigan filtrlar va har filtrdagi qiymatlar soni; qolgani tugma bilan ochiladi */
 const ROWS = 4;
@@ -84,11 +85,6 @@ export default function SmartFilters({
   useEffect(() => {
     if (sheet === null) return;
     body.current?.querySelector(`[data-facet="${sheet}"]`)?.scrollIntoView({ block: 'start' });
-    const before = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSheet(null); };
-    window.addEventListener('keydown', onKey);
-    return () => { document.body.style.overflow = before; window.removeEventListener('keydown', onKey); };
   }, [sheet]);
   if (!facets.length) return null;
 
@@ -190,20 +186,13 @@ export default function SmartFilters({
       )}
 
       {sheet !== null && (
-        <div className="fixed inset-0 z-[120] lg:hidden flex items-end bg-[#0F172A]/50" onClick={() => setSheet(null)}>
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Filtrlar"
-            onClick={(e) => e.stopPropagation()}
-            style={{ maxHeight: 'calc(var(--app-h, 100dvh) * 0.9)' }}
-            className="w-full bg-white rounded-t-2xl flex flex-col"
-          >
+        <Overlay onClose={() => setSheet(null)}>
+          <div className="app-panel app-panel-split max-w-xl">
             <div className="flex items-center justify-between pl-4 pr-2 py-2 border-b border-[#E7E9F2] shrink-0">
               <h3 className="text-base font-extrabold text-[#0F172A]">Filtrlar</h3>
               <button type="button" onClick={() => setSheet(null)} aria-label="Yopish" className="w-11 h-11 flex items-center justify-center text-[#64748B] cursor-pointer"><X className="w-5 h-5" /></button>
             </div>
-            <div ref={body} className="overflow-y-auto overscroll-contain px-4 divide-y divide-[#EEF0F6]">
+            <div ref={body} className="app-panel-body px-4 divide-y divide-[#EEF0F6]">
               {facets.map((f) => (
                 <div key={f.id} data-facet={f.id} className="py-3 space-y-2">
                   <div className="text-sm font-bold text-[#0F172A]">{f.label}</div>
@@ -211,12 +200,12 @@ export default function SmartFilters({
                 </div>
               ))}
             </div>
-            <div className="flex gap-2 p-3 border-t border-[#E7E9F2] shrink-0" style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))' }}>
+            <div className="flex gap-2 p-3 border-t border-[#E7E9F2] shrink-0">
               <button type="button" onClick={() => onChange({})} disabled={!active.length} className="min-h-[48px] px-4 rounded-xl border border-[#DDE2FB] text-sm font-bold text-[#475569] disabled:opacity-40 cursor-pointer">Tozalash</button>
               <button type="button" onClick={() => setSheet(null)} className="flex-1 min-h-[48px] rounded-xl bg-[#4F46E5] text-white text-sm font-extrabold cursor-pointer">{shown} ta taklifni ko‘rsatish</button>
             </div>
           </div>
-        </div>
+        </Overlay>
       )}
     </section>
   );
